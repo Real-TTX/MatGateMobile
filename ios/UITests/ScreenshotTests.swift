@@ -731,6 +731,136 @@ final class ScreenshotTests: XCTestCase {
     /// The size reaches the shell: the probe's `sent` (what the engine was told last) is the terminal's size, and `stty size` ("rows columns")
     /// answers its columns. (Not its rows: XCUITest types with hardware key events, so iOS hides the on-screen keyboard while it types and the
     /// terminal is taller for that moment – the shell rightly says so.)
+    // MARK: - databases and websites of a Matgate (docs/MATGATE.md › 17)
+
+    /// The demo Matgate's database ("Warenwirtschaft", DemoData): its databases, the tables by schema, a table's rows, a row as a list, a statement
+    /// and its result; its website ("Router-Verwaltung") in the web view. 50…55.
+    func test16DataViews() throws {
+        let app = launch(demo: true)
+        // the demo Matgate's connections are below the own library: a lazy list makes their rows only when they come near the screen
+        expect(app.staticTexts["MatGate Büro"].firstMatch, in: app, "50-library")
+        app.swipeUp()
+        app.swipeUp()
+        openConnection(app, "Warenwirtschaft")
+        let database = item(app, "database")
+        expect(database, in: app, "50-database")
+        sleep(1)
+        shot(app, "50-database")
+        app.staticTexts["shop"].firstMatch.tap()
+        let table = app.staticTexts["kunden"].firstMatch
+        expect(table, in: app, "51-tables")
+        sleep(1)
+        shot(app, "51-tables")
+        table.tap()
+        let row = item(app, "dbRow")
+        expect(row, in: app, "52-rows")
+        XCTAssertTrue(item(app, "rowCount").label.contains("12"), item(app, "rowCount").label)
+        sleep(1)
+        shot(app, "52-rows")
+        row.tap()
+        let done = app.buttons["Fertig"].firstMatch
+        expect(done, in: app, "53-row")
+        sleep(1)
+        shot(app, "53-row")
+        done.tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        item(app, "openQuery").tap()
+        let editor = item(app, "sqlEditor")
+        expect(editor, in: app, "54-query")
+        editor.tap()
+        editor.typeText("select k.name, count(*) as bestellungen, sum(b.betrag) as umsatz\nfrom kunden k join bestellungen b on b.kunde_id = k.id\ngroup by k.name order by 3 desc")
+        item(app, "runQuery").tap()
+        expect(item(app, "querySummary"), in: app, "54-query")
+        sleep(1)
+        shot(app, "54-query")
+        // back to the first page, where the browser closes
+        for _ in 0..<2 { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        item(app, "closeBrowser").tap()
+        openConnection(app, "Router-Verwaltung")
+        let page = app.webViews.staticTexts["verbunden"].firstMatch
+        expect(page, in: app, "55-website", timeout: 20)
+        sleep(1)
+        shot(app, "55-website")
+        item(app, "closeBrowser").tap()
+    }
+
+    /// The test Matgate's databases and website (docs/MATGATE.md › 15, 17; the stack matgate-dbweb-test): PostgreSQL with its stored login – the
+    /// tables, the 240 customers, a statement –, the one without a login (asked, typed, read), the website through Matgate with a link followed.
+    func test17LiveData() throws {
+        try XCTSkipIf((environment["MATGATE_SERVER"] ?? "").isEmpty || (environment["MATGATE_TOKEN"] ?? "").isEmpty, "no test MatGate")
+        let app = launch(demo: true, live: true)
+        let lab = app.staticTexts["Labor"].firstMatch
+        expect(lab, in: app, "live-data-library", timeout: 30)
+        for _ in 0..<6 where !lab.isHittable { app.swipeUp() }
+        lab.tap()
+
+        app.staticTexts["Test PostgreSQL"].firstMatch.tap()
+        let shop = app.staticTexts["shop"].firstMatch
+        expect(shop, in: app, "live-data-databases", timeout: 30)
+        shot(app, "live-data-databases")
+        shop.tap()
+        let customers = app.staticTexts["kunden"].firstMatch
+        expect(customers, in: app, "live-data-tables", timeout: 30)
+        customers.tap()
+        expect(item(app, "dbRow"), in: app, "live-data-rows", timeout: 30)
+        XCTAssertTrue(item(app, "rowCount").label.contains("240"), item(app, "rowCount").label)
+        shot(app, "live-data-rows")
+        // the button is below the first 100 rows: the lazy grid makes it when it comes near
+        let moreRows = item(app, "moreRows")
+        for _ in 0..<30 where !(moreRows.exists && moreRows.isHittable) { item(app, "resultGrid").swipeUp(velocity: .fast) }
+        moreRows.tap()
+        let more = NSPredicate(format: "label CONTAINS '200'")
+        expectation(for: more, evaluatedWith: item(app, "rowCount"))
+        waitForExpectations(timeout: 20)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        item(app, "openQuery").tap()
+        let editor = item(app, "sqlEditor")
+        expect(editor, in: app, "live-data-query")
+        editor.tap()
+        editor.typeText("select count(*) as n from kunden; select ort, count(*) from kunden group by ort order by 1")
+        item(app, "runQuery").tap()
+        expect(item(app, "querySummary"), in: app, "live-data-query", timeout: 30)
+        shot(app, "live-data-query")
+        let count = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'dbRow' AND label CONTAINS '240'")).firstMatch
+        expect(count, in: app, "live-data-query-count", timeout: 5)
+        for _ in 0..<2 { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        item(app, "closeBrowser").tap()
+
+        app.staticTexts["Test PostgreSQL ohne Passwort"].firstMatch.tap()
+        let user = item(app, "dbUser")
+        expect(user, in: app, "live-data-login", timeout: 30)
+        user.tap()
+        user.typeText("demo")
+        let password = item(app, "dbPassword")
+        password.tap()
+        password.typeText(environment["MATGATE_LIVE_DB_PASSWORD"] ?? "demo-pg-pw")
+        shot(app, "live-data-login")
+        item(app, "dbSignIn").tap()
+        expect(app.staticTexts["shop"].firstMatch, in: app, "live-data-signed-in", timeout: 30)
+        // should the system still offer to save the password (it guesses from the fields): not now
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for later in [app.buttons["Später"], springboard.buttons["Später"]] where later.waitForExistence(timeout: 2) {
+            later.tap()
+        }
+        // a dialog of the system that went away under the finger takes the first tap
+        let close = item(app, "closeBrowser")
+        for _ in 0..<3 where close.exists {
+            close.tap()
+            _ = close.waitForNonExistence(timeout: 3)
+        }
+
+        app.staticTexts["Test Website"].firstMatch.tap()
+        let heading = app.webViews.staticTexts["Router-Verwaltung"].firstMatch
+        if !heading.waitForExistence(timeout: 30) {
+            XCTFail("the website did not show: " + (item(app, "website").value as? String ?? "-"))
+        }
+        shot(app, "live-data-website")
+        app.webViews.links["Status"].firstMatch.tap()
+        expect(app.webViews.staticTexts["WAN verbunden"].firstMatch, in: app, "live-data-website-link", timeout: 30)
+        shot(app, "live-data-website-link")
+        item(app, "closeBrowser").tap()
+    }
+
     private func expectSizeAnswer(_ app: XCUIApplication, _ terminal: XCUIElement, command: String, prefix: String, _ name: String) {
         let end = Date().addingTimeInterval(20)
         var last = ""

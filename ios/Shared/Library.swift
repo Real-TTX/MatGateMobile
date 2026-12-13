@@ -103,6 +103,12 @@ enum RemoteProtocol: Hashable, Sendable, Codable {
     /// A terminal, not a desktop.
     var isTerminal: Bool { self == .ssh }
 
+    /// A database (SQL Server, MySQL/MariaDB, PostgreSQL): a Matgate's opens in the database browser (`DatabaseBrowserView`).
+    var isDatabase: Bool { self == .other("MsSql") || self == .other("MySql") || self == .other("Postgres") }
+
+    /// A website: a Matgate's opens in the app's web view through Matgate (`WebsiteView`).
+    var isWebsite: Bool { self == .other("Web") }
+
     /// RDP and SMB have a domain.
     var hasDomain: Bool { self == .rdp || self == .other("Smb") }
 

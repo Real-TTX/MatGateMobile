@@ -29,6 +29,8 @@ final class AppModel {
     private(set) var started: Bool
     /// A message for the person (a Matgate signed this device out).
     var notice: String?
+    /// A database or website of a Matgate open in the database browser or the web view (full screen over the library; docs/MATGATE.md › 17).
+    var browsing: BrowseTarget?
 
     private var lastRefresh: Date?
     private var loop: Task<Void, Never>?
@@ -135,6 +137,10 @@ final class AppModel {
 
     /// Opens a session of a connection (or shows the one that runs); `present: false` for a window of its own.
     func open(_ entry: ConnectionEntry, present: Bool = true) {
+        if entry.opensInApp, case .matgate(let account, let item) = entry {
+            browsing = BrowseTarget(account: account, item: item)
+            return
+        }
         guard let target = SessionTarget(entry) else { return }
         sessions.open(target, present: present)
         if case .local(let connection) = entry {
@@ -143,6 +149,22 @@ final class AppModel {
                 data = await library.read()
             }
         }
+    }
+
+    /// The data API of a Matgate's connection: its server and the device token (nil: signed out). The demo's invented Matgate has its own invented answers.
+    func dataSource(for target: BrowseTarget) async -> MatgateDataSource? {
+        #if DEBUG
+        if target.account == DebugHooks.demoAccountID { return DemoData(connection: target.item.id) }
+        #endif
+        guard let account = await accountStore.account(target.account), let server = account.server,
+              let token = await accountStore.token(target.account) else { return nil }
+        return MatgateDataAPI(server: server, token: token, connection: target.item.id)
+    }
+
+    /// The database browser or the web view met a 401 without `needsLogin`: Matgate signed this device out – the library says so.
+    func dataSignedOut(_ target: BrowseTarget) {
+        browsing = nil
+        Task { await refresh(target.account) }
     }
 
     // MARK: - Matgate

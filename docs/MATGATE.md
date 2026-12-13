@@ -676,3 +676,41 @@ The smallest addition, for the user to decide (Matgate is not changed on this br
    connection>`; on return from the background the same `session` reattaches (Matgate keeps the shell as its "keep session" setting says). Then
    `ConnectionEntry.isSupported` lets Matgate's SSH entries open (for a Matgate ≥ the version that has it: `MatgateAccount.lastVersion`). About
    150 lines and the tests against the throwaway Matgate.
+
+---
+
+## 17. Databases and websites through Matgate
+
+The owner asked on 13.12.2026: "können wir noch ‚Websites' und Datenbanken unterstützen?" – and chose "über Matgate": the login stays on Matgate, as for
+the sessions and terminals. From **Matgate 0.80.0** on (`MatgateAccount.hasDataViews`, `/app/api/me` lists the features `database` and `website`) a
+Matgate's database (SQL Server, MySQL/MariaDB, PostgreSQL) and website open IN the app – not as a session: `ConnectionEntry.opensInApp`,
+`AppModel.browsing` (`BrowseTarget`), full screen over the library on the phone and the iPad (`View.browsing()` on the library's `NavigationStack` and on
+the split view). The own library's databases and websites (ThixGate's) stay dimmed – their login would have to be on the device.
+
+**Matgate** (`Web/EndpointMapping.AppData.cs`, device token as Bearer):
+- `GET /app/api/db/{id}/databases|objects|rows|table`, `POST …/query|cancel` – the database browser's own endpoints (`EndpointMapping.Database.cs`) for
+  the device: Matgate signs in with the stored login; without one it answers **401 with `needsLogin`** (the app asks; `X-Matgate-Db-User` /
+  `X-Matgate-Db-Password` with every request, never in the address, kept nowhere). Any other 401 = signed out. "Nur lesen" holds as in the browser.
+- `POST /app/api/website/{id}/open` → `{available, url, address}` or `{available: false, reason: "remoteBrowser" | "noAddress"}`. With host names for
+  websites (`MATGATE_WEBSITE_HOST`) the url is the website's own address with its ticket; without, `/app/website/enter?t=…`: a ticket for one minute
+  and one use that signs THAT web view in with a cookie whose session reaches only `/website/{id}/…` (`UseAppWebsiteScope`; everything else 403),
+  ends with the device, the user or after eight hours, and goes straight to a tab of its own (`/website/{id}/{guid}/proxy/` – the page's script would
+  make up a tab id that is no GUID where `crypto.randomUUID` is missing, a Matgate on http).
+
+**The app** (`Shared/MatgateData.swift` – `MatgateDataAPI`, the `MatgateDataSource` protocol, `DatabaseValue/Object/Result/Batch`, `WebsiteOpening`;
+`App/Views/DatabaseBrowserView.swift`, `WebsiteView.swift`; DEBUG `App/DemoData.swift`):
+- **Database browser**: the databases (the connection's first) → tables and views by schema, a search → a table's rows, 100 a page ("n weitere Zeilen
+  laden"), a tap on a column sorts, a tap on a row shows it as a list → SQL: a statement (or several – every result), Ausführen / Stopp (`cancel`),
+  the rows changed, the time; the statement is kept while the browser is open, never stored. `ResultGrid` scrolls both ways, the header pinned, a
+  column as wide as its longest value of the first rows (64–340 pt), NULL dimmed. A login asked for: `DatabaseLoginSheet` – no username/password
+  content types, so the system does not offer to save what is kept nowhere.
+- **Website**: a new ticket for every opening ("Neu öffnen"); `WKWebView` with a non-persistent data store (the website's cookies and Matgate's go with
+  the view), back/forward, links to other schemes to the system; a failed load is shown with its reason. A website Matgate shows in its remote browser
+  (browser farm) says so ("Nicht in der App").
+- Tests: `MatgateDataTests` (the answers as the test Matgate wrote them, the login in headers, 401 with and without `needsLogin`, the form of a query,
+  the ticket, the tree from 0.80.0 on, never a `SessionTarget`); UI `test16DataViews` (the demo's "Warenwirtschaft" and "Router-Verwaltung", 50…55),
+  `test17LiveData` (the throwaway below), the iPad's `test8DataViews` (ipad-60, ipad-61).
+- **Throwaway** (13.12.2026): ve-docker-2 `~/matgate-dbweb-test` – Matgate of the branch at `10.10.238.204:14850` (admin@example.com / Start12345), a
+  PostgreSQL `shop` (240 customers), a MariaDB `lager`, an nginx page; the connections "Test PostgreSQL", "… ohne Passwort", "Test MariaDB", "Test
+  Website" in "Labor". `docker compose down -v` there removes it.
+- Not yet: editing rows, designing tables, export, a plan (Matgate's page has them); files (SFTP, SMB …); the own library's databases and websites.
