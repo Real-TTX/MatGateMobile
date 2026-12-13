@@ -1,5 +1,5 @@
 // A token of the device sign-in from a TEST Matgate, for the live tests of MatRemote (MatgateScreen) and the MatGate app:
-//   node scripts/matgate-test-token.mjs [http://<test-matgate>:<port>] [--seed]       (default: the throwaway http://10.10.238.204:14850)
+//   node scripts/test-token.mjs [http://<test-matgate>:<port>] [--seed]       (default: the throwaway http://10.10.238.204:14850)
 // Signs in with the test account admin@example.com / Start12345 (the cookie sign-in of Matgate's /login), starts a device sign-in of
 // `matgate-ios` (/app/api/device/start), allows it on /app/device like a person, polls /app/api/device/poll and prints ONLY the token. With --seed
 // it first adds the connections to the test desktop of the compose project matgate-mobile-test (host "desktop" seen from Matgate: 3389 xrdp,
@@ -152,7 +152,7 @@ async function seed(deviceToken) {
       keyboardLayout: 'de-de-qwertz',
       ignoreCertificate: 'on',
       isEnabled: 'on',
-      notes: 'Test desktop of matgate-mobile-test (scripts/matgate-test-token.mjs --seed)',
+      notes: 'Test desktop of matgate-mobile-test (scripts/test-token.mjs --seed)',
     }));
     if (created.status !== 302) {
       throw new Error(`creating ${c.name} failed (${created.status}): ${(await created.text()).slice(0, 300)}`);

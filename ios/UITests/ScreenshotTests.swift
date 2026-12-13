@@ -1,3 +1,4 @@
+import MatTestSupport
 import XCTest
 
 /// Walks through MatGate on the iPhone and keeps a screenshot of every screen in `SCREENSHOT_DIR`: the first start on this device (`MATGATE_RESET`,
@@ -605,7 +606,7 @@ final class ScreenshotTests: XCTestCase {
 
     /// SSH through Matgate (docs/MATGATE.md › 16, Matgate ≥ 0.75.0): "Test SSH" of the test Matgate opens as a terminal ON Matgate – no sheet, the
     /// login is Matgate's –, a command, the size; "Test SSH ohne Passwort": Matgate asks in the terminal ("login as:", the password). Needs
-    /// `MATGATE_SERVER` + `MATGATE_TOKEN` of a Matgate seeded with them (`matgate-test-token.mjs --seed`) and `MATGATE_LIVE_SSH_PASSWORD`.
+    /// `MATGATE_SERVER` + `MATGATE_TOKEN` of a Matgate seeded with them (`test-token.mjs --seed`) and `MATGATE_LIVE_SSH_PASSWORD`.
     func test11MatgateSSH() throws {
         try XCTSkipIf((environment["MATGATE_SERVER"] ?? "").isEmpty || (environment["MATGATE_TOKEN"] ?? "").isEmpty, "no test Matgate")
         let password = try XCTUnwrap(environment["MATGATE_LIVE_SSH_PASSWORD"].flatMap { $0.isEmpty ? nil : $0 }, "MATGATE_LIVE_SSH_PASSWORD")

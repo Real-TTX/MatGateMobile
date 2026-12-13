@@ -1,7 +1,7 @@
 import XCTest
 
 /// The device sign-in at a TEST Matgate, live (`MATGATE_SIGNIN_SERVER`, e.g. the throwaway http://10.10.238.204:14850 seeded by
-/// `node scripts/matgate-test-token.mjs <server> --seed`; skipped without): a first start (`MATGATE_RESET`, nothing kept), Welcome → "Mit Matgate
+/// `node scripts/test-token.mjs <server> --seed`; skipped without): a first start (`MATGATE_RESET`, nothing kept), Welcome → "Mit Matgate
 /// anmelden" → the address → the code, which the test allows on Matgate's page as the test account (`MatgateWebSignIn`, as a person would in the
 /// browser) → the app polls, gets its token, reads `me` and the library → the Matgate's section with the folder "Labor" and its four test connections.
 /// Matgate keeps one device per person, app and name: each run replaces the device of the run before (the simulator's name). The screenshots show
@@ -10,7 +10,7 @@ final class MatgateSignInTests: XCTestCase {
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
     private var server: String? { environment["MATGATE_SIGNIN_SERVER"].flatMap { $0.isEmpty ? nil : $0 } }
 
-    /// What `matgate-test-token.mjs --seed` puts into the folder "Labor".
+    /// What `test-token.mjs --seed` puts into the folder "Labor".
     private let connections = ["Test RDP", "Test RDP NLA", "Test VNC", "Test RDP ohne Passwort"]
 
     override func setUp() {

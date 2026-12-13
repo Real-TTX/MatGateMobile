@@ -1,3 +1,4 @@
+import MatTestSupport
 import XCTest
 
 /// The iPad's layout with the invented library (`MATGATE_DEMO=1`; `SCREENSHOT_CLASS=IPadScreenshotTests`, on the simulator "MatGate iPad Pro 13 (M5)"):

@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a person does in the browser of a TEST Matgate (the throwaway of `scripts/matgate-test-token.mjs`, never a real one): signs in with the test
+/// What a person does in the browser of a TEST Matgate (the throwaway of `scripts/test-token.mjs`, never a real one): signs in with the test
 /// account on `/login?local=1` (Matgate's cookie sign-in; the form has no CSRF field today – hidden fields are taken along should it get one), opens
 /// `/app/device?code=` and allows the device (`_csrf` of that form, `decision=allow`). Compiled into the unit tests (`LiveMatgateAPITests`) and the UI
 /// tests (`MatgateSignInTests`, project.yml), so it uses Foundation only and waits synchronously (a UI test runs on the main thread).

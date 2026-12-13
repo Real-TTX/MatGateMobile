@@ -3,13 +3,13 @@ import XCTest
 @testable import MatGate
 
 /// `MatgateAPI` and `MatgateAccounts` against a real TEST Matgate (`MATGATE_SERVER` + `MATGATE_TOKEN`: the throwaway of
-/// `node scripts/matgate-test-token.mjs <server> --seed`, a token of the test account admin@example.com; skipped without): `/health`, `me`, the
+/// `node scripts/test-token.mjs <server> --seed`, a token of the test account admin@example.com; skipped without): `/health`, `me`, the
 /// library with its revision as the ETag (the second read is a 304), and a token revoked by `logout` = `signedOut` everywhere – for that the test signs
 /// in a device of its own (`MatgateWebSignIn` allows the code as a person would), so the token of the run is not touched.
 final class LiveMatgateAPITests: XCTestCase {
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
 
-    /// What `matgate-test-token.mjs --seed` puts into the folder "Labor".
+    /// What `test-token.mjs --seed` puts into the folder "Labor".
     private let seeded = ["Test RDP", "Test RDP NLA", "Test VNC", "Test RDP ohne Passwort"]
 
     private func target() throws -> (server: URL, token: String) {

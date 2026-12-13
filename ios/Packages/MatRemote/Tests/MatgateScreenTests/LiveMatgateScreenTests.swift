@@ -4,7 +4,7 @@ import XCTest
 import MatRemoteCore
 
 /// Against the throwaway Matgate (docs/MATGATE.md): MATGATE_LIVE_SERVER=http://10.10.238.204:14850, MATGATE_LIVE_TOKEN = a device token
-/// (`node scripts/matgate-test-token.mjs --seed`, kept in a scratchpad), MATGATE_LIVE_CONNECTION = the id of "Test RDP" (xrdp of the test
+/// (`node scripts/test-token.mjs --seed`, kept in a scratchpad), MATGATE_LIVE_CONNECTION = the id of "Test RDP" (xrdp of the test
 /// desktop with the password stored in Matgate). Skipped without them.
 final class LiveMatgateScreenTests: XCTestCase {
     struct Live {
