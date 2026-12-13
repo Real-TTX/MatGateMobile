@@ -38,6 +38,13 @@ Until 13.12.2026 the app lived in MatMobile (archived; history kept).
   <img src="docs/images/46-form-ssh.png" width="190" alt="An SSH connection: user, password, a key file in the keychain">
 </p>
 
+<p align="center">
+  <img src="docs/images/51-tables.png" width="190" alt="A database of a MatGate: its tables and views by schema">
+  <img src="docs/images/52-rows.png" width="190" alt="The rows of a table, a page at a time">
+  <img src="docs/images/54-query.png" width="190" alt="A statement and its result">
+  <img src="docs/images/55-website.png" width="190" alt="A website of a MatGate in the app">
+</p>
+
 The remote desktop client of the gate family – what ThixGate is on Windows and macOS, and Matgate in the browser – for the iPhone and the iPad. RDP and
 VNC with our own engines (Swift ports of Matgate's engine, `ios/Packages/MatRemote`), first **without any server**: the connections and their passwords stay
 on the device; a **Matgate** is an add-on – its connections beside your own, their sessions run on Matgate and its passwords stay there. The concept:
@@ -50,6 +57,7 @@ on the device; a **Matgate** is an add-on – its connections beside your own, t
 | **Sessions** | One per connection, several at once; full screen on the iPhone, in the sidebar or in a window of its own on the iPad. The picture drawn with Metal, touch as a trackpad or a finger, the key bar with Ctrl/Alt/Win/Esc/F-keys, a hardware keyboard, mouse and trackpad on the iPad, the clipboard both ways; certificates trusted on first use; reconnects after a lost network or the background. |
 | **Engines** | `ios/Packages/MatRemote`, Swift ports of Matgate's `Mat.Remote` with its unit tests: `MatRemoteCore` (the contract, the framebuffer, TCP with STARTTLS through Network.framework, keys, touch, reconnecting), `MatRDP` (NTLM/CredSSP, bitmaps, orders, channels, the RDP client), `MatVNC` (RFB 3.3–3.8, VeNCrypt, Tight/ZRLE …), `MatgateScreen` (a session on Matgate). Tested with `swift test` on the Mac, live against throwaway xrdp, FreeRDP (NLA), TigerVNC and Matgate. |
 | **Terminal (SSH)** | An SSH connection on this device opens a terminal (SwiftNIO SSH + SwiftTerm): password or key (Ed25519, ECDSA; OpenSSH files with a passphrase), the host key trusted on first use, the key bar with Esc/Tab/Ctrl/Alt/arrows, the size following the screen. Not yet through Matgate (its app API has no terminal for a device) and no RSA keys – docs/MATGATE.md › 16. |
+| **Databases and websites** | From Matgate 0.80.0 on a Matgate's databases (SQL Server, MySQL/MariaDB, PostgreSQL) open in a database browser – tables, rows, your own statements – and its websites in the app's web view, both through Matgate with its stored login (docs/MATGATE.md › 17). |
 | **Settings** | Matgate accounts, touch, keyboard, clipboard, the certificates this device trusts (trust on first use), the licences. |
 
 **On the iPad** the tabs become a sidebar: the open sessions, favourites, the folders on this device and one section per Matgate. A session shows

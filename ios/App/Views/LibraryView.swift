@@ -13,6 +13,7 @@ struct PhoneRootView: View {
             NavigationStack {
                 LibraryHome()
             }
+            .browsing()
             .tabItem { Label("Connections", systemImage: "desktopcomputer") }
             .tag("library")
 
@@ -321,6 +322,12 @@ struct ConnectionRow: View {
                         Text("Not yet in MatGate")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                    } else if entry.opensInApp {
+                        if entry.isWatchOnly && entry.protocolKind.isDatabase {
+                            Text("Read only")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     } else if entry.isWatchOnly {
                         Text("Watch only")
                             .font(.caption)
@@ -347,7 +354,8 @@ struct ConnectionRow: View {
         .buttonStyle(.plain)
         // not `.disabled` for a protocol MatGate cannot open: that took the context menu and the swipes too, so a connection of ThixGate (SSH, a
         // website …) could not be edited or deleted here; a tap on it does nothing (`AppModel.open` opens only RDP and VNC)
-        .accessibilityHint(entry.isSupported ? Text("Opens the session") : Text("Not yet in MatGate"))
+        .accessibilityHint(entry.opensInApp ? (entry.protocolKind.isDatabase ? Text("Opens the database") : Text("Opens the website"))
+                           : entry.isSupported ? Text("Opens the session") : Text("Not yet in MatGate"))
         .accessibilityIdentifier("connection")
         .contextMenu { menu }
         .swipeActions(edge: .trailing) {
@@ -395,7 +403,9 @@ struct ConnectionRow: View {
 
     @ViewBuilder
     private var menu: some View {
-        if entry.isSupported {
+        if entry.opensInApp {
+            Button("Open in the app", systemImage: "arrow.up.forward.app") { model.open(entry) }
+        } else if entry.isSupported {
             Button("Connect", systemImage: "play.fill") { model.open(entry) }
             if multipleWindows && UIDevice.current.userInterfaceIdiom == .pad, let target = SessionTarget(entry) {
                 Button("Open in new window", systemImage: "macwindow.badge.plus") {

@@ -25,6 +25,7 @@ struct LibrarySplitView: View {
             }
             .id(selection)
         }
+        .browsing()
         .onChange(of: model.sessions.presented) { _, id in
             if let id {
                 selection = .session(id)

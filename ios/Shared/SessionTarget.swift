@@ -24,7 +24,7 @@ struct SessionTarget: Identifiable, Hashable, Codable, Sendable {
     var watchOnly = false
 
     init?(_ entry: ConnectionEntry) {
-        guard entry.isSupported else { return nil }
+        guard entry.isSupported, !entry.opensInApp else { return nil }
         id = entry.id
         name = entry.name
         protocolKind = entry.protocolKind

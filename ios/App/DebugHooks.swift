@@ -185,6 +185,8 @@ enum DemoLibrary {
     }
 
     static func account() -> MatgateAccount {
+        // the invented Matgate opens its database and website with the invented answers of DemoData (its version stays the one of the screenshots)
+        MatgateAccount.demoWithData = DebugHooks.demoAccountID
         var account = MatgateAccount(id: DebugHooks.demoAccountID, name: "MatGate Büro", serverUrl: "https://gate.example.invalid")
         account.userName = "anna"
         account.displayName = "Anna Beispiel"
@@ -214,6 +216,9 @@ enum DemoLibrary {
                                       folder: "Kunden"),
                 MatgateConnectionItem(id: UUID(uuidString: "22222222-0000-4000-8000-000000000005")!, name: "Router", protocolName: "ssh", host: "router.intern",
                                       folder: "Server/Linux"),
+                MatgateConnectionItem(id: DemoData.shop, name: "Warenwirtschaft", protocolName: "postgres", host: "db.intern", port: 5432,
+                                      hasStoredLogin: true),
+                MatgateConnectionItem(id: DemoData.router, name: "Router-Verwaltung", protocolName: "website", host: "router.intern"),
             ])
     }
 }

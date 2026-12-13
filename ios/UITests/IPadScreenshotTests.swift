@@ -116,6 +116,36 @@ final class IPadScreenshotTests: IPadScreenshotCase {
     }
 
     /// The numbers in the picture on the iPad: large with the graph, then medium in the bottom right corner; light and dark (11.12.2026).
+    /// The demo Matgate's database and website on the iPad, held across: full screen over the split view, the grid of a table with room for its
+    /// columns, the web view (docs/MATGATE.md › 17).
+    func test8DataViews() throws {
+        let app = launchDemo("light")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let matgate = item(app, "sidebar.matgate")
+        expect(matgate, in: app, "ipad-60-database", timeout: 30)
+        matgate.tap()
+        let shop = app.staticTexts["Warenwirtschaft"].firstMatch
+        expect(shop, in: app, "ipad-60-database")
+        shop.tap()
+        expect(app.staticTexts["shop"].firstMatch, in: app, "ipad-60-database")
+        app.staticTexts["shop"].firstMatch.tap()
+        expect(app.staticTexts["kunden"].firstMatch, in: app, "ipad-60-database")
+        app.staticTexts["kunden"].firstMatch.tap()
+        expect(item(app, "dbRow"), in: app, "ipad-60-database")
+        sleep(1)
+        shot(app, "ipad-60-database")
+        for _ in 0..<2 { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        item(app, "closeBrowser").tap()
+        let router = app.staticTexts["Router-Verwaltung"].firstMatch
+        expect(router, in: app, "ipad-61-website")
+        router.tap()
+        expect(app.webViews.staticTexts["verbunden"].firstMatch, in: app, "ipad-61-website", timeout: 20)
+        sleep(1)
+        shot(app, "ipad-61-website")
+        item(app, "closeBrowser").tap()
+        XCUIDevice.shared.orientation = .portrait
+    }
+
     func test6Performance() throws {
         performance("light")
     }

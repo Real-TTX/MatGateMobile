@@ -146,6 +146,13 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   0.75.0 on (`MatgateAccount.hasTerminals` → `opensTerminal`; `MatgateScreen/MatgateTerminal` on `/app/api/ssh/{id}/terminal`: Matgate's login or its
   questions in the terminal, no sheets; the background detaches, the return gets the same shell when Matgate keeps it; docs/MATGATE.md › 16); older
   ones stay dimmed. Licences: `Resources/ThirdPartyNotices.txt` under Lizenzen.
+- **Databases and websites** (13.12.2026, owner: "können wir noch ‚Websites' und Datenbanken unterstützen?" – "über Matgate"; docs/MATGATE.md › 17):
+  a Matgate's database or website opens in the app from Matgate 0.80.0 on (`hasDataViews` → `opensData` → `ConnectionEntry.opensInApp`; never a
+  `SessionTarget`): `AppModel.browsing` (`BrowseTarget`) full screen (`View.browsing()`), `AppModel.dataSource` = `MatgateDataAPI` (`Shared/MatgateData.swift`,
+  `/app/api/db/{id}/…`, `/app/api/website/{id}/open`) or DEBUG `DemoData` for the demo Matgate (`MatgateAccount.demoWithData`). `DatabaseBrowserView`
+  (databases → objects → rows 100 a page / SQL with every result and Stopp; `ResultGrid`; a login asked on 401 `needsLogin`, sent as headers, kept
+  only while open) and `WebsiteView` (a ticket per opening, `WKWebView` with a non-persistent store, a DEBUG-readable trace as the accessibility value).
+  The own library's databases and websites stay dimmed. Tests `MatgateDataTests`, `test16DataViews` (50…55), `test17LiveData`, iPad `test8DataViews`.
 - **Safe area** (11.12.2026, user: "dass man die SAFE SPACES … nicht mitverwendet! Option!"): `Preferences.safeArea` (`screen.safeArea`, default
   on) – Einstellungen › Bildschirm "Sicheren Bereich einhalten" and the same switch ("Sicherer Bereich") in the display panel of the phone's session: on, the picture keeps
   clear of the Dynamic Island, the rounded corners and the home indicator (until then the phone drew under them); off, the whole screen. The phone's

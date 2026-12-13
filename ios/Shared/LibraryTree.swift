@@ -46,7 +46,14 @@ enum ConnectionEntry: Identifiable, Hashable, Sendable {
     /// Matgate from Matgate 0.75.0 on (`MatgateAccount.hasTerminals`; docs/MATGATE.md › 16) – an older one has none for a device token.
     var isSupported: Bool {
         if case .matgate(_, let item) = self, protocolKind.isTerminal { return item.opensTerminal }
-        return protocolKind.isSupported
+        return protocolKind.isSupported || opensInApp
+    }
+
+    /// A database or website of a Matgate from Matgate 0.80.0 on: it opens in the app's database browser or web view – not as a session
+    /// (`AppModel.browsing`; docs/MATGATE.md › 17). The own library's stay dimmed: their login would have to be here.
+    var opensInApp: Bool {
+        if case .matgate(_, let item) = self, protocolKind.isDatabase || protocolKind.isWebsite { return item.opensData }
+        return false
     }
 
     /// What a row says under the name: the address (a Matgate's connection: the host Matgate goes to).
@@ -248,6 +255,7 @@ struct LibraryTree: Sendable {
         let items = (library?.connections ?? []).map { item -> MatgateConnectionItem in
             var item = item
             item.opensTerminal = account.hasTerminals
+            item.opensData = account.hasDataViews
             return item
         }.filter { $0.protocolKind != nil && (term.isEmpty || ConnectionEntry.matgate(account: account.id, item: $0).matches(term)) }
         if !term.isEmpty && items.isEmpty {
