@@ -15,6 +15,8 @@ final class KeyBarView: UIInputView {
     private let secondRow = UIStackView()
     private let pageButton = UIButton(configuration: .plain())
     private let modeButton = UIButton(configuration: .plain())
+    /// Hides the keyboard – and with the key bar always shown (no keyboard under it) brings it back.
+    private let keyboardButton = UIButton(configuration: .plain())
     private let rows = UIStackView()
 
     static let rowHeight: CGFloat = 46
@@ -187,10 +189,14 @@ final class KeyBarView: UIInputView {
         zoom.addAction(UIAction { [weak self] _ in self?.canvas?.model.resetZoom() }, for: .primaryActionTriggered)
         views.append(zoom)
 
-        let hide = UIButton(configuration: .plain())
+        let hide = keyboardButton
         configure(hide, symbol: "keyboard.chevron.compact.down", label: String(localized: "Hide keyboard"))
         hide.accessibilityIdentifier = "key.hideKeyboard"
-        hide.addAction(UIAction { [weak self] _ in self?.canvas?.model.keyboardShown = false }, for: .primaryActionTriggered)
+        // one button for the bar's life, built into every page: the action by its identifier replaces itself instead of piling up
+        hide.addAction(UIAction(identifier: UIAction.Identifier("toggleKeyboard")) { [weak self] _ in
+            guard let model = self?.canvas?.model else { return }
+            model.keyboardShown.toggle()
+        }, for: .primaryActionTriggered)
         views.append(hide)
         return views
     }
@@ -222,6 +228,10 @@ final class KeyBarView: UIInputView {
         modeButton.configuration?.image = UIImage(systemName: touchpad ? "rectangle.and.hand.point.up.left" : "hand.point.up.left",
                                                   withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium))
         modeButton.accessibilityValue = touchpad ? String(localized: "Touchpad") : String(localized: "Direct touch")
+        let keyboardUp = canvas?.keyboardWanted ?? true
+        keyboardButton.configuration?.image = UIImage(systemName: keyboardUp ? "keyboard.chevron.compact.down" : "keyboard",
+                                                      withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium))
+        keyboardButton.accessibilityLabel = keyboardUp ? String(localized: "Hide keyboard") : String(localized: "Show keyboard")
         pageButton.configuration?.image = UIImage(systemName: page == 0 ? "ellipsis.circle" : "ellipsis.circle.fill",
                                                   withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium))
     }

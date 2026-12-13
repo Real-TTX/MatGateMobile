@@ -48,7 +48,25 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
             guard keyboardWanted != oldValue else { return }
             reloadInputViews()
             if keyboardWanted && !isFirstResponder { becomeFirstResponder() }
+            keyBar.refresh()
         }
+    }
+
+    /// The key bar also without the keyboard (Settings › Tastatur "Tastenleiste immer zeigen"): the view stays first responder with an empty
+    /// input view, and iOS lays the bar out as the accessory of that "keyboard" – at the bottom edge, right on the keyboard once it comes, and
+    /// again after every turn of the device (the system's own layout, not one measured here).
+    private(set) var keyBarAlways = UserDefaults.standard.bool(forKey: Preferences.keyBarAlways) {
+        didSet {
+            guard keyBarAlways != oldValue else { return }
+            reloadInputViews()
+            if keyBarAlways && !isFirstResponder && window != nil { becomeFirstResponder() }
+        }
+    }
+
+    @objc private func defaultsChanged() {
+        let always = UserDefaults.standard.bool(forKey: Preferences.keyBarAlways)
+        guard always != keyBarAlways else { return }
+        DispatchQueue.main.async { [weak self] in self?.keyBarAlways = always }
     }
 
     init(model: SessionModel) {
@@ -101,6 +119,7 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
         center.addObserver(self, selector: #selector(keyboardChanged(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         center.addObserver(self, selector: #selector(keyboardHidden(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
         center.addObserver(self, selector: #selector(memoryWarning), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        center.addObserver(self, selector: #selector(defaultsChanged), name: UserDefaults.didChangeNotification, object: nil)
 
         model.onPointerMoved = { [weak self] x, y in
             guard let self else { return }
@@ -528,7 +547,7 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
 
     override var inputView: UIView? { keyboardWanted ? nil : emptyInput }
 
-    override var inputAccessoryView: UIView? { keyboardWanted ? keyBar : nil }
+    override var inputAccessoryView: UIView? { keyboardWanted || keyBarAlways ? keyBar : nil }
 
     private var commandIsControl: Bool { model.commandIsControl }
 

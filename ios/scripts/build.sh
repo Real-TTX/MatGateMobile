@@ -18,7 +18,7 @@ export PATH="$HOME/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 app=MatGate
 bundle=info.schmoldt.matgate
 prefix=MATGATE_
-icon_source="Matgate's own mark (Matgate Web/EndpointMapping.cs FaviconSvg) drawn full bleed at 1024 px without alpha"
+icon_source="the icon system (Matthix.Apps docs/ICONS.md): node tools/icon-system/render.mjs MatGate <dir> → ios/AppIcon.png, 1024 px without alpha"
 
 command -v xcodegen >/dev/null || { echo "xcodegen is missing: brew install xcodegen (or its release in ~/bin)" >&2; exit 1; }
 

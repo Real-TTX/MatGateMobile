@@ -13,6 +13,7 @@ struct SettingsView: View {
     @AppStorage(Preferences.holdRing) private var holdRing = true
     @AppStorage(Preferences.holdMs) private var holdMs = 550
     @AppStorage(Preferences.cmdKey) private var cmdKey = "ctrl"
+    @AppStorage(Preferences.keyBarAlways) private var keyBarAlways = false
     @AppStorage(Preferences.universalClipboard) private var universalClipboard = false
 
     var body: some View {
@@ -102,6 +103,8 @@ struct SettingsView: View {
             }
 
             Section {
+                Toggle("Always show the key bar", isOn: $keyBarAlways)
+                    .accessibilityIdentifier("keyBarAlways")
                 Picker("Command key", selection: $cmdKey) {
                     Text("Ctrl").tag("ctrl")
                     Text("Windows key").tag("win")
@@ -109,7 +112,9 @@ struct SettingsView: View {
             } header: {
                 Text("Keyboard")
             } footer: {
-                Text("With a hardware keyboard: ⌘C becomes Ctrl+C on the remote computer.")
+                Text("Always show the key bar: with the keyboard right above it, without it at the bottom edge – with the button that shows or hides the keyboard. Also in the display menu of a session.")
+                    + Text(verbatim: "\n\n")
+                    + Text("With a hardware keyboard: ⌘C becomes Ctrl+C on the remote computer.")
             }
 
             Section {

@@ -353,6 +353,8 @@ struct TerminalCanvas: UIViewRepresentable {
 final class TerminalContainer: UIView {
     let model: TerminalModel
     private var keyBar: TerminalKeyBarView?
+    /// The terminal's "keyboard" while the key bar shows without it (Settings › Tastatur "Tastenleiste immer zeigen").
+    private let emptyInput = UIView(frame: .zero)
 
     init(model: TerminalModel) {
         self.model = model
@@ -368,6 +370,18 @@ final class TerminalContainer: UIView {
         let bar = TerminalKeyBarView(terminal: terminal, model: model)
         terminal.inputAccessoryView = bar
         keyBar = bar
+        NotificationCenter.default.addObserver(self, selector: #selector(defaultsChanged), name: UserDefaults.didChangeNotification, object: nil)
+    }
+
+    private var keyBarAlways = UserDefaults.standard.bool(forKey: Preferences.keyBarAlways)
+
+    @objc private func defaultsChanged() {
+        let always = UserDefaults.standard.bool(forKey: Preferences.keyBarAlways)
+        guard always != keyBarAlways else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.keyBarAlways = always
+            self?.refresh()
+        }
     }
 
     @available(*, unavailable)
@@ -398,9 +412,17 @@ final class TerminalContainer: UIView {
             let terminal = self.model.terminalView
             guard terminal.superview === self, self.window != nil else { return }
             let wantsKeyboard = self.model.keyboardShown && self.model.phase != .ended
-            if wantsKeyboard && !terminal.isFirstResponder {
+            // the key bar always: the terminal stays first responder, its "keyboard" an empty view while the keyboard is off – iOS lays the
+            // bar out at the bottom edge or on the keyboard, after a turn of the device too
+            let wantsBar = wantsKeyboard || (self.keyBarAlways && self.model.phase != .ended)
+            let input: UIView? = wantsKeyboard ? nil : (wantsBar ? self.emptyInput : nil)
+            if terminal.inputView !== input {
+                terminal.inputView = input
+                if terminal.isFirstResponder { terminal.reloadInputViews() }
+            }
+            if wantsBar && !terminal.isFirstResponder {
                 terminal.becomeFirstResponder()
-            } else if !wantsKeyboard && terminal.isFirstResponder {
+            } else if !wantsBar && terminal.isFirstResponder {
                 terminal.resignFirstResponder()
             }
         }
@@ -607,7 +629,14 @@ final class TerminalKeyBarView: UIInputView {
         }
         pageButton.configuration?.image = UIImage(systemName: page == 0 ? "ellipsis.circle" : "ellipsis.circle.fill",
                                                   withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium))
+        let keyboardUp = model?.keyboardShown ?? true
+        keyboardButton.configuration?.image = UIImage(systemName: keyboardUp ? "keyboard.chevron.compact.down" : "keyboard",
+                                                      withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium))
+        keyboardButton.accessibilityLabel = keyboardUp ? String(localized: "Hide keyboard") : String(localized: "Show keyboard")
     }
+
+    /// Hides the keyboard – and with the key bar always shown (no keyboard under it) brings it back.
+    private let keyboardButton = UIButton(configuration: .plain())
 
     private func pasteControl() -> UIView {
         let configuration = UIPasteControl.Configuration()
@@ -627,10 +656,12 @@ final class TerminalKeyBarView: UIInputView {
     }
 
     private func hideButton() -> UIView {
-        let hide = UIButton(configuration: .plain())
+        let hide = keyboardButton
         configure(hide, symbol: "keyboard.chevron.compact.down", label: String(localized: "Hide keyboard"))
         hide.accessibilityIdentifier = "key.hideKeyboard"
-        hide.addAction(UIAction { [weak self] _ in self?.model?.keyboardShown = false }, for: .primaryActionTriggered)
+        // one button for the bar's life, built into every page: the action by its identifier replaces itself instead of piling up
+        hide.addAction(UIAction(identifier: UIAction.Identifier("toggleKeyboard")) { [weak self] _ in self?.model?.keyboardShown.toggle() },
+                       for: .primaryActionTriggered)
         return hide
     }
 

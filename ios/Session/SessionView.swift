@@ -44,6 +44,8 @@ struct SessionScreen: View {
     /// The numbers in the picture (Settings › Bildschirm, the display menu).
     @AppStorage(Preferences.perfSize) private var perfSize = PerfSize.off.rawValue
     @AppStorage(Preferences.perfCorner) private var perfCorner = PerfCorner.topLeft.rawValue
+    /// The key bar also without the keyboard (Settings › Tastatur, the display menu).
+    @AppStorage(Preferences.keyBarAlways) private var keyBarAlways = false
 
     /// The phone's full screen.
     private var phone: Bool { onLibrary != nil }
@@ -406,7 +408,7 @@ struct SessionScreen: View {
         .accessibilityLabel(Text("Display"))
         .accessibilityIdentifier("display")
         .popover(isPresented: $showDisplay) {
-            DisplayPanel(model: model, phone: phone, safeArea: $safeArea, perfSize: $perfSize, perfCorner: $perfCorner) { showDisplay = false }
+            DisplayPanel(model: model, phone: phone, safeArea: $safeArea, keyBarAlways: $keyBarAlways, perfSize: $perfSize, perfCorner: $perfCorner) { showDisplay = false }
                 .presentationCompactAdaptation(.popover)
         }
         .onChange(of: showDisplay) { _, open in
@@ -613,6 +615,7 @@ struct DisplayPanel: View {
     let model: SessionModel
     let phone: Bool
     @Binding var safeArea: Bool
+    @Binding var keyBarAlways: Bool
     @Binding var perfSize: String
     @Binding var perfCorner: String
     let done: () -> Void
@@ -699,6 +702,10 @@ struct DisplayPanel: View {
                 }
                 .accessibilityIdentifier("safeAreaToggle")
             }
+            Toggle(isOn: $keyBarAlways) {
+                Label("Key bar always", systemImage: "keyboard.badge.ellipsis")
+            }
+            .accessibilityIdentifier("keyBarAlwaysToggle")
             Button {
                 model.resetZoom()
                 done()

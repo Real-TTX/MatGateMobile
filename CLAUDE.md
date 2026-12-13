@@ -154,6 +154,12 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   iPad it resized an "auto" desktop each time – the split view still takes the home indicator's 20 points then). "auto" follows the area used (the
   view's bounds → `viewSizeChanged`; the DEBUG probe has `view=WxH`). Tests `test12SafeArea` (iPhone 13 mini – the smallest width – and 18 Pro:
   the desktop grows when it is off, upright and across; the key bar one line high on both pages) and the iPad's `test5SafeArea`.
+- **Key bar always** (13.12.2026, owner: "dass die Leiste mit Tastatur an / aus immer angezeigt wird … so wie eben die PWA"): `Preferences.keyBarAlways`
+  (`keyboard.keyBarAlways`, default off) – Einstellungen › Tastatur "Tastenleiste immer zeigen" and "Tastenleiste immer" in the display panel. On, the
+  session stays first responder with an empty `inputView` while the keyboard is off (`SessionInputView`; the terminal: `TerminalContainer` sets
+  SwiftTerm's settable `inputView`), the key bar stays the `inputAccessoryView`: iOS lays it out at the bottom edge and right on the keyboard, after every
+  turn too (nothing measured here). The bar's last button toggles the keyboard ("Tastatur ausblenden"/"Tastatur einblenden"). Test `test15KeyBarAlways`
+  (40, 41…41e: without the keyboard at the bottom, with it on top of it upright, across, back, across again, back twice).
 - **Numbers in the picture** (11.12.2026, user: "Können wir auch den Graph anzeigen den Desktop und Web hat?"; Matgate `AgentScreenPage.cs`
   `#perf`, ThixGate `SessionView.Status.cs`): `Preferences.perfSize` (`screen.perf`: off – the default –, small = one line, medium = two lines, large =
   two lines and the last minute as a graph) and `perfCorner` (`screen.perfCorner`), in Einstellungen › Bildschirm and the display panel.

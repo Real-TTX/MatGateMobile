@@ -360,6 +360,71 @@ final class ScreenshotTests: XCTestCase {
         performance(appearance: "dark", suffix: "-dark")
     }
 
+    /// The key bar always (13.12.2026, the owner: "dass die Leiste mit Tastatur an / aus immer angezeigt wird … so wie eben die PWA"): switched on
+    /// in the display menu, the bar stays at the bottom edge without the keyboard; its last button brings the keyboard, and the bar sits right on
+    /// it – upright, across and upright again (the PWA had it partly behind the keyboard after a turn).
+    func test15KeyBarAlways() throws {
+        let app = launch(demo: true, appearance: "light")
+        let anna = app.staticTexts["Arbeitsplatz Anna"].firstMatch
+        expect(anna, in: app, "40-keybar-always")
+        anna.tap()
+        waitForPicture(app, "40-keybar-always")
+        keyBarAlways(app, on: true)
+        let bar = item(app, "keyBar")
+        expect(bar, in: app, "40-keybar-always", timeout: 5)
+        sleep(1)
+        let window = app.windows.firstMatch.frame
+        XCTAssertEqual(bar.frame.maxY, window.maxY, accuracy: 40, "without the keyboard the bar is at the bottom edge: \(bar.frame) in \(window)")
+        XCTAssertEqual(item(app, "key.hideKeyboard").label, "Tastatur einblenden")
+        shot(app, "40-keybar-always")
+
+        // the keyboard comes: the bar on top of it, after every turn
+        item(app, "key.hideKeyboard").tap()
+        sleep(2)
+        let keyboard = app.keyboards.firstMatch
+        for (orientation, name) in [(UIDeviceOrientation.portrait, "41-keybar-keyboard"), (.landscapeLeft, "41b-keybar-keyboard-across"),
+                                    (.portrait, "41c-keybar-keyboard-turned-back"), (.landscapeRight, "41d-keybar-keyboard-across-again"),
+                                    (.portrait, "41e-keybar-keyboard-back-twice")] {
+            XCUIDevice.shared.orientation = orientation
+            sleep(3)
+            XCTAssertTrue(bar.exists, "\(name): the bar is there")
+            if keyboard.exists {
+                // a hardware keyboard of the simulator shows none: then only the bar
+                // XCUITest's frame of the keyboard starts at its keys, below the keyboard's own top margin: the bar ends above them, never
+                // over them, and not far off
+                XCTAssertLessThanOrEqual(bar.frame.maxY, keyboard.frame.minY + 1, "\(name): the bar is not behind the keyboard: \(bar.frame) / \(keyboard.frame)")
+                XCTAssertLessThan(keyboard.frame.minY - bar.frame.maxY, 30, "\(name): the bar sits on the keyboard: \(bar.frame) / \(keyboard.frame)")
+            }
+            shot(app, name)
+        }
+
+        // the keyboard goes, the bar stays at the bottom
+        item(app, "key.hideKeyboard").tap()
+        sleep(2)
+        XCTAssertTrue(bar.exists, "the bar stays without the keyboard")
+        XCTAssertEqual(item(app, "key.hideKeyboard").label, "Tastatur einblenden")
+        keyBarAlways(app, on: false)
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "switched off, the bar goes with the keyboard")
+        controls(app)
+        let disconnect = item(app, "disconnect")
+        if disconnect.waitForExistence(timeout: 3) && disconnect.isHittable { disconnect.tap() }
+    }
+
+    private func keyBarAlways(_ app: XCUIApplication, on: Bool) {
+        let display = item(app, "display")
+        if !(display.exists && display.isHittable) { controls(app) }
+        display.tap()
+        let toggle = app.switches["keyBarAlwaysToggle"].firstMatch
+        expect(toggle, in: app, "keybar-always-toggle", timeout: 5)
+        if ((toggle.value as? String) == "1") != on {
+            toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
+        }
+        sleep(1)
+        // closes the panel: a tap beside it, on the picture (the bar may be at the bottom edge)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.75)).tap()
+        sleep(1)
+    }
+
     private func performance(appearance: String, suffix: String) {
         let app = launch(demo: true, appearance: appearance)
         let anna = app.staticTexts["Arbeitsplatz Anna"].firstMatch

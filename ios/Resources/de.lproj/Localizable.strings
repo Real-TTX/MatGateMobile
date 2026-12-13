@@ -243,6 +243,10 @@
 "The network changed." = "Das Netzwerk hat gewechselt.";
 "The connection no longer exists." = "Die Verbindung gibt es nicht mehr.";
 "Hide keyboard" = "Tastatur ausblenden";
+"Show keyboard" = "Tastatur einblenden";
+"Key bar always" = "Tastenleiste immer";
+"Always show the key bar" = "Tastenleiste immer zeigen";
+"Always show the key bar: with the keyboard right above it, without it at the bottom edge – with the button that shows or hides the keyboard. Also in the display menu of a session." = "Tastenleiste immer zeigen: mit Tastatur direkt darüber, ohne Tastatur am unteren Rand – mit dem Knopf, der die Tastatur ein- und ausblendet. Auch im Anzeigemenü einer Sitzung.";
 "Touchpad" = "Touchpad";
 "Direct touch" = "Direkt tippen";
 "Ctrl+Alt+Del" = "Strg+Alt+Entf";
