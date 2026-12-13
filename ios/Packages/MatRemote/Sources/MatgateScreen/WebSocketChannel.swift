@@ -191,12 +191,12 @@ public final class WebSocketChannel: ScreenChannel, @unchecked Sendable {
 
     static func describe(_ error: NWError) -> String {
         switch error {
-        case .posix(let code) where code == .ECONNREFUSED: return "Matgate refused the connection."
-        case .posix(let code) where code == .ETIMEDOUT: return "Matgate did not answer in time."
-        case .posix(let code) where code == .EHOSTUNREACH || code == .ENETUNREACH || code == .ENETDOWN: return "Matgate cannot be reached."
-        case .posix(let code) where code == .ECONNRESET || code == .EPIPE: return "The connection to Matgate broke."
-        case .dns: return "The name of the Matgate is not known."
-        case .tls: return "The certificate of the Matgate is not trusted."
+        case .posix(let code) where code == .ECONNREFUSED: return "MatGate refused the connection."
+        case .posix(let code) where code == .ETIMEDOUT: return "MatGate did not answer in time."
+        case .posix(let code) where code == .EHOSTUNREACH || code == .ENETUNREACH || code == .ENETDOWN: return "MatGate cannot be reached."
+        case .posix(let code) where code == .ECONNRESET || code == .EPIPE: return "The connection to MatGate broke."
+        case .dns: return "The name of the MatGate is not known."
+        case .tls: return "The certificate of the MatGate is not trusted."
         default: return error.localizedDescription
         }
     }
@@ -217,7 +217,7 @@ public final class WebSocketChannel: ScreenChannel, @unchecked Sendable {
             break
         }
         guard let status = await UpgradeProbe.status(url: url, token: token, timeout: timeout) else {
-            return ScreenError(.network, "Matgate did not open the session (\(describe(error))).")
+            return ScreenError(.network, "MatGate did not open the session (\(describe(error))).")
         }
         return statusError(status)
     }
@@ -226,21 +226,21 @@ public final class WebSocketChannel: ScreenChannel, @unchecked Sendable {
     public static func statusError(_ status: Int) -> ScreenError {
         switch status {
         case 401:
-            return ScreenError(.signedOut, "This device is no longer signed in at Matgate.")
+            return ScreenError(.signedOut, "This device is no longer signed in at MatGate.")
         case 403:
-            return ScreenError(.other, "Matgate does not let this device open the session.")
+            return ScreenError(.other, "MatGate does not let this device open the session.")
         case 404:
-            return ScreenError(.other, "The connection is no longer on Matgate, or this account may not use it.")
+            return ScreenError(.other, "The connection is no longer on MatGate, or this account may not use it.")
         case 429:
-            return ScreenError(.other, "Matgate is busy. Please try again in a moment.")
+            return ScreenError(.other, "MatGate is busy. Please try again in a moment.")
         case 502, 503, 504:
-            return ScreenError(.network, "Matgate cannot reach the remote desktop (\(status)).")
+            return ScreenError(.network, "MatGate cannot reach the remote desktop (\(status)).")
         case 400:
-            return ScreenError(.protocolError, "Matgate did not take the request for a session (400).")
+            return ScreenError(.protocolError, "MatGate did not take the request for a session (400).")
         case 101:
-            return ScreenError(.network, "Matgate opened the session only on the second attempt; please connect again.")
+            return ScreenError(.network, "MatGate opened the session only on the second attempt; please connect again.")
         default:
-            return ScreenError(.other, "Matgate answered \(status).")
+            return ScreenError(.other, "MatGate answered \(status).")
         }
     }
 }

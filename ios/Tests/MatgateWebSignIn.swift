@@ -50,7 +50,7 @@ struct MatgateWebSignIn {
         // the code was not open any more (`data-app-device-wrong`)
         let expected = decision == "allow" ? "allowed" : "refused"
         guard done.status < 400, done.text.contains("data-app-device-done=\"\(expected)\"") else {
-            throw Failure(message: "Matgate did not take the decision (status \(done.status)\(done.text.contains("data-app-device-wrong") ? ", the code is not open" : ""))")
+            throw Failure(message: "MatGate did not take the decision (status \(done.status)\(done.text.contains("data-app-device-wrong") ? ", the code is not open" : ""))")
         }
     }
 

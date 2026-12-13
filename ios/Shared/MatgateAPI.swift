@@ -50,9 +50,9 @@ enum MatgateError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .notMatgate: return String(localized: "There is no Matgate at this address.")
-        case .signedOut: return String(localized: "This device is no longer signed in at this Matgate – please sign in again.")
-        case .unreachable: return String(localized: "The Matgate cannot be reached.")
+        case .notMatgate: return String(localized: "There is no MatGate at this address.")
+        case .signedOut: return String(localized: "This device is no longer signed in at this MatGate – please sign in again.")
+        case .unreachable: return String(localized: "The MatGate cannot be reached.")
         case .server(_, let message): return message
         }
     }
@@ -170,7 +170,7 @@ struct MatgateAPI: Sendable {
             do {
                 return .changed(try JSONDecoder().decode(MatgateLibrary.self, from: data), data)
             } catch {
-                throw MatgateError.server(status: http.statusCode, message: String(localized: "Matgate sent a library the app cannot read."))
+                throw MatgateError.server(status: http.statusCode, message: String(localized: "MatGate sent a library the app cannot read."))
             }
         default:
             let error = MatAPIError.from(status: http.statusCode, data: data)

@@ -53,7 +53,7 @@ struct CredentialSheet: View {
                         Text("The sign-in was refused. Check the user name and password.")
                             .foregroundStyle(.red)
                     } else if !prompt.canRemember {
-                        Text("Matgate asks for this sign-in. It goes to Matgate and is not kept on this device.")
+                        Text("MatGate asks for this sign-in. It goes to MatGate and is not kept on this device.")
                     }
                 }
                 if prompt.canRemember && request.need.contains(.password) {

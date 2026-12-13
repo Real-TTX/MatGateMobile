@@ -158,7 +158,7 @@ struct ConnectionForm: View {
 
                 if draft.via == .matgate {
                     Section {
-                        Label("In ThixGate this connection goes through Matgate.", systemImage: "arrow.triangle.branch")
+                        Label("In MatGate for Windows and macOS this connection goes through the MatGate server.", systemImage: "arrow.triangle.branch")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -251,7 +251,7 @@ struct ConnectionForm: View {
             Text("Key")
         } footer: {
             if !hasKey && !draft.keyFile.isEmpty {
-                Text("ThixGate's key file is not on this device. Import it here (Ed25519 or ECDSA); until then MatGate signs in with the password.")
+                Text("The key file of MatGate for Windows and macOS is not on this device. Import it here (Ed25519 or ECDSA); until then MatGate signs in with the password.")
             } else {
                 Text("A private key (Ed25519 or ECDSA, OpenSSH or PEM; with a passphrase too) stays in the keychain of this device. The first time MatGate shows the server's host key and asks; a changed host key is a warning.")
             }

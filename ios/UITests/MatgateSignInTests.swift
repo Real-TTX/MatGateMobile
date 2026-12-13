@@ -18,7 +18,7 @@ final class MatgateSignInTests: XCTestCase {
     }
 
     func testSignInWithACodeShowsTheLibraryOfMatgate() throws {
-        guard let server, let url = URL(string: server) else { throw XCTSkip("no test Matgate (MATGATE_SIGNIN_SERVER)") }
+        guard let server, let url = URL(string: server) else { throw XCTSkip("no test MatGate (MATGATE_SIGNIN_SERVER)") }
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(\(environment["SCREENSHOT_LANGUAGE"] ?? "de"))", "-AppleLocale", environment["SCREENSHOT_LOCALE"] ?? "de_DE"]
         app.launchEnvironment["MATGATE_RESET"] = "1"
@@ -46,7 +46,7 @@ final class MatgateSignInTests: XCTestCase {
         }
         expect(code, in: app, "42-code", timeout: 20)
         let userCode = code.label
-        XCTAssertTrue(userCode.range(of: #"^[A-Z]{4}-[0-9]{4}$"#, options: .regularExpression) != nil, "Matgate's code as KQPM-4821: \(userCode)")
+        XCTAssertTrue(userCode.range(of: #"^[A-Z]{4}-[0-9]{4}$"#, options: .regularExpression) != nil, "MatGate's code as KQPM-4821: \(userCode)")
         shot(app, "42-code")
 
         // as a person in the browser: sign in on Matgate and allow the code the app shows
@@ -55,7 +55,7 @@ final class MatgateSignInTests: XCTestCase {
         // the app polls (every 5 s), reads me and the library and leaves the sheet: the Matgate's section with its folder
         let folder = app.staticTexts["Labor"]
         expect(folder, in: app, "43-library", timeout: 45)
-        XCTAssertTrue(app.staticTexts["Matgate"].exists, "the section of the Matgate, named without its address")
+        XCTAssertTrue(app.staticTexts["MatGate"].exists, "the section of the MatGate, named without its address")
         // the address as the app would write it (`MatServer.display`: no scheme) – any text naming the host counts
         let host = url.host ?? server
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", host)).count, 0, "the library never shows the address")

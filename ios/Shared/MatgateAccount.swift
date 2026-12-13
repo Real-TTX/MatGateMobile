@@ -44,7 +44,7 @@ struct MatgateAccount: Codable, Identifiable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Matgate"
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "MatGate"
         serverUrl = try c.decodeIfPresent(String.self, forKey: .serverUrl) ?? ""
         userName = try c.decodeIfPresent(String.self, forKey: .userName) ?? ""
         displayName = try c.decodeIfPresent(String.self, forKey: .displayName) ?? ""
@@ -340,10 +340,10 @@ actor MatgateAccounts {
     /// "Matgate", "Matgate 2", … – never the address.
     func suggestedName() -> String {
         let names = Set(accounts.map(\.name))
-        guard names.contains("Matgate") else { return "Matgate" }
+        guard names.contains("MatGate") else { return "MatGate" }
         var number = 2
-        while names.contains("Matgate \(number)") { number += 1 }
-        return "Matgate \(number)"
+        while names.contains("MatGate \(number)") { number += 1 }
+        return "MatGate \(number)"
     }
 
     func rename(_ id: UUID, to name: String) throws {
@@ -390,7 +390,7 @@ actor MatgateAccounts {
         case .notModified:
             // ThixGate's: a 304 without a copy is no library (the copy was asked for with its revision, so there was one)
             guard let kept = cached else {
-                throw MatgateError.server(status: 304, message: String(localized: "Matgate sent a library the app cannot read."))
+                throw MatgateError.server(status: 304, message: String(localized: "MatGate sent a library the app cannot read."))
             }
             library = kept
         case .changed(let fresh, let bytes):

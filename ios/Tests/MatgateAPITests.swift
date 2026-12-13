@@ -223,7 +223,7 @@ final class MatgateAPITests: XCTestCase {
         let accounts = MatgateAccounts(folder: place, secrets: secrets, session: MatgateStub.session())
         let meAnswer = try JSONDecoder().decode(MatgateMe.self, from: Data(me.utf8))
         let account = try await accounts.signedIn(server: server, token: "mgd_secret", me: meAnswer, version: "0.74.0")
-        XCTAssertEqual(account.name, "Matgate", "never the address")
+        XCTAssertEqual(account.name, "MatGate", "never the address")
         XCTAssertTrue(account.isSignedIn)
         XCTAssertEqual(secrets.read(account.id.uuidString.lowercased()), "mgd_secret")
         let file = try String(contentsOf: place.appendingPathComponent("accounts.json"), encoding: .utf8)
@@ -234,7 +234,7 @@ final class MatgateAPITests: XCTestCase {
         let first = try await accounts.refresh(account.id)
         XCTAssertEqual(first.connections.count, 2)
         let copy = place.appendingPathComponent("matgate/\(account.id.uuidString.lowercased()).json")
-        XCTAssertTrue(try String(contentsOf: copy, encoding: .utf8).contains("newerField"), "the bytes as Matgate sent them")
+        XCTAssertTrue(try String(contentsOf: copy, encoding: .utf8).contains("newerField"), "the bytes as MatGate sent them")
         var stored = await accounts.account(account.id)
         XCTAssertEqual(stored?.libraryRevision, "r1")
 
@@ -282,7 +282,7 @@ final class MatgateAPITests: XCTestCase {
         XCTAssertEqual(again.id, account.id)
         XCTAssertEqual(secrets.read(account.id.uuidString.lowercased()), "mgd_two")
         let second = try await accounts.signedIn(server: URL(string: "https://other.example.invalid")!, token: "mgd_three", me: meAnswer, version: "")
-        XCTAssertEqual(second.name, "Matgate 2")
+        XCTAssertEqual(second.name, "MatGate 2")
     }
 
     /// The actor is free while Matgate answers: an account removed (or signed out) meanwhile is neither brought back nor marked signed in again by
@@ -340,6 +340,6 @@ final class MatgateAPITests: XCTestCase {
         XCTAssertEqual(SignInView.page("", server: server, code: "KQPM-4821")?.absoluteString, fallback)
         let lan = URL(string: "http://10.0.0.5:8080")!
         XCTAssertEqual(SignInView.page("https://gate.example.invalid/app/device?code=A", server: lan, code: "A")?.absoluteString,
-                       "http://10.0.0.5:8080/app/device?code=A", "a public address of Matgate other than the one used: the one used")
+                       "http://10.0.0.5:8080/app/device?code=A", "a public address of MatGate other than the one used: the one used")
     }
 }

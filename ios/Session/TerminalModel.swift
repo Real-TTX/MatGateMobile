@@ -333,7 +333,7 @@ final class TerminalModel: Identifiable {
                 throw ScreenError(.other, String(localized: "The connection no longer exists."))
             }
             guard let signIn = await context.matgate(account) else {
-                throw ScreenError(.signedOut, String(localized: "The Matgate signed this device out."))
+                throw ScreenError(.signedOut, String(localized: "The MatGate signed this device out."))
             }
             let size = terminalView.getTerminal()
             return TerminalRequest(target: SSHTerminal.Target(host: ""),

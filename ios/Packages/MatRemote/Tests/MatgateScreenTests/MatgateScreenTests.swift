@@ -260,7 +260,7 @@ final class MatgateScreenTests: XCTestCase {
     func testAnErrorOrAnEndBeforeReadyFailsTheConnect() async throws {
         for (op, data, expected) in [
             ("screen.error", ["message": "Connection refused"], ScreenError(.other, "Connection refused")),
-            ("screen.error", [:], ScreenError(.other, "Matgate could not open the session.")),
+            ("screen.error", [:], ScreenError(.other, "MatGate could not open the session.")),
             ("screen.ended", ["reason": "taken"], ScreenError(.other, "The session is now shown somewhere else.")),
         ] as [(String, [String: ScreenJSON], ScreenError)] {
             let channel = FakeChannel()
@@ -306,7 +306,7 @@ final class MatgateScreenTests: XCTestCase {
         XCTAssertFalse(taken.mayReconnect)
 
         let (second, secondChannel, _) = try await connectedBackend()
-        secondChannel.fail(ScreenError(.network, "The connection to Matgate broke."))
+        secondChannel.fail(ScreenError(.network, "The connection to MatGate broke."))
         let broken = await second.run()
         guard case .network = broken else { return XCTFail("\(broken)") }
         XCTAssertTrue(broken.mayReconnect)

@@ -15,7 +15,7 @@ final class LiveMatgateAPITests: XCTestCase {
     private func target() throws -> (server: URL, token: String) {
         guard let address = environment["MATGATE_SERVER"], let server = MatServer.normalize(address),
               let token = environment["MATGATE_TOKEN"], !token.isEmpty else {
-            throw XCTSkip("no test Matgate (MATGATE_SERVER + MATGATE_TOKEN)")
+            throw XCTSkip("no test MatGate (MATGATE_SERVER + MATGATE_TOKEN)")
         }
         return (server, token)
     }

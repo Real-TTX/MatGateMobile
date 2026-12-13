@@ -360,7 +360,7 @@ final class TerminalModelTests: XCTestCase {
         var item = MatgateConnectionItem(name: "Router", protocolName: "ssh", host: "router")
         let entry = ConnectionEntry.matgate(account: UUID(), item: item)
         XCTAssertEqual(entry.protocolKind, .ssh)
-        XCTAssertFalse(entry.isSupported, "a Matgate before 0.75.0 has no terminal for a device token")
+        XCTAssertFalse(entry.isSupported, "a MatGate before 0.75.0 has no terminal for a device token")
         XCTAssertNil(SessionTarget(entry))
         item.opensTerminal = true
         XCTAssertTrue(ConnectionEntry.matgate(account: UUID(), item: item).isSupported)
@@ -370,7 +370,7 @@ final class TerminalModelTests: XCTestCase {
         XCTAssertTrue(MatgateAccount.version("1.0", isAtLeast: [0, 75, 0]))
         XCTAssertFalse(MatgateAccount.version("0.74.0-ci.716", isAtLeast: [0, 75, 0]))
         XCTAssertFalse(MatgateAccount.version("", isAtLeast: [0, 75, 0]))
-        var account = MatgateAccount(name: "Matgate", serverUrl: "https://gate.example.invalid")
+        var account = MatgateAccount(name: "MatGate", serverUrl: "https://gate.example.invalid")
         account.lastVersion = "0.75.0-app-ssh"
         XCTAssertTrue(account.hasTerminals)
     }
@@ -393,19 +393,19 @@ final class TerminalModelTests: XCTestCase {
         XCTAssertEqual(on.connection, connectionID.uuidString.lowercased())
         XCTAssertEqual(on.token, "device-token")
         XCTAssertEqual(on.session, model.matgateSession)
-        XCTAssertNil(model.credentialPrompt, "Matgate signs in itself")
+        XCTAssertNil(model.credentialPrompt, "MatGate signs in itself")
         first.print("demo@router:~$ ")
 
         model.backgroundExpired()
         XCTAssertEqual(model.phase, .suspended)
-        XCTAssertTrue(first.detached, "the shell stays on Matgate")
+        XCTAssertTrue(first.detached, "the shell stays on MatGate")
         XCTAssertFalse(first.closed)
         model.enterForeground()
         await eventually("live again") { model.phase == .live && s.made.terminals.count == 2 }
         XCTAssertEqual(s.made.terminals[1].request.matgate?.session, on.session, "the same shell")
 
         model.close()
-        XCTAssertTrue(s.made.terminals[1].closed, "Trennen ends the shell on Matgate")
+        XCTAssertTrue(s.made.terminals[1].closed, "Trennen ends the shell on MatGate")
     }
 
     func testATerminalOnASignedOutMatgateEndsSignedOut() async throws {

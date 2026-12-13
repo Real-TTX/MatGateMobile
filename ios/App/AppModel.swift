@@ -190,7 +190,7 @@ final class AppModel {
             matgateLibraries[id] = fresh
             problems[id] = nil
         } catch MatgateError.signedOut {
-            let name = accounts.first { $0.id == id }?.name ?? "Matgate"
+            let name = accounts.first { $0.id == id }?.name ?? "MatGate"
             notice = String(localized: "“\(name)” signed this device out. Sign in again to see its connections.")
             problems[id] = nil
         } catch {

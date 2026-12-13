@@ -46,7 +46,7 @@ enum DebugHooks {
                 try? await library.replace(seededData)
                 try? await accounts.seed(DemoLibrary.account(), library: DemoLibrary.matgateLibrary())
                 if let server, let token {
-                    _ = try? await accounts.signedIn(server: server, token: token, me: testMe(), version: "", name: "Matgate", id: testAccountID)
+                    _ = try? await accounts.signedIn(server: server, token: token, me: testMe(), version: "", name: "MatGate", id: testAccountID)
                 }
                 seeded.signal()
             }
@@ -66,7 +66,7 @@ enum DebugHooks {
         let seeded = DispatchSemaphore(value: 0)
         let accounts = model.accountStore
         Task.detached {
-            _ = try? await accounts.signedIn(server: server, token: token, me: testMe(), version: "", name: environment["MATGATE_NAME"] ?? "Matgate",
+            _ = try? await accounts.signedIn(server: server, token: token, me: testMe(), version: "", name: environment["MATGATE_NAME"] ?? "MatGate",
                                                    id: testAccountID)
             seeded.signal()
         }
@@ -185,7 +185,7 @@ enum DemoLibrary {
     }
 
     static func account() -> MatgateAccount {
-        var account = MatgateAccount(id: DebugHooks.demoAccountID, name: "Matgate Büro", serverUrl: "https://gate.example.invalid")
+        var account = MatgateAccount(id: DebugHooks.demoAccountID, name: "MatGate Büro", serverUrl: "https://gate.example.invalid")
         account.userName = "anna"
         account.displayName = "Anna Beispiel"
         account.deviceId = "demo"

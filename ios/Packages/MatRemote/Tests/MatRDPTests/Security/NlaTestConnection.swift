@@ -49,7 +49,7 @@ enum NlaTestError: Error {
 enum NlaServer {
     static func host(_ variable: String) throws -> String {
         guard let value = ProcessInfo.processInfo.environment[variable], !value.trimmingCharacters(in: .whitespaces).isEmpty else {
-            throw XCTSkip("\(variable) is not set; the Dockerfiles next to Matgate's Security.Tests build the servers.")
+            throw XCTSkip("\(variable) is not set; the Dockerfiles next to MatGate's Security.Tests build the servers.")
         }
         return value
     }

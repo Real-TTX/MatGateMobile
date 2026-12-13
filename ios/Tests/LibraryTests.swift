@@ -91,7 +91,7 @@ final class LibraryTests: XCTestCase {
         },
         {
           "Id": "c3d4e5f6-a7b8-4c9d-8e1f-2a3b4c5d6e7f",
-          "Name": "Server \u00FCber Matgate",
+          "Name": "Server \u00FCber MatGate",
           "Protocol": "Rdp",
           "Host": "srv01.intern",
           "Port": 0,
@@ -113,7 +113,7 @@ final class LibraryTests: XCTestCase {
           "Url": "",
           "RootPath": "",
           "Database": "",
-          "Via": "Matgate",
+          "Via": "MatGate",
           "MatgateAccountId": "0f8fad5b-d9cb-469f-a165-70867728950e",
           "MatgateConnectionId": "d4e5f6a7-b8c9-4d0e-9f2a-3b4c5d6e7f80",
           "SessionOnMatgate": true,
@@ -371,7 +371,7 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(n.monitors, "")
         XCTAssertEqual(n.tags, "a, b, c")
         XCTAssertEqual(n.resolution, "auto")
-        XCTAssertFalse(n.sessionOnMatgate, "direct: no session on Matgate")
+        XCTAssertFalse(n.sessionOnMatgate, "direct: no session on MatGate")
         XCTAssertNil(n.matgateAccountId)
     }
 

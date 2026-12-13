@@ -239,7 +239,7 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
 
     private func read() async {
         var reason = EndReason.remoteClosed(nil)
-        var failure = ScreenError(.other, "Matgate ended the session.")
+        var failure = ScreenError(.other, "MatGate ended the session.")
         do {
             while true {
                 guard let message = try await channel.receive() else { break }
@@ -256,7 +256,7 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
                     break
                 }
                 if decoded.op == "screen.error" {
-                    let message = decoded.data.text("message") ?? "Matgate could not open the session."
+                    let message = decoded.data.text("message") ?? "MatGate could not open the session."
                     let cancelled = lock.withLock { authCancelled }
                     failure = ScreenError(cancelled ? .cancelled : .other, message)
                     // The user cancelled the login: the session ends as closed by the user, as a cancelled connect does (endReason(for:)).
@@ -268,8 +268,8 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
         } catch {
             if !lock.withLock({ closing }) {
                 let detail = (error as? ScreenError)?.message ?? (error as? ProtocolError)?.message ?? "\(error)"
-                reason = .network("The connection to Matgate broke (\(detail)).")
-                failure = ScreenError(.network, "The connection to Matgate broke (\(detail)).")
+                reason = .network("The connection to MatGate broke (\(detail)).")
+                failure = ScreenError(.network, "The connection to MatGate broke (\(detail)).")
             }
         }
         if lock.withLock({ closing }) {

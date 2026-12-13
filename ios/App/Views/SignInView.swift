@@ -19,7 +19,7 @@ struct WelcomeView: View {
                             .accessibilityHidden(true)
                         Text(verbatim: "MatGate")
                             .font(.largeTitle.bold())
-                        Text("Your computers by RDP and VNC – straight in your network or VPN, or through your Matgate.")
+                        Text("Your computers by RDP and VNC – straight in your network or VPN, or through your MatGate.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -48,11 +48,11 @@ struct WelcomeView: View {
                     Button {
                         signIn = true
                     } label: {
-                        Label("Sign in with Matgate", systemImage: "server.rack")
+                        Label("Sign in with MatGate", systemImage: "server.rack")
                     }
                     .accessibilityIdentifier("signInMatgate")
                 } footer: {
-                    Text("The connections of your Matgate beside your own. Their sessions run on Matgate – its passwords stay there.")
+                    Text("The connections of your MatGate beside your own. Their sessions run on MatGate – its passwords stay there.")
                 }
             }
             .matReadableWidth()
@@ -109,9 +109,9 @@ struct SignInView: View {
                         .disabled(busy || MatServer.normalize(address) == nil)
                         .accessibilityIdentifier("connect")
                     } header: {
-                        Text("Address of your Matgate")
+                        Text("Address of your MatGate")
                     } footer: {
-                        Text("You allow this device in Matgate in the browser. The app never sees your password.")
+                        Text("You allow this device in MatGate in the browser. The app never sees your password.")
                     }
                 }
 
@@ -123,7 +123,7 @@ struct SignInView: View {
                 }
             }
             .matReadableWidth()
-            .navigationTitle(Text("Sign in with Matgate"))
+            .navigationTitle(Text("Sign in with MatGate"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -156,7 +156,7 @@ struct SignInView: View {
                     .font(.system(size: 36, weight: .semibold, design: .monospaced))
                     .textSelection(.enabled)
                     .accessibilityIdentifier("userCode")
-                Text("Open Matgate, check that it shows this code and allow the device. The app goes on by itself.")
+                Text("Open MatGate, check that it shows this code and allow the device. The app goes on by itself.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -169,7 +169,7 @@ struct SignInView: View {
             Button {
                 showPage = true
             } label: {
-                Label("Open Matgate", systemImage: "safari")
+                Label("Open MatGate", systemImage: "safari")
             }
             .accessibilityIdentifier("openPage")
 
@@ -212,7 +212,7 @@ struct SignInView: View {
             } catch DeviceSignInError.expired {
                 reset(String(localized: "The code expired. Please sign in again."))
             } catch MatgateError.server(let status, _) where status == 404 {
-                reset(String(localized: "This Matgate cannot sign in a device with a code yet (it is too old for the app)."))
+                reset(String(localized: "This MatGate cannot sign in a device with a code yet (it is too old for the app)."))
             } catch MatgateError.server(let status, let message) where status == 400 {
                 reset(message.isEmpty ? String(localized: "The sign-in was refused or has expired. Please sign in again.") : message)
             } catch let failure as MatAPIError where failure.status == 400 {

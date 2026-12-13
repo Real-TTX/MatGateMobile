@@ -55,7 +55,7 @@ final class ScreenshotTests: XCTestCase {
         let app = launch(reset: true)
         let start = app.buttons["startLocal"]
         expect(start, in: app, "01-welcome")
-        XCTAssertTrue(app.buttons["signInMatgate"].exists, "Matgate is offered second")
+        XCTAssertTrue(app.buttons["signInMatgate"].exists, "MatGate is offered second")
         sleep(1)
         shot(app, "01-welcome")
 
@@ -535,7 +535,7 @@ final class ScreenshotTests: XCTestCase {
 
     /// The test Matgate (`MATGATE_SERVER`, `MATGATE_TOKEN`): "Test VNC" and "Test RDP" of its folder "Labor" through Matgate's screen socket.
     func test8Matgate() throws {
-        try XCTSkipIf((environment["MATGATE_SERVER"] ?? "").isEmpty || (environment["MATGATE_TOKEN"] ?? "").isEmpty, "no test Matgate")
+        try XCTSkipIf((environment["MATGATE_SERVER"] ?? "").isEmpty || (environment["MATGATE_TOKEN"] ?? "").isEmpty, "no test MatGate")
         let app = launch(demo: true, live: true)
         let lab = app.staticTexts["Labor"].firstMatch
         expect(lab, in: app, "live-matgate-library", timeout: 30)
@@ -673,7 +673,7 @@ final class ScreenshotTests: XCTestCase {
     /// login is Matgate's –, a command, the size; "Test SSH ohne Passwort": Matgate asks in the terminal ("login as:", the password). Needs
     /// `MATGATE_SERVER` + `MATGATE_TOKEN` of a Matgate seeded with them (`test-token.mjs --seed`) and `MATGATE_LIVE_SSH_PASSWORD`.
     func test11MatgateSSH() throws {
-        try XCTSkipIf((environment["MATGATE_SERVER"] ?? "").isEmpty || (environment["MATGATE_TOKEN"] ?? "").isEmpty, "no test Matgate")
+        try XCTSkipIf((environment["MATGATE_SERVER"] ?? "").isEmpty || (environment["MATGATE_TOKEN"] ?? "").isEmpty, "no test MatGate")
         let password = try XCTUnwrap(environment["MATGATE_LIVE_SSH_PASSWORD"].flatMap { $0.isEmpty ? nil : $0 }, "MATGATE_LIVE_SSH_PASSWORD")
         let app = launch(demo: true, live: true)
         let lab = app.staticTexts["Labor"].firstMatch
@@ -686,7 +686,7 @@ final class ScreenshotTests: XCTestCase {
         stored.tap()
         let terminal = item(app, "terminal")
         waitForTerminal(app, terminal, containing: "$", "live-matgate-ssh", timeout: 30)
-        XCTAssertFalse(item(app, "certificateTrust").exists, "Matgate signs in: no host key asked here")
+        XCTAssertFalse(item(app, "certificateTrust").exists, "MatGate signs in: no host key asked here")
         app.typeText("echo VIA-MATGATE-$((6*7))\n")
         waitForTerminal(app, terminal, containing: "VIA-MATGATE-42", "live-matgate-ssh")
         expectSizeAnswer(app, terminal, command: "clear; echo SIZE $(stty size)", prefix: "SIZE ", "live-matgate-ssh-size")

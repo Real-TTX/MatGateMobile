@@ -449,7 +449,7 @@ final class SessionModel: Identifiable, ScreenHost {
                 throw ScreenError(.other, String(localized: "The connection no longer exists."))
             }
             guard let signIn = await context.matgate(account) else {
-                throw ScreenError(.signedOut, String(localized: "The Matgate signed this device out."))
+                throw ScreenError(.signedOut, String(localized: "The MatGate signed this device out."))
             }
             var request = BackendRequest(kind: .matgate, size: size)
             request.server = signIn.server

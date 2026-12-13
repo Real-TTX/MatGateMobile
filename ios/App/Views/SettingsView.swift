@@ -45,13 +45,13 @@ struct SettingsView: View {
                 Button {
                     signIn = true
                 } label: {
-                    Label("Sign in with Matgate", systemImage: "plus")
+                    Label("Sign in with MatGate", systemImage: "plus")
                 }
                 .accessibilityIdentifier("addMatgate")
             } header: {
-                Text("Matgate")
+                Text("MatGate")
             } footer: {
-                Text("With a Matgate you see its connections beside your own. Their sessions run on Matgate – its passwords stay there.")
+                Text("With a MatGate you see its connections beside your own. Their sessions run on MatGate – its passwords stay there.")
             }
 
             Section {
@@ -76,7 +76,7 @@ struct SettingsView: View {
             } footer: {
                 Text("On: the remote picture stays clear of the Dynamic Island, the rounded corners and the home indicator. Off: it fills the whole screen. With the resolution “This screen” the remote computer gets the size of the area used. Also in the display menu of a session.")
                     + Text(verbatim: "\n\n")
-                    + Text("Numbers in the picture: the pictures shown a second on this device; a session on Matgate adds the frames sent, the latency and the data rate. Large shows the last minute as a graph.")
+                    + Text("Numbers in the picture: the pictures shown a second on this device; a session on MatGate adds the frames sent, the latency and the data rate. Large shows the last minute as a graph.")
             }
 
             Section {
@@ -199,7 +199,7 @@ struct AccountView: View {
                         }
                     }
                 } header: {
-                    Text("Matgate")
+                    Text("MatGate")
                 }
 
                 if account.isSignedIn {
@@ -236,32 +236,32 @@ struct AccountView: View {
                     } else {
                         Button("Sign in again") { signIn = true }
                     }
-                    Button("Remove Matgate", role: .destructive) { askRemove = true }
+                    Button("Remove MatGate", role: .destructive) { askRemove = true }
                 }
             }
         }
         .matReadableWidth()
-        .navigationTitle(Text(verbatim: account?.name ?? "Matgate"))
+        .navigationTitle(Text(verbatim: account?.name ?? "MatGate"))
         .onAppear { name = account?.name ?? "" }
         .onDisappear {
             if let account, name != account.name {
                 Task { await model.rename(account: accountID, to: name) }
             }
         }
-        .confirmationDialog(Text("Sign out of this Matgate?"), isPresented: $askSignOut, titleVisibility: .visible) {
+        .confirmationDialog(Text("Sign out of this MatGate?"), isPresented: $askSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await model.signOut(accountID) } }
         } message: {
             Text("Its connections disappear from this device until you sign in again.")
         }
-        .confirmationDialog(Text("Remove this Matgate?"), isPresented: $askRemove, titleVisibility: .visible) {
-            Button("Remove Matgate", role: .destructive) {
+        .confirmationDialog(Text("Remove this MatGate?"), isPresented: $askRemove, titleVisibility: .visible) {
+            Button("Remove MatGate", role: .destructive) {
                 Task {
                     await model.remove(account: accountID)
                     dismiss()
                 }
             }
         } message: {
-            Text("This device signs out and forgets the Matgate.")
+            Text("This device signs out and forgets the MatGate.")
         }
         .sheet(isPresented: $signIn) {
             SignInView(server: account?.server) { signIn = false }
@@ -345,7 +345,7 @@ struct LicencesView: View {
     var body: some View {
         Form {
             Section {
-                Text("The engines of MatGate (RDP and VNC) are Swift ports of Mat.Remote, the engine of Matgate (MIT licence, by the maker of MatGate). VNC's DES is Matgate's VncDes, written from the standard (FIPS 46-3).")
+                Text("The engines of MatGate (RDP and VNC) are Swift ports of Mat.Remote, the engine of the MatGate server (MIT licence, same maker). VNC's DES is the MatGate server's VncDes, written from the standard (FIPS 46-3).")
                 Text("TLS, the network and the cryptography of the sign-ins are those of iOS. The terminal (SSH) uses SwiftNIO SSH (Apache 2.0, its cryptography is CryptoKit of iOS) and SwiftTerm (MIT).")
             } header: {
                 Text("MatGate")
@@ -365,7 +365,7 @@ struct LicencesView: View {
                 """)
                 .font(.footnote.monospaced())
             } header: {
-                Text(verbatim: "Mat.Remote (Matgate)")
+                Text(verbatim: "Mat.Remote (MatGate)")
             }
 
             if let notices = Bundle.main.url(forResource: "ThirdPartyNotices", withExtension: "txt").flatMap({ try? String(contentsOf: $0, encoding: .utf8) }) {

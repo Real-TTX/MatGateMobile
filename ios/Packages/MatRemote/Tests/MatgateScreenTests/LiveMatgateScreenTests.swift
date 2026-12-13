@@ -64,7 +64,7 @@ final class LiveMatgateScreenTests: XCTestCase {
         let running = Task { await backend.run() }
         defer { backend.close() }
         XCTAssertFalse(backend.watchOnly)
-        XCTAssertTrue(host.asked.isEmpty, "Matgate has the login of Test RDP")
+        XCTAssertTrue(host.asked.isEmpty, "MatGate has the login of Test RDP")
         XCTAssertEqual(backend.framebuffer.size, PixelSize(width: 1024, height: 768))
 
         // The picture: tiles come (each acknowledged, or Matgate would stop after three), and it is not one colour.

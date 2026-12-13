@@ -98,7 +98,7 @@ struct MatgateSection: View {
                 } else if section.count == 0 && model.refreshing.contains(account.id) {
                     ProgressView()
                 } else if section.count == 0 {
-                    Text("No connections in this Matgate.")
+                    Text("No connections in this MatGate.")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -178,7 +178,7 @@ struct ScopeView: View {
         }
         switch scope {
         case .own: return String(localized: "On this device")
-        case .matgate(let account, _): return model.accounts.first { $0.id == account }?.name ?? "Matgate"
+        case .matgate(let account, _): return model.accounts.first { $0.id == account }?.name ?? "MatGate"
         }
     }
 }

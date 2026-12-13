@@ -166,7 +166,7 @@ enum SessionQuality: String, CaseIterable, Hashable, Sendable, Codable {
 /// How the host of a connection is reached (ThixGate's `ConnectVia`).
 enum ConnectVia: String, CaseIterable, Hashable, Sendable, Codable {
     case direct = "Direct"
-    case matgate = "Matgate"
+    case matgate = "MatGate"
 
     init(from decoder: Decoder) throws {
         self = try LooseEnum.decode(decoder, default: .direct)

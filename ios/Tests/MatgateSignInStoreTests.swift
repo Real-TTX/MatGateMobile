@@ -78,7 +78,7 @@ final class MatgateSignInStoreTests: XCTestCase {
         let other = try await accounts.signIn(server: server, token: "mgd_other", accountName: "Ben", version: "", retryDelays: [0, 0])
         XCTAssertNotEqual(other.id, first.id)
         XCTAssertEqual(secrets.read(first.id.uuidString.lowercased()), "mgd_new", "the token of the account signed in stays")
-        XCTAssertEqual(other.name, "Matgate 2")
+        XCTAssertEqual(other.name, "MatGate 2")
     }
 
     /// A `me` that answers once the network is back: the second try counts.
@@ -121,7 +121,7 @@ final class MatgateSignInStoreTests: XCTestCase {
         MatgateStub.answer("GET /app/api/library", .init(status: 200, body: library))
         do {
             _ = try await accounts.refresh(account.id)
-            XCTFail("not a Matgate")
+            XCTFail("not a MatGate")
         } catch let error as MatgateError {
             XCTAssertEqual(error, .notMatgate)
         }

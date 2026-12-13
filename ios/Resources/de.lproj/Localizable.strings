@@ -1,25 +1,25 @@
 /* MatGate – German ("du"). English keys in the code; node scripts/check-strings.mjs lists what is missing. */
 
 /* Welcome and sign-in */
-"Your computers by RDP and VNC – straight in your network or VPN, or through your Matgate." = "Deine Rechner per RDP und VNC – direkt in deinem Netz oder VPN, oder über dein Matgate.";
+"Your computers by RDP and VNC – straight in your network or VPN, or through your MatGate." = "Deine Rechner per RDP und VNC – direkt in deinem Netz oder VPN, oder über dein MatGate.";
 "Start on this device" = "Auf diesem Gerät loslegen";
 "No account and no server: your connections and passwords stay on this device." = "Kein Konto und kein Server: deine Verbindungen und Passwörter bleiben auf diesem Gerät.";
-"Sign in with Matgate" = "Mit Matgate anmelden";
-"The connections of your Matgate beside your own. Their sessions run on Matgate – its passwords stay there." = "Die Verbindungen deines Matgate neben deinen eigenen. Ihre Sitzungen laufen auf dem Matgate – seine Passwörter bleiben dort.";
+"Sign in with MatGate" = "Mit MatGate anmelden";
+"The connections of your MatGate beside your own. Their sessions run on MatGate – its passwords stay there." = "Die Verbindungen deines MatGate neben deinen eigenen. Ihre Sitzungen laufen auf dem MatGate – seine Passwörter bleiben dort.";
 "gate.example.com" = "gate.example.com";
 "Continue" = "Weiter";
-"Address of your Matgate" = "Adresse deines Matgate";
-"You allow this device in Matgate in the browser. The app never sees your password." = "Du erlaubst dieses Gerät im Browser in Matgate. Die App sieht dein Passwort nie.";
+"Address of your MatGate" = "Adresse deines MatGate";
+"You allow this device in MatGate in the browser. The app never sees your password." = "Du erlaubst dieses Gerät im Browser in MatGate. Die App sieht dein Passwort nie.";
 "Your code" = "Dein Code";
-"Open Matgate, check that it shows this code and allow the device. The app goes on by itself." = "Öffne Matgate, prüfe, dass es diesen Code zeigt, und erlaube das Gerät. Die App macht dann von selbst weiter.";
-"Open Matgate" = "Matgate öffnen";
+"Open MatGate, check that it shows this code and allow the device. The app goes on by itself." = "Öffne MatGate, prüfe, dass es diesen Code zeigt, und erlaube das Gerät. Die App macht dann von selbst weiter.";
+"Open MatGate" = "MatGate öffnen";
 "The code expired. Please sign in again." = "Der Code ist abgelaufen. Bitte melde dich erneut an.";
-"This Matgate cannot sign in a device with a code yet (it is too old for the app)." = "Dieses Matgate kann ein Gerät noch nicht mit einem Code anmelden (es ist zu alt für die App).";
+"This MatGate cannot sign in a device with a code yet (it is too old for the app)." = "Dieses MatGate kann ein Gerät noch nicht mit einem Code anmelden (es ist zu alt für die App).";
 "The sign-in was refused or has expired. Please sign in again." = "Die Anmeldung wurde abgelehnt oder ist abgelaufen. Bitte melde dich erneut an.";
-"There is no Matgate at this address." = "Unter dieser Adresse antwortet kein Matgate.";
-"The Matgate cannot be reached." = "Das Matgate ist nicht erreichbar.";
-"This device is no longer signed in at this Matgate – please sign in again." = "Dieses Gerät ist bei diesem Matgate nicht mehr angemeldet – bitte melde dich neu an.";
-"Matgate sent a library the app cannot read." = "Matgate hat eine Bibliothek geschickt, die die App nicht lesen kann.";
+"There is no MatGate at this address." = "Unter dieser Adresse antwortet kein MatGate.";
+"The MatGate cannot be reached." = "Das MatGate ist nicht erreichbar.";
+"This device is no longer signed in at this MatGate – please sign in again." = "Dieses Gerät ist bei diesem MatGate nicht mehr angemeldet – bitte melde dich neu an.";
+"MatGate sent a library the app cannot read." = "MatGate hat eine Bibliothek geschickt, die die App nicht lesen kann.";
 "“%@” signed this device out. Sign in again to see its connections." = "„%@“ hat dieses Gerät abgemeldet. Melde dich neu an, um seine Verbindungen zu sehen.";
 
 /* The library */
@@ -32,7 +32,7 @@
 "All connections" = "Alle Verbindungen";
 "Open sessions" = "Offene Sitzungen";
 "Name, address, user" = "Name, Adresse, Benutzer";
-"No connections in this Matgate." = "In diesem Matgate gibt es keine Verbindungen.";
+"No connections in this MatGate." = "In diesem MatGate gibt es keine Verbindungen.";
 "No connections here." = "Hier gibt es keine Verbindungen.";
 "No connections yet" = "Noch keine Verbindungen";
 "Add a computer with RDP or VNC – in your network or through your VPN." = "Füge einen Rechner mit RDP oder VNC hinzu – in deinem Netz oder über dein VPN.";
@@ -65,7 +65,7 @@
 "Disconnect" = "Trennen";
 "The session has ended" = "Die Sitzung ist beendet";
 "Session" = "Sitzung";
-"Session on Matgate" = "Sitzung auf dem Matgate";
+"Session on MatGate" = "Sitzung auf dem MatGate";
 "To the library" = "Zur Bibliothek";
 
 /* The form */
@@ -100,7 +100,7 @@
 "Without the check MatGate does not notice when another computer answers at this address." = "Ohne Prüfung merkt MatGate nicht, wenn unter dieser Adresse ein anderer Rechner antwortet.";
 "The first time MatGate shows the certificate and asks; a changed certificate is a warning." = "Beim ersten Mal zeigt MatGate das Zertifikat und fragt; ein geändertes Zertifikat ist eine Warnung.";
 "Notes" = "Notizen";
-"In ThixGate this connection goes through Matgate." = "In ThixGate läuft diese Verbindung über Matgate.";
+"In MatGate for Windows and macOS this connection goes through the MatGate server." = "In MatGate für Windows und macOS läuft diese Verbindung über den MatGate-Server.";
 "Save" = "Sichern";
 "Cancel" = "Abbrechen";
 
@@ -127,8 +127,8 @@
 "Resolution: “auto”, “native” or width x height (e.g. 1920x1080)." = "Auflösung: „auto“, „native“ oder Breite x Höhe (z. B. 1920x1080).";
 "This folder no longer exists." = "Diesen Ordner gibt es nicht mehr.";
 "This connection no longer exists." = "Diese Verbindung gibt es nicht mehr.";
-"Please choose the Matgate to connect through." = "Bitte wähle das Matgate, über das verbunden wird.";
-"Please choose the connection in Matgate to connect through." = "Bitte wähle die Verbindung in Matgate, über die verbunden wird.";
+"Please choose the MatGate to connect through." = "Bitte wähle das MatGate, über das verbunden wird.";
+"Please choose the connection in MatGate to connect through." = "Bitte wähle die Verbindung in MatGate, über die verbunden wird.";
 "Please give the folder a name." = "Bitte gib dem Ordner einen Namen.";
 "The parent folder no longer exists." = "Den übergeordneten Ordner gibt es nicht mehr.";
 "A folder cannot lie in itself." = "Ein Ordner kann nicht in sich selbst liegen.";
@@ -136,12 +136,11 @@
 
 /* Settings */
 "Version %@ (%@)" = "Version %1$@ (%2$@)";
-"Matgate" = "Matgate";
 "MatGate" = "MatGate";
 "Signed in as %@" = "Angemeldet als %@";
 "Signed in as" = "Angemeldet als";
 "Signed out" = "Abgemeldet";
-"With a Matgate you see its connections beside your own. Their sessions run on Matgate – its passwords stay there." = "Mit einem Matgate siehst du seine Verbindungen neben deinen eigenen. Ihre Sitzungen laufen auf dem Matgate – seine Passwörter bleiben dort.";
+"With a MatGate you see its connections beside your own. Their sessions run on MatGate – its passwords stay there." = "Mit einem MatGate siehst du seine Verbindungen neben deinen eigenen. Ihre Sitzungen laufen auf dem MatGate – seine Passwörter bleiben dort.";
 "Screen" = "Bildschirm";
 "Keep to the safe area" = "Sicheren Bereich einhalten";
 "Safe area" = "Sicherer Bereich";
@@ -158,7 +157,7 @@
 "Latency" = "Latenz";
 "Data rate" = "Datenrate";
 "Measuring…" = "Messe …";
-"Numbers in the picture: the pictures shown a second on this device; a session on Matgate adds the frames sent, the latency and the data rate. Large shows the last minute as a graph." = "Zahlen im Bild: die Bilder, die dieses Gerät pro Sekunde zeigt; eine Sitzung über Matgate zeigt dazu die gesendeten Bilder, die Latenz und die Datenrate. „Groß“ zeigt die letzte Minute als Graph.";
+"Numbers in the picture: the pictures shown a second on this device; a session on MatGate adds the frames sent, the latency and the data rate. Large shows the last minute as a graph." = "Zahlen im Bild: die Bilder, die dieses Gerät pro Sekunde zeigt; eine Sitzung über MatGate zeigt dazu die gesendeten Bilder, die Latenz und die Datenrate. „Groß“ zeigt die letzte Minute als Graph.";
 "Touch" = "Touch";
 "Pointer" = "Zeiger";
 "Trackpad" = "Trackpad";
@@ -191,11 +190,11 @@
 "Read the library again" = "Bibliothek neu laden";
 "Sign out" = "Abmelden";
 "Sign in again" = "Wieder anmelden";
-"Remove Matgate" = "Matgate entfernen";
-"Sign out of this Matgate?" = "Von diesem Matgate abmelden?";
+"Remove MatGate" = "MatGate entfernen";
+"Sign out of this MatGate?" = "Von diesem MatGate abmelden?";
 "Its connections disappear from this device until you sign in again." = "Seine Verbindungen verschwinden von diesem Gerät, bis du dich wieder anmeldest.";
-"Remove this Matgate?" = "Dieses Matgate entfernen?";
-"This device signs out and forgets the Matgate." = "Dieses Gerät meldet sich ab und vergisst das Matgate.";
+"Remove this MatGate?" = "Dieses MatGate entfernen?";
+"This device signs out and forgets the MatGate." = "Dieses Gerät meldet sich ab und vergisst das MatGate.";
 "Done" = "Fertig";
 "OK" = "OK";
 "No trusted certificates yet" = "Noch keine vertrauten Zertifikate";
@@ -205,7 +204,7 @@
 "Forget all" = "Alle vergessen";
 "Forget every trusted certificate?" = "Alle vertrauten Zertifikate vergessen?";
 "A forgotten certificate is shown and asked for again at the next connection." = "Ein vergessenes Zertifikat wird beim nächsten Verbinden wieder gezeigt und erfragt.";
-"The engines of MatGate (RDP and VNC) are Swift ports of Mat.Remote, the engine of Matgate (MIT licence, by the maker of MatGate). VNC's DES is Matgate's VncDes, written from the standard (FIPS 46-3)." = "Die Engines von MatGate (RDP und VNC) sind Swift-Portierungen von Mat.Remote, der Engine von Matgate (MIT-Lizenz, vom Hersteller von MatGate). Das DES von VNC ist Matgates VncDes, nach dem Standard geschrieben (FIPS 46-3).";
+"The engines of MatGate (RDP and VNC) are Swift ports of Mat.Remote, the engine of the MatGate server (MIT licence, same maker). VNC's DES is the MatGate server's VncDes, written from the standard (FIPS 46-3)." = "Die Engines von MatGate (RDP und VNC) sind Swift-Portierungen von Mat.Remote, der Engine des MatGate-Servers (MIT-Lizenz, vom selben Hersteller). Das DES von VNC ist das VncDes des MatGate-Servers, nach dem Standard geschrieben (FIPS 46-3).";
 "TLS, the network and the cryptography of the sign-ins are those of iOS. The terminal (SSH) uses SwiftNIO SSH (Apache 2.0, its cryptography is CryptoKit of iOS) and SwiftTerm (MIT)." = "TLS, das Netzwerk und die Kryptografie der Anmeldungen sind die von iOS. Das Terminal (SSH) nutzt SwiftNIO SSH (Apache 2.0, seine Kryptografie ist CryptoKit von iOS) und SwiftTerm (MIT).";
 "Opens the session" = "Öffnet die Sitzung";
 
@@ -239,7 +238,7 @@
 "The sign-in was refused." = "Die Anmeldung wurde abgelehnt.";
 "The certificate was not trusted." = "Dem Zertifikat wurde nicht vertraut.";
 "The connection broke: %@" = "Die Verbindung ist abgebrochen: %@";
-"The Matgate signed this device out." = "Das Matgate hat dieses Gerät abgemeldet.";
+"The MatGate signed this device out." = "Das MatGate hat dieses Gerät abgemeldet.";
 "The network changed." = "Das Netzwerk hat gewechselt.";
 "The connection no longer exists." = "Die Verbindung gibt es nicht mehr.";
 "Hide keyboard" = "Tastatur ausblenden";
@@ -255,7 +254,7 @@
 "User name" = "Benutzername";
 "Sign in" = "Anmelden";
 "The sign-in was refused. Check the user name and password." = "Die Anmeldung wurde abgelehnt. Prüfe Benutzername und Passwort.";
-"Matgate asks for this sign-in. It goes to Matgate and is not kept on this device." = "Das Matgate fragt nach dieser Anmeldung. Sie geht an das Matgate und wird auf diesem Gerät nicht gespeichert.";
+"MatGate asks for this sign-in. It goes to MatGate and is not kept on this device." = "Das MatGate fragt nach dieser Anmeldung. Sie geht an das MatGate und wird auf diesem Gerät nicht gespeichert.";
 "Save password" = "Passwort speichern";
 "In the keychain of this device; it never leaves it." = "Im Schlüsselbund dieses Geräts; es verlässt das Gerät nie.";
 "The certificate has changed" = "Das Zertifikat hat sich geändert";
@@ -279,7 +278,7 @@
 "Remove key" = "Schlüssel entfernen";
 "Import key file" = "Schlüsseldatei importieren";
 "Import another key file" = "Andere Schlüsseldatei importieren";
-"ThixGate's key file is not on this device. Import it here (Ed25519 or ECDSA); until then MatGate signs in with the password." = "Die Schlüsseldatei von ThixGate liegt nicht auf diesem Gerät. Importiere sie hier (Ed25519 oder ECDSA); bis dahin meldet sich MatGate mit dem Passwort an.";
+"The key file of MatGate for Windows and macOS is not on this device. Import it here (Ed25519 or ECDSA); until then MatGate signs in with the password." = "Die Schlüsseldatei von MatGate für Windows und macOS liegt nicht auf diesem Gerät. Importiere sie hier (Ed25519 oder ECDSA); bis dahin meldet sich MatGate mit dem Passwort an.";
 "A private key (Ed25519 or ECDSA, OpenSSH or PEM; with a passphrase too) stays in the keychain of this device. The first time MatGate shows the server's host key and asks; a changed host key is a warning." = "Ein privater Schlüssel (Ed25519 oder ECDSA, OpenSSH oder PEM; auch mit Passphrase) bleibt im Schlüsselbund dieses Geräts. Beim ersten Mal zeigt MatGate den Hostschlüssel des Servers und fragt; ein geänderter Hostschlüssel ist eine Warnung.";
 "The file is no private key." = "Die Datei ist kein privater Schlüssel.";
 "This is a public key. MatGate needs the private key (the file without .pub)." = "Das ist ein öffentlicher Schlüssel. MatGate braucht den privaten Schlüssel (die Datei ohne .pub).";

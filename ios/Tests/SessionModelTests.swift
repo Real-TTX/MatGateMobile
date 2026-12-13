@@ -344,7 +344,7 @@ final class SessionModelTests: XCTestCase {
         let model = SessionModel(target: matgateTarget(account: account, item: item), context: s.context)
         model.viewSizeChanged(CGSize(width: 1200, height: 800))
         await eventually("the sheet") { model.credentialPrompt != nil }
-        XCTAssertEqual(model.credentialPrompt?.canRemember, false, "never for a session on Matgate")
+        XCTAssertEqual(model.credentialPrompt?.canRemember, false, "never for a session on MatGate")
         model.answerCredentials(Credentials(userName: "admin", password: "pw", remember: true))
         await eventually("live") { model.phase == .live }
         let request = s.made.backends[0].request
@@ -352,7 +352,7 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(request.token, "mgd_token")
         XCTAssertEqual(request.connection, item.uuidString.lowercased())
         XCTAssertEqual(request.size, PixelSize(width: 2400, height: 1600), "a phone: 50 %")
-        XCTAssertEqual(s.made.backends[0].asked?.remember, false, "Matgate's login is passed on, not kept")
+        XCTAssertEqual(s.made.backends[0].asked?.remember, false, "MatGate's login is passed on, not kept")
         XCTAssertEqual(s.made.backends[0].asked?.password, "pw")
         model.close()
     }

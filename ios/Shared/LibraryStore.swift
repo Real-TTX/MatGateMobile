@@ -88,10 +88,10 @@ enum LibraryRules {
         }
         if c.via == .matgate {
             if let accounts, c.matgateAccountId.map(accounts.contains) != true {
-                return LibraryError(message: String(localized: "Please choose the Matgate to connect through."), field: "MatgateAccountId")
+                return LibraryError(message: String(localized: "Please choose the MatGate to connect through."), field: "MatgateAccountId")
             }
             if c.matgateConnectionId == nil {
-                return LibraryError(message: String(localized: "Please choose the connection in Matgate to connect through."), field: "MatgateConnectionId")
+                return LibraryError(message: String(localized: "Please choose the connection in MatGate to connect through."), field: "MatgateConnectionId")
             }
         }
 

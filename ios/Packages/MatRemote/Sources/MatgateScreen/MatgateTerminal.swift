@@ -83,7 +83,7 @@ public final class MatgateTerminal: @unchecked Sendable {
         try await channel.open()
         while true {
             guard let message = try await channel.receiveMessage() else {
-                throw ScreenError(.network, lock.withLock { lastError } ?? "Matgate closed the terminal.")
+                throw ScreenError(.network, lock.withLock { lastError } ?? "MatGate closed the terminal.")
             }
             switch message {
             case .binary(let bytes):
@@ -128,7 +128,7 @@ public final class MatgateTerminal: @unchecked Sendable {
                 }
             }
             if lock.withLock({ ended }) { return .userClosed }
-            return .network(lock.withLock { lastError } ?? "The connection to Matgate broke.")
+            return .network(lock.withLock { lastError } ?? "The connection to MatGate broke.")
         } catch let error as ScreenError {
             return error.kind == .signedOut ? .signedOut : .network(error.message)
         } catch {
@@ -167,7 +167,7 @@ public final class MatgateTerminal: @unchecked Sendable {
         guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return nil }
         switch object["type"] as? String {
         case "ready": return .ready(attached: object["attached"] as? Bool ?? false)
-        case "error": return .error(object["message"] as? String ?? "Matgate refused the terminal.")
+        case "error": return .error(object["message"] as? String ?? "MatGate refused the terminal.")
         case "exit": return .exit((object["code"] as? NSNumber)?.intValue ?? 0)
         default: return nil
         }

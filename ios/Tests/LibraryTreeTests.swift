@@ -36,7 +36,7 @@ final class LibraryTreeTests: XCTestCase {
         return data
     }
 
-    private func matgateAccount(_ name: String = "Matgate Büro", signedIn: Bool = true) -> MatgateAccount {
+    private func matgateAccount(_ name: String = "MatGate Büro", signedIn: Bool = true) -> MatgateAccount {
         var account = MatgateAccount(id: account, name: name, serverUrl: "https://gate.example.invalid")
         account.deviceId = signedIn ? "d" : nil
         return account
@@ -73,7 +73,7 @@ final class LibraryTreeTests: XCTestCase {
         let tree = LibraryTree(library: library(), accounts: [matgateAccount()], matgate: [account: matgateLibrary()])
         XCTAssertEqual(tree.sections.count, 2)
         let section = tree.sections[1]
-        XCTAssertEqual(section.title, "Matgate Büro")
+        XCTAssertEqual(section.title, "MatGate Büro")
         XCTAssertEqual(section.count, 4, "a protocol ThixGate does not know is left out")
         XCTAssertEqual(section.folders.map(\.name), ["Labor", "Leer", "Server"], "the folders of the library and the paths of its connections")
         XCTAssertEqual(section.connections.map(\.name), ["Empfang"])
@@ -89,7 +89,7 @@ final class LibraryTreeTests: XCTestCase {
         XCTAssertEqual(tree.contents(section.scope).folders.count, 3)
 
         let entry = linux.connections[0]
-        guard case .matgate(let owner, let item) = entry else { return XCTFail("a connection of the Matgate") }
+        guard case .matgate(let owner, let item) = entry else { return XCTFail("a connection of the MatGate") }
         XCTAssertEqual(owner, account)
         XCTAssertEqual(entry.id, "matgate:\(account.uuidString.lowercased()):\(item.id.uuidString.lowercased())")
         XCTAssertEqual(SessionTarget(entry)?.kind, .matgate)
@@ -108,7 +108,7 @@ final class LibraryTreeTests: XCTestCase {
         XCTAssertEqual(tree.own.folders[0].folders[0].connections.map(\.name), ["Pi"])
         XCTAssertEqual(tree.allConnections.map(\.entry.name), ["Pi"])
         XCTAssertEqual(tree.allConnections.first?.path, "Büro / Labor")
-        XCTAssertEqual(tree.sections.count, 1, "a Matgate without a match is left out")
+        XCTAssertEqual(tree.sections.count, 1, "a MatGate without a match is left out")
 
         let byHost = LibraryTree(library: library(), accounts: [matgateAccount()], matgate: [account: matgateLibrary()], search: "fs01")
         XCTAssertEqual(byHost.allConnections.map(\.entry.name), ["Dateiserver"])

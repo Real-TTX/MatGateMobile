@@ -543,7 +543,7 @@ struct SessionScreen: View {
         case .network(let message):
             return String(localized: "The connection broke: \(message)")
         case .signedOut:
-            return String(localized: "The Matgate signed this device out.")
+            return String(localized: "The MatGate signed this device out.")
         case .error(let message):
             return message
         }
