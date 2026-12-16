@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   test:
-    runs-on: macos-26
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-26' || fromJSON('["self-hosted","macOS","ARM64","mac-mini"]') }}
     timeout-minutes: 40
     defaults:
       run:
@@ -20,11 +20,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Newest Xcode
         run: |
-          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
-          sudo xcode-select -s "$xcode"
-          xcodebuild -version
+          xcode=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$xcode/Contents/Developer" xcodebuild -version
       - name: XcodeGen
-        run: brew install xcodegen
+        run: command -v xcodegen >/dev/null || brew install xcodegen  # the Mac mini has it in ~/bin, no Homebrew
       - name: MatRemote
         run: cd Packages/MatRemote && swift test
       - name: MatGate (simulator)
