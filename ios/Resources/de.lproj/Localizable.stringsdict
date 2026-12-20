@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- device: begin -->
+	<key>To the iPhone</key>
+	<dict>
+		<key>NSStringDeviceSpecificRuleType</key>
+		<dict>
+			<key>iphone</key>
+			<string>Aufs iPhone</string>
+			<key>ipad</key>
+			<string>Aufs iPad</string>
+		</dict>
+	</dict>
+	<!-- device: end -->
+</dict>
+</plist>

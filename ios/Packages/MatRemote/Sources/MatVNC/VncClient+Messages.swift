@@ -378,9 +378,18 @@ extension VncClient {
         let flags = try reader.readUInt32()
         size -= 4
         if flags & VncClipboard.caps != 0 {
-            // What the server can do; a number follows for every format it names, which MatGate has no use for.
+            // What the server can do; a number follows for every format it names: the largest one it takes unasked. Text is the lowest
+            // format, so its number comes first.
+            var unsolicited: UInt32 = 0
+            if flags & VncClipboard.text != 0 && size >= 4 {
+                unsolicited = try reader.readUInt32()
+                size -= 4
+            }
             try reader.skip(size)
-            lock.withLock { clipboardCaps = flags }
+            lock.withLock {
+                clipboardCaps = flags
+                clipboardUnsolicited = unsolicited
+            }
             enqueue(VncClipboard.capsMessage())
         } else if flags & VncClipboard.provide != 0 {
             // Compressed, so a little more than the text itself may arrive.

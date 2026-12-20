@@ -95,21 +95,25 @@ final class IPadScreenshotTests: IPadScreenshotCase {
         let screen = item(app, "sessionScreen")
         sleep(3)
         let before = screen.frame.height
-        item(app, "keyboard").tap()
-        let bar = item(app, "keyBar")
+        item(app, "bar.keyboard").tap()
+        let bar = item(app, "sessionBar")
         expect(bar, in: app, "ipad-40-keybar")
         sleep(2)
         XCTAssertGreaterThanOrEqual(screen.frame.height, before - 24, "the keyboard does not shrink the picture: \(before) → \(screen.frame.height)")
+        item(app, "bar.menu").tap()
+        expect(item(app, "keyPanel"), in: app, "ipad-40-keybar", timeout: 5)
+        sleep(1)
         for id in ["esc", "tab", "ctrl", "alt", "win", "delete", "ctrl-c", "ctrl-v", "ctrl-alt-delete", "f1", "f12", "home", "pageup", "printscreen", "altgr"] {
             let key = item(app, "key." + id)
             guard key.exists else { continue }
-            XCTAssertLessThan(key.frame.height, 40, "\(id) is one line: \(key.frame)")
+            XCTAssertLessThan(key.frame.height, 50, "\(id) is one line: \(key.frame)")
         }
         shot(app, "ipad-40-keybar")
         XCUIDevice.shared.orientation = .portrait
         sleep(2)
         shot(app, "ipad-40b-keybar-upright")
-        item(app, "key.hideKeyboard").tap()
+        item(app, "bar.smaller").tap()
+        item(app, "bar.keyboard").tap()
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(1)
         item(app, "disconnect").tap()

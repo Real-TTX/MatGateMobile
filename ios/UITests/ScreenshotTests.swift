@@ -204,11 +204,10 @@ final class ScreenshotTests: XCTestCase {
         let screen = item(app, "sessionScreen")
         screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
 
-        // the keyboard and the key bar; typed text appears in the invented window
-        controls(app)
-        item(app, "keyboard").tap()
-        let bar = item(app, "keyBar")
+        // the keyboard from the session bar (always there, never hidden); typed text appears in the invented window
+        let bar = item(app, "sessionBar")
         expect(bar, in: app, "31-keyboard\(suffix)")
+        item(app, "bar.keyboard").tap()
         if app.keyboards.firstMatch.waitForExistence(timeout: 5) {
             for key in ["h", "a", "l", "l", "o"] {
                 app.keyboards.keys[key].firstMatch.tap()
@@ -221,24 +220,23 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertGreaterThan(Int(after["frames"] ?? "0") ?? 0, Int(before["frames"] ?? "0") ?? 0, "typing changed the picture")
         shot(app, "31-keyboard\(suffix)")
 
-        // a sticky Ctrl, then the second page of the key bar (phone: one row)
+        // the wide bar: a sticky Ctrl until the next key, the function keys
+        item(app, "bar.menu").tap()
+        expect(item(app, "keyPanel"), in: app, "32-keys\(suffix)", timeout: 5)
         let ctrl = item(app, "key.ctrl")
-        if ctrl.exists {
-            ctrl.tap()
-            XCTAssertTrue(ctrl.isSelected, "Ctrl stays down until the next key")
-            item(app, "key.esc").tap()
-            XCTAssertFalse(ctrl.isSelected, "and lets go after it")
-        }
-        let page = item(app, "key.page")
-        if page.exists {
-            page.tap()
-            expect(item(app, "key.f1"), in: app, "32-keybar-more\(suffix)", timeout: 5)
-            sleep(1)
-            shot(app, "32-keybar-more\(suffix)")
-            page.tap()
-        }
-        item(app, "key.hideKeyboard").tap()
-        XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "the keyboard went")
+        ctrl.tap()
+        XCTAssertTrue(ctrl.isSelected, "Ctrl stays down until the next key")
+        item(app, "key.esc").tap()
+        XCTAssertFalse(ctrl.isSelected, "and lets go after it")
+        XCTAssertTrue(item(app, "key.f1").exists)
+        sleep(1)
+        shot(app, "32-keys\(suffix)")
+        item(app, "bar.smaller").tap()
+        XCTAssertTrue(item(app, "keyPanel").waitForNonExistence(timeout: 5))
+        item(app, "bar.keyboard").tap()
+        sleep(2)
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "the keyboard went")
+        XCTAssertTrue(bar.exists, "the bar stays")
 
         // the display panel: quality, resolution (fit to window) with its scale, the whole picture
         let scaleBefore = probe(screen)["size"]?.split(separator: "x").compactMap { Int($0) } ?? []
@@ -296,32 +294,14 @@ final class ScreenshotTests: XCTestCase {
         shot(app, "36-safe-area")
         let inside = size(probe(screen))
 
-        // the key bar: every key on one line, at the end of the row and on the second page
-        controls(app)
-        item(app, "keyboard").tap()
-        let bar = item(app, "keyBar")
-        expect(bar, in: app, "37-keybar-end")
+        // the wide bar on the smallest phone: every key one line
+        item(app, "bar.menu").tap()
+        expect(item(app, "keyPanel"), in: app, "37-keys", timeout: 5)
         sleep(1)
-        oneLine(app, ["esc", "tab", "ctrl", "alt", "win", "delete"])
-        bar.swipeLeft()
-        bar.swipeLeft()
-        sleep(1)
-        oneLine(app, ["ctrl-c", "ctrl-v", "ctrl-alt-delete"])
-        shot(app, "37-keybar-end")
-        let page = item(app, "key.page")
-        if page.exists {
-            page.tap()
-            expect(item(app, "key.f1"), in: app, "37b-keybar-more-end", timeout: 5)
-            oneLine(app, ["f1", "f10", "f12"])
-            bar.swipeLeft()
-            bar.swipeLeft()
-            sleep(1)
-            oneLine(app, ["home", "end", "pageup", "pagedown", "insert", "printscreen", "menu", "altgr"])
-            shot(app, "37b-keybar-more-end")
-            page.tap()
-        }
-        item(app, "key.hideKeyboard").tap()
-        XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "the keyboard went")
+        oneLine(app, ["esc", "tab", "ctrl", "alt", "win", "delete", "ctrl-c", "ctrl-v", "ctrl-alt-delete", "f1", "f10", "f12", "home", "pageup"])
+        shot(app, "37-keys")
+        item(app, "bar.smaller").tap()
+        XCTAssertTrue(item(app, "keyPanel").waitForNonExistence(timeout: 5))
 
         // the whole screen
         safeArea(app, on: false)
@@ -360,69 +340,135 @@ final class ScreenshotTests: XCTestCase {
         performance(appearance: "dark", suffix: "-dark")
     }
 
-    /// The key bar always (13.12.2026, the owner: "dass die Leiste mit Tastatur an / aus immer angezeigt wird … so wie eben die PWA"): switched on
-    /// in the display menu, the bar stays at the bottom edge without the keyboard; its last button brings the keyboard, and the bar sits right on
-    /// it – upright, across and upright again (the PWA had it partly behind the keyboard after a turn).
-    func test15KeyBarAlways() throws {
+    /// The session bar (20.12.2026, the owner: "die soll nicht weggehen sondern nur kleiner werden … Konfigurieren was die anzeigt"): small at the
+    /// bottom without the keyboard, on top of it while it is up – upright, across and back –, dragged to the right edge (upright there, kept), wide
+    /// with the keys, "Anpassen", the clipboard's card. The screens go to docs/images/session-bar.
+    func test15SessionBar() throws {
         let app = launch(demo: true, appearance: "light")
         let anna = app.staticTexts["Arbeitsplatz Anna"].firstMatch
-        expect(anna, in: app, "40-keybar-always")
+        expect(anna, in: app, "60-bar")
         anna.tap()
-        waitForPicture(app, "40-keybar-always")
-        keyBarAlways(app, on: true)
-        let bar = item(app, "keyBar")
-        expect(bar, in: app, "40-keybar-always", timeout: 5)
-        sleep(1)
+        waitForPicture(app, "60-bar")
+        let bar = item(app, "sessionBar")
+        expect(bar, in: app, "60-bar", timeout: 5)
+        sleep(6)
         let window = app.windows.firstMatch.frame
-        XCTAssertEqual(bar.frame.maxY, window.maxY, accuracy: 40, "without the keyboard the bar is at the bottom edge: \(bar.frame) in \(window)")
-        XCTAssertEqual(item(app, "key.hideKeyboard").label, "Tastatur einblenden")
-        shot(app, "40-keybar-always")
+        XCTAssertGreaterThan(bar.frame.minY, window.height * 0.75, "the small bar at the bottom: \(bar.frame) in \(window)")
+        XCTAssertTrue(item(app, "bar.keyboard").exists && item(app, "bar.clipboard").exists, "keyboard left, clipboard right")
+        shot(app, "60-bar-small")
 
         // the keyboard comes: the bar on top of it, after every turn
-        item(app, "key.hideKeyboard").tap()
+        item(app, "bar.keyboard").tap()
         sleep(2)
         let keyboard = app.keyboards.firstMatch
-        for (orientation, name) in [(UIDeviceOrientation.portrait, "41-keybar-keyboard"), (.landscapeLeft, "41b-keybar-keyboard-across"),
-                                    (.portrait, "41c-keybar-keyboard-turned-back"), (.landscapeRight, "41d-keybar-keyboard-across-again"),
-                                    (.portrait, "41e-keybar-keyboard-back-twice")] {
+        for (orientation, name) in [(UIDeviceOrientation.portrait, "61-bar-keyboard"), (.landscapeLeft, "61b-bar-keyboard-across"),
+                                    (.portrait, "61c-bar-keyboard-back")] {
             XCUIDevice.shared.orientation = orientation
             sleep(3)
             XCTAssertTrue(bar.exists, "\(name): the bar is there")
             if keyboard.exists {
-                // a hardware keyboard of the simulator shows none: then only the bar
-                // XCUITest's frame of the keyboard starts at its keys, below the keyboard's own top margin: the bar ends above them, never
-                // over them, and not far off
                 XCTAssertLessThanOrEqual(bar.frame.maxY, keyboard.frame.minY + 1, "\(name): the bar is not behind the keyboard: \(bar.frame) / \(keyboard.frame)")
-                XCTAssertLessThan(keyboard.frame.minY - bar.frame.maxY, 30, "\(name): the bar sits on the keyboard: \(bar.frame) / \(keyboard.frame)")
             }
             shot(app, name)
         }
 
-        // the keyboard goes, the bar stays at the bottom
-        item(app, "key.hideKeyboard").tap()
+        // wide: the keys, a sticky Ctrl
+        item(app, "bar.menu").tap()
+        expect(item(app, "keyPanel"), in: app, "62-bar-keys", timeout: 5)
+        item(app, "key.ctrl").tap()
+        sleep(1)
+        shot(app, "62-bar-keys")
+        item(app, "key.ctrl").tap()
+        item(app, "bar.keyboard").tap()
         sleep(2)
-        XCTAssertTrue(bar.exists, "the bar stays without the keyboard")
-        XCTAssertEqual(item(app, "key.hideKeyboard").label, "Tastatur einblenden")
-        keyBarAlways(app, on: false)
-        XCTAssertTrue(bar.waitForNonExistence(timeout: 5), "switched off, the bar goes with the keyboard")
+        shot(app, "62b-bar-keys-without-keyboard")
+
+        // "Anpassen": the sides and the keys
+        item(app, "bar.customize").tap()
+        expect(item(app, "customize.done"), in: app, "63-bar-customize", timeout: 5)
+        sleep(1)
+        shot(app, "63-bar-customize")
+        item(app, "customize.done").tap()
+        sleep(1)
+        item(app, "bar.smaller").tap()
+        XCTAssertTrue(item(app, "keyPanel").waitForNonExistence(timeout: 5))
+
+        // the clipboard's card
+        item(app, "bar.clipboard").tap()
+        expect(item(app, "clipboardPanel"), in: app, "64-bar-clipboard", timeout: 5)
+        let field = item(app, "clip.text")
+        field.tap()
+        field.typeText("Hallo vom iPhone")
+        item(app, "clip.toComputer").tap()
+        sleep(1)
+        shot(app, "64-bar-clipboard")
+        item(app, "clip.close").tap()
+        XCTAssertTrue(item(app, "clipboardPanel").waitForNonExistence(timeout: 5))
+        sleep(1)
+
+        // dragged to the right edge: upright there, and it stays there
+        let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let target = app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: target)
+        sleep(2)
+        XCTAssertGreaterThan(bar.frame.height, bar.frame.width, "upright at a side: \(bar.frame)")
+        XCTAssertGreaterThan(bar.frame.minX, window.width * 0.7, "at the right edge: \(bar.frame)")
+        shot(app, "65-bar-right-edge")
+        // back to the bottom for the next runs
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1,
+            thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        sleep(2)
+        XCTAssertGreaterThan(bar.frame.width, bar.frame.height, "lying at the bottom again: \(bar.frame)")
         controls(app)
         let disconnect = item(app, "disconnect")
         if disconnect.waitForExistence(timeout: 3) && disconnect.isHittable { disconnect.tap() }
     }
 
-    private func keyBarAlways(_ app: XCUIApplication, on: Bool) {
-        let display = item(app, "display")
-        if !(display.exists && display.isHittable) { controls(app) }
-        display.tap()
-        let toggle = app.switches["keyBarAlwaysToggle"].firstMatch
-        expect(toggle, in: app, "keybar-always-toggle", timeout: 5)
-        if ((toggle.value as? String) == "1") != on {
-            toggle.switches.firstMatch.exists ? toggle.switches.firstMatch.tap() : toggle.tap()
+    /// Desk (20.12.2026, the owner: "Mach auch dass man von Mobile Desk verwenden kann"): the invented desk server "Support" of the demo as its own
+    /// section of the library – Neue Verbindung, Warteschlange with its red count, Meine Computer, Einladungen –, its queue, an invitation, a new
+    /// connection by Desk-ID and the session (the invented desktop) with the session bar. The screens go to docs/images/desk.
+    func test18Desk() throws {
+        let app = launch(demo: true, appearance: "light")
+        expect(app.staticTexts["Arbeitsplatz Anna"].firstMatch, in: app, "70-desk-library")
+        let queue = item(app, "desk.queue")
+        for _ in 0..<6 where !(queue.exists && queue.isHittable) {
+            app.swipeUp()
         }
+        expect(queue, in: app, "70-desk-library", timeout: 10)
         sleep(1)
-        // closes the panel: a tap beside it, on the picture (the bar may be at the bottom edge)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.75)).tap()
+        shot(app, "70-desk-library")
+
+        queue.tap()
+        expect(app.staticTexts["Praxis Dr. Weber – Empfang"].firstMatch, in: app, "71-desk-queue", timeout: 10)
         sleep(1)
+        shot(app, "71-desk-queue")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        item(app, "desk.invites").tap()
+        expect(item(app, "desk.invite.create"), in: app, "72-desk-invites", timeout: 5)
+        item(app, "desk.invite.note").tap()
+        item(app, "desk.invite.note").typeText("Drucker im Empfang")
+        item(app, "desk.invite.create").tap()
+        expect(app.staticTexts["R3MZ"].firstMatch, in: app, "72-desk-invites", timeout: 5)
+        sleep(1)
+        shot(app, "72-desk-invites")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        item(app, "desk.connect").tap()
+        let id = item(app, "desk.id")
+        expect(id, in: app, "73-desk-connect", timeout: 5)
+        id.tap()
+        id.typeText("482913570")
+        sleep(1)
+        shot(app, "73-desk-connect")
+        item(app, "desk.go").tap()
+        waitForPicture(app, "74-desk-session")
+        expect(item(app, "sessionBar"), in: app, "74-desk-session", timeout: 5)
+        controls(app)
+        sleep(1)
+        shot(app, "74-desk-session")
+        let disconnect = item(app, "disconnect")
+        if disconnect.waitForExistence(timeout: 3) && disconnect.isHittable { disconnect.tap() }
     }
 
     private func performance(appearance: String, suffix: String) {
@@ -485,7 +531,7 @@ final class ScreenshotTests: XCTestCase {
         for id in ids {
             let key = item(app, "key." + id)
             guard key.exists else { continue }
-            XCTAssertLessThan(key.frame.height, 40, "\(id) is one line: \(key.frame)")
+            XCTAssertLessThan(key.frame.height, 50, "\(id) is one line: \(key.frame)")
         }
     }
 

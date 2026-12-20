@@ -12,6 +12,8 @@ final class AppModel {
 
     let library: LibraryStore
     let accountStore: MatgateAccounts
+    /// The desk servers (docs/MATGATE.md › 18).
+    let deskStore: DeskAccounts
     let knownHosts: KnownHosts
     let vault: Vault
     let sessions = SessionManager()
@@ -25,6 +27,11 @@ final class AppModel {
     private(set) var refreshing: Set<UUID> = []
     /// Why the library of a Matgate could not be read (shown in its section and its page).
     private(set) var problems: [UUID: String] = [:]
+    private(set) var deskAccounts: [DeskAccount] = []
+    /// The hosts each desk server lists (the queue: QuickDesk hosts waiting, and the installed devices), as last read.
+    private(set) var deskSessions: [UUID: [DeskSessionEntry]] = [:]
+    /// Why a desk server's lists could not be read.
+    private(set) var deskProblems: [UUID: String] = [:]
     /// The first start is over ("Auf diesem Gerät loslegen", or a Matgate signed in).
     private(set) var started: Bool
     /// A message for the person (a Matgate signed this device out).
@@ -38,6 +45,7 @@ final class AppModel {
     init(folder: URL, accountSecrets: SecretStore, vaultSecrets: SecretStore, temporary: Bool, started: Bool? = nil) {
         library = LibraryStore(folder: folder)
         accountStore = MatgateAccounts(folder: folder, secrets: accountSecrets)
+        deskStore = DeskAccounts(folder: folder, secrets: accountSecrets)
         knownHosts = KnownHosts(folder: folder)
         vault = Vault(secrets: vaultSecrets)
         self.temporary = temporary
@@ -58,6 +66,12 @@ final class AppModel {
         data = await library.read()
         accounts = await accountStore.all()
         matgateLibraries = await accountStore.libraries(of: accounts.map(\.id))
+        deskAccounts = await deskStore.all()
+        // the queues' counts at once (the badge), not only with the next refresh
+        Task { [weak self] in
+            guard let self else { return }
+            for account in self.deskAccounts where account.isSignedIn { await self.refreshDesk(account.id) }
+        }
         if !started && (!data.connections.isEmpty || accounts.contains(where: \.isSignedIn)) {
             markStarted()
         }
@@ -232,7 +246,97 @@ final class AppModel {
         for account in accounts where account.isSignedIn {
             await refresh(account.id)
         }
+        for account in deskAccounts where account.isSignedIn {
+            await refreshDesk(account.id)
+        }
     }
+
+    // MARK: - desk servers (docs/MATGATE.md › 18)
+
+    /// Adds a desk server (its address asked now); the sign-in follows.
+    @discardableResult
+    func addDesk(address: String, name: String) async throws -> DeskAccount {
+        let account = try await deskStore.add(address: address, name: name)
+        deskAccounts = await deskStore.all()
+        markStarted()
+        return account
+    }
+
+    /// The sign-in in the browser (`DeskSignIn`) ended with a token.
+    func deskSignedIn(_ id: UUID, answer: DeskTokenAnswer) async throws {
+        try await deskStore.signedIn(id, answer: answer)
+        deskAccounts = await deskStore.all()
+        await refreshDesk(id)
+    }
+
+    func signOutDesk(_ id: UUID) async {
+        await deskStore.signOut(id)
+        deskSessions[id] = nil
+        deskAccounts = await deskStore.all()
+    }
+
+    func removeDesk(_ id: UUID) async {
+        await deskStore.remove(id)
+        deskSessions[id] = nil
+        deskProblems[id] = nil
+        deskAccounts = await deskStore.all()
+    }
+
+    func renameDesk(_ id: UUID, to name: String) async {
+        try? await deskStore.rename(id, to: name)
+        deskAccounts = await deskStore.all()
+    }
+
+    /// A desk server said 401 (a list or a session): the token goes, the account stays and asks to sign in again.
+    func deskSignedOut(_ id: UUID) async {
+        await deskStore.markSignedOut(id)
+        deskSessions[id] = nil
+        deskAccounts = await deskStore.all()
+        let name = deskAccounts.first { $0.id == id }?.name ?? "MatDesk"
+        notice = String(localized: "“\(name)” signed this device out. Sign in again to see its computers.")
+    }
+
+    /// The API of a signed-in desk server (nil: signed out or gone).
+    func deskAPI(_ id: UUID) async -> DeskAPI? {
+        #if DEBUG
+        if id == DebugHooks.demoDeskID { return nil }
+        #endif
+        guard await deskStore.token(id) != nil else { return nil }
+        return await deskStore.api(id)
+    }
+
+    /// Reads the hosts a desk server lists (the queue's badge).
+    func refreshDesk(_ id: UUID) async {
+        #if DEBUG
+        if id == DebugHooks.demoDeskID {
+            deskSessions[id] = DemoLibrary.deskSessions()
+            return
+        }
+        #endif
+        guard let api = await deskAPI(id) else { return }
+        do {
+            deskSessions[id] = try await api.sessions()
+            deskProblems[id] = nil
+        } catch DeskError.signedOut {
+            await deskSignedOut(id)
+        } catch is CancellationError {
+        } catch {
+            deskProblems[id] = error.localizedDescription
+        }
+    }
+
+    /// The hosts waiting in a desk server's queue (QuickDesk, nobody connected yet).
+    func deskQueue(_ id: UUID) -> [DeskSessionEntry] {
+        (deskSessions[id] ?? []).filter { $0.isWaiting }
+    }
+
+    /// Opens a session with a computer of a desk server (or shows the one that runs).
+    func openDesk(_ account: DeskAccount, deskId: String, name: String, mode: String = "control", present: Bool = true) {
+        let title = name.trimmingCharacters(in: .whitespaces).isEmpty ? DeskAPI.formatId(deskId) : name
+        let wanted = account.canViewOnly ? mode : "control"
+        sessions.open(SessionTarget(deskAccount: account.id, deskId: deskId, name: title, mode: wanted), present: present)
+    }
+
 
     func becameActive() {
         sessions.enterForeground()

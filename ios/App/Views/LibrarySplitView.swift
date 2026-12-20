@@ -5,6 +5,7 @@ import SwiftUI
 enum SidebarItem: Hashable {
     case session(String)
     case scope(LibraryScope)
+    case desk(DeskPage)
 }
 
 /// MatGate on a wide screen (an iPad, its app in a large window): the sidebar – Offene Sitzungen, Favoriten, Auf diesem Gerät with its folders, one
@@ -22,6 +23,7 @@ struct LibrarySplitView: View {
             NavigationStack {
                 detail
                     .navigationDestination(for: LibraryScope.self) { ScopeView(scope: $0) }
+                    .navigationDestination(for: DeskPage.self) { DeskPageView(page: $0) }
             }
             .id(selection)
         }
@@ -117,6 +119,28 @@ struct LibrarySplitView: View {
                     Text(verbatim: section.title)
                 }
             }
+
+            ForEach(model.deskAccounts) { account in
+                Section {
+                    if account.isSignedIn {
+                        Label("New connection", systemImage: "plus.circle")
+                            .tag(SidebarItem.desk(DeskPage(account: account.id, kind: .connect)))
+                        Label("Queue", systemImage: "person.2.wave.2")
+                            .queueBadge(DeskQueueBadge(count: model.deskQueue(account.id).count))
+                            .tag(SidebarItem.desk(DeskPage(account: account.id, kind: .queue)))
+                        if account.hasComputers {
+                            Label("My computers", systemImage: "desktopcomputer")
+                                .tag(SidebarItem.desk(DeskPage(account: account.id, kind: .computers)))
+                        }
+                        Label("Invitations", systemImage: "envelope.badge.person.crop")
+                            .tag(SidebarItem.desk(DeskPage(account: account.id, kind: .invites)))
+                    } else {
+                        DeskSignInRow(account: account)
+                    }
+                } header: {
+                    DeskHeader(account: account)
+                }
+            }
         }
         .navigationTitle(Text(verbatim: "MatGate"))
         .refreshable { await model.refreshAll(force: true) }
@@ -152,6 +176,8 @@ struct LibrarySplitView: View {
             }
         case .scope(let scope):
             ScopeView(scope: scope)
+        case .desk(let page):
+            DeskPageView(page: page)
         case nil:
             ContentUnavailableView("Choose a connection", systemImage: "desktopcomputer")
         }

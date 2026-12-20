@@ -12,6 +12,8 @@ import MatKit
 enum DebugHooks {
     static let testAccountID = UUID(uuidString: "6d617467-6174-4500-8000-000000000001")!
     static let demoAccountID = UUID(uuidString: "6d617467-6174-4500-8000-0000000000de")!
+    /// The invented desk server of MATGATE_DEMO ("MatDesk · desk.example.invalid", docs/MATGATE.md › 18).
+    static let demoDeskID = UUID(uuidString: "6d617467-6174-4500-8000-0000000000d5")!
 
     static var environment: [String: String] { ProcessInfo.processInfo.environment }
 
@@ -31,11 +33,15 @@ enum DebugHooks {
         if flag("DEMO") {
             // the terminal's text size of an earlier run is not the demo's
             UserDefaults.standard.removeObject(forKey: TerminalModel.fontSizeKey)
+            // nor the session bar of an earlier run (its sides, keys and edge)
+            for key in [SessionBarLayout.leftKey, SessionBarLayout.rightKey, SessionBarLayout.keysKey, SessionBarLayout.edgeKey, SessionBarLayout.positionKey] {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
             let folder = throwaway()
             let secrets = MemorySecrets()
             let model = AppModel(folder: folder, accountSecrets: secrets, vaultSecrets: MemorySecrets(), temporary: true, started: true)
             let seeded = DispatchSemaphore(value: 0)
-            let library = model.library, accounts = model.accountStore
+            let library = model.library, accounts = model.accountStore, desks = model.deskStore
             var data = DemoLibrary.library()
             for (connection, password) in liveConnections() {
                 data.connections.append(connection)
@@ -45,6 +51,7 @@ enum DebugHooks {
             Task.detached {
                 try? await library.replace(seededData)
                 try? await accounts.seed(DemoLibrary.account(), library: DemoLibrary.matgateLibrary())
+                await desks.seed(DemoLibrary.deskAccount(), token: "mgd_demo")
                 if let server, let token {
                     _ = try? await accounts.signedIn(server: server, token: token, me: testMe(), version: "", name: "MatGate", id: testAccountID)
                 }
@@ -195,6 +202,23 @@ enum DemoLibrary {
         account.libraryRevision = "demo-1"
         account.libraryFetched = Date()
         return account
+    }
+
+    static func deskAccount() -> DeskAccount {
+        DeskAccount(id: DebugHooks.demoDeskID, name: "Support", serverUrl: "https://desk.example.invalid", kind: "matdesk", version: "0.9.0",
+                    features: ["screen", "viewmode", "computers", "invites"], userName: "anna", displayName: "Anna Beispiel", deviceId: "demo")
+    }
+
+    /// The hosts of the invented desk server: two QuickDesk hosts waiting (one with a note, one taken by a colleague) and an installed device.
+    static func deskSessions() -> [DeskSessionEntry] {
+        let now = Date()
+        return [
+            DeskSessionEntry(deskId: "482913570", name: "Praxis Dr. Weber – Empfang", os: "Windows 11", kind: "quick", since: now.addingTimeInterval(-240),
+                             invite: "Drucker druckt nicht", viewMode: true),
+            DeskSessionEntry(deskId: "731004982", name: "MacBook Frau Kaya", os: "macOS 26", kind: "quick", since: now.addingTimeInterval(-60), viewMode: true,
+                             takenBy: "Ben"),
+            DeskSessionEntry(deskId: "905118244", name: "Kasse 2", os: "Windows 11", kind: "device", since: now.addingTimeInterval(-86_400), viewMode: true),
+        ]
     }
 
     static func matgateLibrary() -> MatgateLibrary {

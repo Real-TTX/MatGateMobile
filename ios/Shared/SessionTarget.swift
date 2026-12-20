@@ -7,6 +7,8 @@ struct SessionTarget: Identifiable, Hashable, Codable, Sendable {
     enum Kind: String, Hashable, Codable, Sendable {
         case local
         case matgate
+        /// A computer by its Desk-ID on a desk server (docs/MATGATE.md › 18): `desk:<account>:<deskId>`.
+        case desk
     }
 
     /// The SessionID: `local:<uuid>` or `matgate:<account>:<connection>`.
@@ -22,6 +24,21 @@ struct SessionTarget: Identifiable, Hashable, Codable, Sendable {
     var matgateConnectionID: UUID?
     /// A connection of a Matgate the person may only watch: no input.
     var watchOnly = false
+    /// The desk server, the computer's nine digits and the mode wished for ("view" / "control").
+    var deskAccountID: UUID?
+    var deskId: String?
+    var deskMode: String?
+
+    /// A computer of a desk server.
+    init(deskAccount: UUID, deskId: String, name: String, mode: String) {
+        id = "desk:" + deskAccount.uuidString.lowercased() + ":" + deskId
+        kind = .desk
+        self.name = name
+        protocolKind = .other("Desk")
+        deskAccountID = deskAccount
+        self.deskId = deskId
+        deskMode = mode
+    }
 
     init?(_ entry: ConnectionEntry) {
         guard entry.isSupported, !entry.opensInApp else { return nil }

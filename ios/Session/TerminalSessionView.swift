@@ -569,7 +569,7 @@ final class TerminalKeyBarView: UIInputView {
         altButton = nil
         let items = wide ? Self.mainItems + Self.moreItems : (page == 0 ? Self.mainItems : Self.moreItems)
         for item in items {
-            let button = UIButton(configuration: KeyBarView.keyConfiguration(item.label))
+            let button = UIButton(configuration: KeyButtonStyle.keyConfiguration(item.label))
             button.setContentHuggingPriority(.required, for: .horizontal)
             button.widthAnchor.constraint(greaterThanOrEqualToConstant: 38).isActive = true
             // the row scrolls: a key keeps its width (squeezed, "Esc" broke into two lines)
@@ -623,7 +623,7 @@ final class TerminalKeyBarView: UIInputView {
     func refresh() {
         for (button, on, label) in [(ctrlButton, terminal?.controlModifier ?? false, "Ctrl"), (altButton, terminal?.metaModifier ?? false, "Alt")] {
             guard let button else { continue }
-            button.configuration = KeyBarView.keyConfiguration(label, on: on)
+            button.configuration = KeyButtonStyle.keyConfiguration(label, on: on)
             button.isSelected = on
             button.accessibilityTraits = on ? [.button, .selected] : [.button]
         }

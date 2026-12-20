@@ -71,7 +71,7 @@ Packages/
     Tests/…                     Matgate's unit tests ported (Security, Graphics, Orders, Channels, Vnc) + env-gated Live* tests
 ios/
   App/      MatGateApp, scenes, Views/{Welcome,Library,Sidebar,ConnectionForm,Settings,SignIn,Licences}
-  Session/  SessionManager, SessionModel, SessionScreen, RenderView/Renderer/Shaders.metal, SessionInputView, KeyBarView, CertificateSheet,
+  Session/  SessionManager, SessionModel, SessionScreen, RenderView/Renderer/Shaders.metal, SessionInputView, SessionBar, CertificateSheet,
             CredentialSheet
   Shared/   Library, LibraryStore, LibraryTree, MatgateAccount, MatgateAPI, KnownHosts, KeyboardLayoutId
   Resources/, Tests/, UITests/
@@ -315,7 +315,30 @@ Right-click style (both/two/long) and the hold ring are local settings.
 - While a sticky Ctrl, Alt or Win is held, text goes out as layout scancodes.
 - Dictation is not supported.
 
-**Key bar.** The `inputAccessoryView`, which stays as a floating mini bar when a hardware keyboard is attached. Defaults from `KeyBar.Defaults()`:
+**Session bar** (20.12.2026, the owner: "eine Leiste … die soll nicht weggehen sondern nur kleiner werden. Und man kann Konfigurieren was die
+anzeigt"; `Session/SessionBar.swift`, `Shared/SessionBarLayout.swift`). It replaced the key bar below, which was the keyboard's `inputAccessoryView`
+and went away with it. Always over the picture, never hidden:
+- **Small**: a capsule of the system's material – "Menü" in the middle, a side on each hand (default: the keyboard left, the clipboard right). It can be
+  dragged to any edge (`SessionBarLayout.snap`: the nearest edge and the place along it, kept in the defaults `sessionBar.edge`/`.position`; upright at
+  a side edge) and sits above the keyboard while it is up (the bar's layer keeps SwiftUI's keyboard safe area; the picture ignores it).
+- **Wide** ("Menü"): a panel from the bottom (about half of what the keyboard leaves – the picture stays in sight; its grabber pulled up makes it tall,
+  down makes it small): "Tasten" with "Anpassen", the keys (sticky Strg/Alt/⊞ shown pressed until the next key of the panel or the keyboard –
+  `SessionModel.sticky`/`press`/`tap`, moved out of the input view), "Maus wie Trackpad", "Ganzes Bild", and the small bar again with "Kleiner".
+- **Anpassen** (`BarCustomizeView`): what the sides show (Tastatur, Zwischenablage, Maus/Touch, Ganzes Bild, Strg+Alt+Entf, nichts) and which keys of
+  `SessionBarLayout.catalogue` (MatRemoteCore's `KeyBar` buttons by id) the panel has, in which order – per device (`sessionBar.left/right/keys`).
+- **Zwischenablage** (`ClipboardPanel`): a text field (iOS's own `PasteButton` fills it – no question), "Zum PC" (onto the computer's clipboard, then
+  Strg+V there unless "Danach einfügen" is off – `clipboard.pasteAfter`), "Aufs iPhone"/"Aufs iPad" (the computer's last text onto this device again),
+  "Als Tastendrücke eintippen" (`SessionModel.typeText`: text, Enter for a line break, Tab – for a sign-in screen where pasting does not work), and the
+  last twelve texts both ways (`clipboardHistory`, memory only, gone with the session).
+- Why copy and paste "worked badly or not at all" (20.12.2026): the paste control was a small icon in a bar that went with the keyboard, the toolbar's
+  paste button hid with the toolbar, and a copy on the computer reached the device without a sign of it. And a real fault of the VNC engine: a server with
+  the Extended Clipboard got only "notify" and asked for the text later – the Ctrl+V sent right after it reached a Windows server first, which pasted the
+  OLD clipboard. Now the text goes unasked ("provide") when the server's caps take it at that size, as TigerVNC's viewer does
+  (`VncClient.clipboardUnsolicited`; test `testTextGoesUnaskedToAServerThatTakesItThatWay`). Matgate's C# `VncClipboard` has the same fault (to port).
+- Tests: `SessionModelTests.testTheBarsKeys…`, `…TheClipboardCard…`, `DeskTests.testTheBars…`; the tour `test15SessionBar` (60…65, the screens in
+  `docs/images/session-bar`). Not checked on a device yet: the drag with a finger, an iPad with a hardware keyboard.
+
+The key bar before (kept for the record; the terminal still has its own, `TerminalKeyBarView`). Defaults from `KeyBar.Defaults()`:
 - Esc, Tab, Ctrl (sticky), Alt (sticky), Win (E0 0x5B, 0xFFEB), Del (E0 0x53);
 - arrows (E0 0x48/0x50/0x4B/0x4D);
 - Ctrl+C, Ctrl+V, Ctrl+Alt+Del (`secureAttention`);
@@ -714,3 +737,36 @@ the split view). The own library's databases and websites (ThixGate's) stay dimm
   PostgreSQL `shop` (240 customers), a MariaDB `lager`, an nginx page; the connections "Test PostgreSQL", "… ohne Passwort", "Test MariaDB", "Test
   Website" in "Labor". `docker compose down -v` there removes it.
 - Not yet: editing rows, designing tables, export, a plan (Matgate's page has them); files (SFTP, SMB …); the own library's databases and websites.
+
+## 18. Desk (remote support by Desk-ID)
+
+20.12.2026, the owner: "Mach auch dass man von Mobile Desk verwenden kann. MatGate Mobile und MatGate Desktop sollten die gleichen Funktionen abdecken."
+A port of MatGate Desktop's connection type "Desk" (`DeskServers.cs`, `MatgateScreen.Desk.cs`, `Models/DeskAccount.cs`, `Pages/DeskPages.cs`):
+
+- **Servers** (`Shared/Desk.swift`, `Shared/DeskAccounts.swift`): a desk server is a MatGate server from 0.66 on or a MatDesk that answers
+  `GET /app/api/desk/info` with `api >= 1`. "Desk-Server hinzufügen" (Einstellungen › Desk, or "+" in Verbindungen) checks the address (https only;
+  plain http only for this device), then signs in. `desk-accounts.json` in the app group; the token in the keychain (`info.schmoldt.matgate.matgate`,
+  account `desk:<id>`), never in the file. A 401 signs the account out here (it stays, "Anmelden").
+- **Sign-in** (`App/DeskSignIn.swift`): the Desk-API takes only tokens of the app `thixdesk`, and a desk server hands its one-time code only to a
+  loopback address (`AppDeviceStore.IsLoopbackRedirect`; the device sign-in of `/app/api/device/*` is `matgate-ios`'s, whose token the Desk-API does
+  not take). So the app listens on `http://127.0.0.1:<port>/` (`LoopbackListener`, `NWListener`) while `ASWebAuthenticationSession` shows the
+  server's `/app/authorize?client_id=thixdesk&…&code_challenge=…` (PKCE S256); the code comes back to the listener, the session closes, the code and the
+  verifier go to `POST /app/api/token`. Not tried against a real server from a device yet.
+- **The library**: every desk server is a section of its own ("MatDesk · desk.example.com"; on the iPad the same items in the sidebar): **Neue
+  Verbindung** (a Desk-ID, nine digits shown 3·3·3; "Steuern"/"Nur ansehen" where the server knows the modes; optionally kept in "Meine Computer"),
+  **Warteschlange** with a red count of the waiting QuickDesk hosts (`GET /app/api/desk/sessions`: name, note of the invitation, waiting since, who
+  is helping; installed devices below; read again every 10 s while it shows; a tap connects, the context menu "Nur ansehen"), **Meine Computer**
+  (`GET /app/api/desk/computers`, feature "computers"; swipe deletes), **Einladungen** (`POST /app/api/desk/invites` with a note → the code and the
+  share sheet of the link `/desk/quick/<code>`; feature "invites": the valid ones, "Zurückziehen" = `DELETE …/invites/<code>`).
+- **The session** (`MatgateScreen/DeskScreen.swift`): MatgateScreen's backend in its desk mode – the socket `/app/api/desk/<id>/screen?session=d…&
+  picture=tiles&fitWidth&fitHeight` with the device token, then `desk.hello` (with the wished mode when the server knows "viewmode"), `desk.auth` →
+  the password sheet (`CredentialSheet` with `isDesk`: never kept), `desk.password`, the question at the other computer, `desk.accepted` (the mode
+  that counts: never more than asked for) or `desk.denied` (ends with its reason in words, never tried again); `desk.mode` (only "granted" gives
+  control) and "Steuerung anfordern" (`desk.requestControl`) on the small bar while watching; the mode as a pill in the toolbar and a note when it
+  changes. As on the desktop: no resize, quality or clipboard to a desk. The engine's words travel as codes (`desk.denied.<reason>`), the app says them.
+- **Demo** (`MATGATE_DEMO`): the invented server "Support" (`DebugHooks.demoDeskID`) with two waiting hosts and a device; its computers open the
+  invented desktop. Tests: `DeskScreenTests` (MatgateScreen: the handshake, password, modes, denied), `DeskTests` (address, id, the API's JSON as a
+  server writes it, the store and the keychain, the loopback answer), `SessionModelTests.testADeskComputer…`, the tour `test18Desk` (70…74,
+  `docs/images/desk`).
+- Not yet: the H.264 picture (tiles only), the desk clipboard, files, sound, USB, LAN/PyroWave, anonymous connections without an account, saved
+  computers' groups and profiles beyond the list.

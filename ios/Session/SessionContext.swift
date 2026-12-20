@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 /// What a backend is made from (docs/MATGATE.md › 8): a local RDP or VNC connection with what the session knows (the password from the vault or the
 /// sheet), a connection of a Matgate with the account's token, or the invented desktop of the demo. A value, so the tests see what a model asked for.
 struct BackendRequest: Sendable, Equatable {
-    enum Kind: String, Sendable { case rdp, vnc, matgate, demo }
+    enum Kind: String, Sendable { case rdp, vnc, matgate, desk, demo }
 
     var kind: Kind
     var host = ""
@@ -28,6 +28,10 @@ struct BackendRequest: Sendable, Equatable {
     var server: URL?
     var connection = ""
     var token = ""
+    /// A desk session: the computer's nine digits, the mode wished for and whether the server knows modes ("viewmode").
+    var deskId = ""
+    var deskMode = "control"
+    var deskModeAware = false
 
     /// The size an RDP desktop starts with: the view's for "auto", the one asked for ("WxH"), else 1280×800.
     var initialSize: PixelSize {
@@ -53,6 +57,9 @@ enum SessionBackends {
         case .matgate:
             return MatgateScreenBackend(server: request.server ?? URL(string: "https://invalid")!, connection: request.connection, token: request.token,
                                         quality: request.quality, resolution: request.resolution, fit: request.size)
+        case .desk:
+            return MatgateScreenBackend(deskServer: request.server ?? URL(string: "https://invalid")!, deskId: request.deskId, token: request.token,
+                                        options: DeskOptions(wantedMode: request.deskMode, modeAware: request.deskModeAware), fit: request.size)
         case .demo:
             return DemoBackend(size: request.size)
         }
@@ -85,6 +92,10 @@ struct SessionContext {
     var networkIsExpensive: @MainActor () -> Bool
     /// How a terminal is made (SSH, the demo shell; the tests give a fake).
     var makeTerminal: @MainActor (TerminalRequest) -> TerminalBackend = TerminalBackends.make
+    /// The server and token of a signed-in desk server and whether it knows the modes (nil: signed out or gone).
+    var desk: @Sendable (UUID) async -> (server: URL, token: String, modeAware: Bool)? = { _ in nil }
+    /// A desk server said 401: the device is signed out there.
+    var deskSignedOut: @MainActor (UUID) -> Void = { _ in }
 
     /// The app's own: the library and accounts of `AppModel`, the keychain, the pasteboard.
     @MainActor
@@ -124,6 +135,13 @@ struct SessionContext {
                 Task { await model?.refresh(id) }
             },
             screenSize: { UIScreen.main.bounds.size },
-            networkIsExpensive: { [weak model] in model?.sessions.networkIsExpensive ?? false })
+            networkIsExpensive: { [weak model] in model?.sessions.networkIsExpensive ?? false },
+            desk: { [store = model.deskStore] id in
+                guard let account = await store.account(id), let server = account.server, let token = await store.token(id) else { return nil }
+                return (server, token, account.canViewOnly)
+            },
+            deskSignedOut: { [weak model] id in
+                Task { await model?.deskSignedOut(id) }
+            })
     }
 }

@@ -19,12 +19,14 @@ enum Preferences {
     static let holdRing = "touch.holdRing"
     /// How long a finger is held for a right click, in milliseconds: 400, 550 (the default) or 850 (Matgate's page: holdMs).
     static let holdMs = "touch.holdMs"
-    /// The key bar always (false, the default: only with the keyboard): above the on-screen keyboard while it is up – as on Matgate's page –
-    /// otherwise at the bottom edge, with the button that brings the keyboard back. A session (picture and terminal) keeps it across a turn of
-    /// the device: iOS lays it out as the keyboard's accessory.
+    /// The terminal's key bar always (false, the default: only with the keyboard): above the on-screen keyboard while it is up – as on Matgate's
+    /// page – otherwise at the bottom edge, with the button that brings the keyboard back; iOS lays it out as the keyboard's accessory. A desktop
+    /// session has the session bar instead, which is always there (`SessionBar`, `SessionBarLayout`).
     static let keyBarAlways = "keyboard.keyBarAlways"
     /// The command key of a hardware keyboard: "ctrl" (⌘C = Ctrl+C) or "win".
     static let cmdKey = "keyboard.cmdKey"
     /// Text of the remote computer may reach the other devices of the person (Universal Clipboard); off: this device only.
     static let universalClipboard = "clipboard.universal"
+    /// "Zum PC" of the clipboard card presses Strg+V on the computer after the text arrived (true, the default).
+    static let pasteAfter = "clipboard.pasteAfter"
 }
