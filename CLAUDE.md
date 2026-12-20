@@ -123,11 +123,12 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   time is up, connected again (+ `requestFullUpdate`) on return. `RenderView` (Metal from a source string – no .metal file –, one bgra8Unorm texture,
   only dirty rects, alpha forced 1, linear < zoom 2 ≤ nearest; CoreGraphics without Metal or with `MATGATE_RENDER=cg`). `SessionInputView` (touches →
   `TouchInterpreter` with the settings right click, hold ring and `Preferences.holdMs` 400/550/850, iPad mouse/trackpad: hover, `.indirectPointer` buttons, scroll ×1.2, pinch; hardware keys → `KeyTables.hardwareKey` with ⌘ = Ctrl
-  or Win and ⌥-characters as text; `UIKeyInput`; paste via `UIPasteControl`/⌘V only; the remote cursor layer, the hold ring; a `CADisplayLink`;
-  DEBUG `accessibilityValue` "phase=… size=WxH frames=N variety=0.xx … view=WxH" of `sessionScreen`). `KeyBarView` (the inputAccessoryView: MatRemoteCore's
-  `KeyBar` + page 2, paste, pointer mode, zoom, hide; one row on a phone, two on an iPad; every key ONE line – `titleLineBreakMode` clipping,
-  compression resistance required, a pressed sticky key changes only its colour). `SessionView` (phone: full screen, auto-hiding toolbar
-  `toLibrary`/`switchSession`/`keyboard`/`pointerMode`/`secureAttention`/`paste`/`display`/`disconnect`, `showToolbar`; iPad: a tab strip
+  or Win and ⌥-characters as text; `UIKeyInput`; paste via the clipboard card's `PasteButton`/⌘V only; the remote cursor layer, the hold ring; a `CADisplayLink`;
+  DEBUG `accessibilityValue` "phase=… size=WxH frames=N variety=0.xx … view=WxH" of `sessionScreen`). `SessionBarHost` (`Session/SessionBar.swift`,
+  docs/MATGATE.md › 7: the session bar, never hidden – small capsule with "Menü" and two configurable sides, draggable to any edge, above the keyboard;
+  wide panel with the keys (sticky modifiers in `SessionModel.sticky`), "Maus wie Trackpad", "Ganzes Bild"; `BarCustomizeView`; `ClipboardPanel`
+  Zum PC / Aufs iPhone / Als Tastendrücke eintippen / the session's history); `SessionBarLayout` (`sessionBar.*` defaults). `SessionView` (phone: full screen, auto-hiding toolbar
+  `toLibrary`/`switchSession`/`secureAttention`/`display`/`disconnect`, `showToolbar`; iPad: a tab strip
   `sessionTabs` above the session, "In neuem Fenster öffnen"; one view shows a session at a time – `claim`; a window that closes hands it back to the tab on screen; black only behind the picture – painted into
   the safe areas it greyed the light window under iPadOS 26's glass). DEBUG: `MATGATE_DEMO` opens every
   invented connection as `DemoBackend` ("NAS-Konsole" as `DemoTerminal`, an invented shell that asks an invented host key); `MATGATE_LIVE_VNC` (+ `_PASSWORD`), `MATGATE_LIVE_RDP_TLS` (+ `_USER`, `_PASSWORD`) and `MATGATE_LIVE_SSH` (+ `_USER`, `_PASSWORD`) add "Live VNC"/"Live
@@ -161,12 +162,17 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   iPad it resized an "auto" desktop each time – the split view still takes the home indicator's 20 points then). "auto" follows the area used (the
   view's bounds → `viewSizeChanged`; the DEBUG probe has `view=WxH`). Tests `test12SafeArea` (iPhone 13 mini – the smallest width – and 18 Pro:
   the desktop grows when it is off, upright and across; the key bar one line high on both pages) and the iPad's `test5SafeArea`.
-- **Key bar always** (13.12.2026, owner: "dass die Leiste mit Tastatur an / aus immer angezeigt wird … so wie eben die PWA"): `Preferences.keyBarAlways`
-  (`keyboard.keyBarAlways`, default off) – Einstellungen › Tastatur "Tastenleiste immer zeigen" and "Tastenleiste immer" in the display panel. On, the
-  session stays first responder with an empty `inputView` while the keyboard is off (`SessionInputView`; the terminal: `TerminalContainer` sets
-  SwiftTerm's settable `inputView`), the key bar stays the `inputAccessoryView`: iOS lays it out at the bottom edge and right on the keyboard, after every
-  turn too (nothing measured here). The bar's last button toggles the keyboard ("Tastatur ausblenden"/"Tastatur einblenden"). Test `test15KeyBarAlways`
-  (40, 41…41e: without the keyboard at the bottom, with it on top of it upright, across, back, across again, back twice).
+- **Session bar** (20.12.2026, owner: "die soll nicht weggehen sondern nur kleiner werden … Konfigurieren was die anzeigt"; docs/MATGATE.md › 7): the
+  desktop session's keys, keyboard, pointer mode and clipboard live in `SessionBarHost` (no `inputAccessoryView` any more; `KeyBarView` is gone,
+  `KeyButtonStyle` keeps the terminal's key look). `Preferences.keyBarAlways` now only concerns the terminal's `TerminalKeyBarView`. The VNC engine
+  sends clipboard text unasked when the server's Extended Clipboard caps allow it (the Ctrl+V after a mere "notify" pasted the old text on Windows).
+  Test `test15SessionBar` (60…65, docs/images/session-bar). DEBUG `MATGATE_DEMO` resets the bar's layout.
+- **Desk** (20.12.2026, owner: "Mach auch dass man von Mobile Desk verwenden kann"; docs/MATGATE.md › 18): desk servers (`Shared/Desk.swift` `DeskAPI`,
+  `DeskAccounts` – tokens `desk:<id>` in the Matgate keychain service), sign-in `App/DeskSignIn.swift` (ASWebAuthenticationSession + a loopback
+  listener, client `thixdesk`, PKCE), one section per server in the library and the iPad sidebar (`App/Views/DeskViews.swift`: Neue Verbindung,
+  Warteschlange with a red count, Meine Computer, Einladungen), sessions `SessionTarget.Kind.desk` (`desk:<account>:<deskId>`) → `BackendRequest.desk` →
+  `MatgateScreenBackend(deskServer:…)` (`MatgateScreen/DeskScreen.swift`: hello/auth/password/accepted/denied/mode, request control). DEBUG demo
+  server "Support" (`DebugHooks.demoDeskID`). Tests `DeskScreenTests`, `DeskTests`, `test18Desk` (70…74, docs/images/desk).
 - **Numbers in the picture** (11.12.2026, user: "Können wir auch den Graph anzeigen den Desktop und Web hat?"; Matgate `AgentScreenPage.cs`
   `#perf`, ThixGate `SessionView.Status.cs`): `Preferences.perfSize` (`screen.perf`: off – the default –, small = one line, medium = two lines, large =
   two lines and the last minute as a graph) and `perfCorner` (`screen.perfCorner`), in Einstellungen › Bildschirm and the display panel.

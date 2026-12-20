@@ -40,6 +40,11 @@ enum VncClipboard {
         return message(flags: provide | self.text, data: Inflater.compress(plain, level: Z_BEST_SPEED))
     }
 
+    /// What the extension counts of a text: UTF-8 with CR LF and the zero at the end (the size a server's caps allow unasked).
+    static func textBytes(_ text: String) -> Int {
+        withCarriageReturns(text).utf8.count + 1
+    }
+
     /// The protocol's own message: Latin-1, lines ending with a line feed. What Latin-1 cannot say becomes a question mark. Nil when the text is
     /// too long to be sent.
     static func plainMessage(_ text: String) -> [UInt8]? {

@@ -413,6 +413,35 @@ final class ClientSessionTests: XCTestCase {
         await session.dispose()
     }
 
+    /// A server that takes text unasked (TigerVNC announces 20 MiB) gets it at once: announced only, a Ctrl+V right behind it reached a Windows
+    /// server before the text did, and the old clipboard was pasted. A text longer than the server's size is only announced.
+    func testTextGoesUnaskedToAServerThatTakesItThatWay() async throws {
+        let caps: UInt32 = 1 << 24, request: UInt32 = 1 << 25, notify: UInt32 = 1 << 27, provide: UInt32 = 1 << 28
+        let ready = Box(false)
+        let session = try await Session.start { side in
+            // Text up to 16 bytes unasked, rich text never.
+            try await side.send(Self.extendedCutText(caps | request | notify | provide | 3, Packet().u32(16).u32(0).bytes))
+            equal(try await side.readMessage().bytes, Packet().u8(6).zeros(3).s32(-8).u32(0x1F00_0001).u32(0).bytes)
+            ready.value = true
+
+            // "über\r\nall" is 10 bytes of UTF-8 and a zero: provided at once, then the keys.
+            let provided = try await side.readMessage()
+            XCTAssertEqual(provided.u32(8), provide | 1)
+            XCTAssertEqual(Self.unpack(Array(provided.bytes[12...])), "über\r\nall\0")
+            equal(try await side.readMessage().type, 4)
+
+            // 17 bytes and more: only announced.
+            equal(try await side.readMessage().bytes, Packet().u8(6).zeros(3).s32(-4).u32(notify | 1).bytes)
+        }
+
+        try await session.handler.until("the caps") { _ in ready.value }
+        session.client.setClipboardText("über\nall")
+        session.client.key(0x76, down: true)
+        session.client.setClipboardText(String(repeating: "x", count: 16))
+        await session.end()
+        await session.dispose()
+    }
+
     func testAClipboardTextThatIsTooLongIsPassedOver() async throws {
         let session = try await Session.start { side in
             // 17 megabytes of Latin-1: more than is taken. The session goes on behind it.

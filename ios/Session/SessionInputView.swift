@@ -17,8 +17,8 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
     private let ringLayer = CAShapeLayer()
     private var interpreter: TouchInterpreter
     private var held = HeldKeys()
-    /// Modifiers pressed sticky on the key bar: down with the next key, then let go.
-    private(set) var sticky: [KeyCode] = []
+    /// Modifiers pressed sticky on the session bar (the model's): down with the next key, then let go.
+    private var sticky: [KeyCode] { model.sticky }
     private var link: CADisplayLink?
     private var touchIDs: [ObjectIdentifier: Int] = [:]
     private var nextTouchID = 1
@@ -40,33 +40,15 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
     private var optionTexted = Set<Int>()
     private let haptic = UIImpactFeedbackGenerator(style: .light)
     private lazy var emptyInput = UIView(frame: .zero)
-    private(set) lazy var keyBar = KeyBarView(canvas: self)
 
-    /// The on-screen keyboard and the key bar (the toolbar's keyboard button).
+    /// The on-screen keyboard (the session bar's keyboard button). Without it the view stays first responder with an empty input view: a hardware
+    /// keyboard still types. The keys a touch keyboard lacks are the session bar's (SwiftUI, `SessionBar`), no accessory of the keyboard.
     var keyboardWanted = false {
         didSet {
             guard keyboardWanted != oldValue else { return }
             reloadInputViews()
             if keyboardWanted && !isFirstResponder { becomeFirstResponder() }
-            keyBar.refresh()
         }
-    }
-
-    /// The key bar also without the keyboard (Settings › Tastatur "Tastenleiste immer zeigen"): the view stays first responder with an empty
-    /// input view, and iOS lays the bar out as the accessory of that "keyboard" – at the bottom edge, right on the keyboard once it comes, and
-    /// again after every turn of the device (the system's own layout, not one measured here).
-    private(set) var keyBarAlways = UserDefaults.standard.bool(forKey: Preferences.keyBarAlways) {
-        didSet {
-            guard keyBarAlways != oldValue else { return }
-            reloadInputViews()
-            if keyBarAlways && !isFirstResponder && window != nil { becomeFirstResponder() }
-        }
-    }
-
-    @objc private func defaultsChanged() {
-        let always = UserDefaults.standard.bool(forKey: Preferences.keyBarAlways)
-        guard always != keyBarAlways else { return }
-        DispatchQueue.main.async { [weak self] in self?.keyBarAlways = always }
     }
 
     init(model: SessionModel) {
@@ -119,7 +101,6 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
         center.addObserver(self, selector: #selector(keyboardChanged(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         center.addObserver(self, selector: #selector(keyboardHidden(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
         center.addObserver(self, selector: #selector(memoryWarning), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
-        center.addObserver(self, selector: #selector(defaultsChanged), name: UserDefaults.didChangeNotification, object: nil)
 
         model.onPointerMoved = { [weak self] x, y in
             guard let self else { return }
@@ -166,7 +147,10 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
         if keyboardWanted != model.keyboardShown {
             keyboardWanted = model.keyboardShown
         }
-        keyBar.refresh()
+        // a sheet of the session (the bar's settings) took the keyboard away: back when it closed
+        if keyboardWanted && !isFirstResponder && window != nil {
+            becomeFirstResponder()
+        }
     }
 
     // MARK: - the view's life
@@ -547,8 +531,6 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
 
     override var inputView: UIView? { keyboardWanted ? nil : emptyInput }
 
-    override var inputAccessoryView: UIView? { keyboardWanted || keyBarAlways ? keyBar : nil }
-
     private var commandIsControl: Bool { model.commandIsControl }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
@@ -605,10 +587,9 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
         }
         held = HeldKeys()
         pointerButtons = [:]
-        sticky = []
+        model.clearSticky()
         optionTexted = []
         apply(interpreter.releaseAll())
-        keyBar.refresh()
     }
 
     // MARK: - pasting (the person's own action: never a programmatic read)
@@ -654,7 +635,7 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
 
     func insertText(_ text: String) {
         if text == "\n" {
-            tap(KeyBar.namedKey("Enter")!.code)
+            model.tap(KeyBar.namedKey("Enter")!.code)
             return
         }
         guard !sticky.isEmpty else {
@@ -664,11 +645,11 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
 
         // a sticky Ctrl, Alt or Win: the first character as the key of the layout (Ctrl+C is a key, not a "c"), the rest as text
         var rest = Substring(text)
-        if let first = rest.first, let code = Self.layoutKey(first) {
-            tap(code)
+        if let first = rest.first, let code = SessionModel.layoutKey(first) {
+            model.tap(code)
             rest = rest.dropFirst()
         } else {
-            clearSticky()
+            model.clearSticky()
         }
         if !rest.isEmpty {
             model.send(.text(String(rest)))
@@ -676,72 +657,7 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
     }
 
     func deleteBackward() {
-        tap(KeyBar.namedKey("Backspace")!.code)
-    }
-
-    /// A letter, a digit or the space as the key that types it on a US layout (the sticky modifiers' keys).
-    static func layoutKey(_ character: Character) -> KeyCode? {
-        let text = String(character).uppercased()
-        guard text.count == 1, let scalar = text.unicodeScalars.first, scalar.isASCII else { return nil }
-        switch scalar {
-        case "A"..."Z": return KeyTables.key(domCode: "Key" + text)
-        case "0"..."9": return KeyTables.key(domCode: "Digit" + text)
-        case " ": return KeyTables.key(domCode: "Space")
-        default: return nil
-        }
-    }
-
-    /// A key tapped with the sticky modifiers around it (then they let go).
-    func tap(_ code: KeyCode) {
-        let mods = sticky
-        for mod in mods { model.send(mod.input(down: true)) }
-        model.send(code.input(down: true))
-        model.send(code.input(down: false))
-        for mod in mods.reversed() { model.send(mod.input(down: false)) }
-        clearSticky()
-    }
-
-    // MARK: - the key bar
-
-    /// A button of the key bar.
-    func perform(_ button: KeyBar.ScreenButton) {
-        if button.action == KeyBar.actionSecureAttention {
-            model.secureAttention()
-            clearSticky()
-            return
-        }
-        if button.sticky {
-            if button.mods.allSatisfy(sticky.contains) {
-                sticky.removeAll { button.mods.contains($0) }
-            } else {
-                for mod in button.mods where !sticky.contains(mod) { sticky.append(mod) }
-            }
-            keyBar.refresh()
-            return
-        }
-
-        var mods = sticky
-        for mod in button.mods where !mods.contains(mod) { mods.append(mod) }
-        for mod in mods { model.send(mod.input(down: true)) }
-        if let key = button.key {
-            model.send(key.input(down: true))
-            model.send(key.input(down: false))
-        } else if let text = button.text {
-            if text.count == 1, let code = Self.layoutKey(Character(text)) {
-                model.send(code.input(down: true))
-                model.send(code.input(down: false))
-            } else {
-                model.send(.text(text))
-            }
-        }
-        for mod in mods.reversed() { model.send(mod.input(down: false)) }
-        clearSticky()
-    }
-
-    private func clearSticky() {
-        guard !sticky.isEmpty else { return }
-        sticky = []
-        keyBar.refresh()
+        model.tap(KeyBar.namedKey("Backspace")!.code)
     }
 
     func togglePointerMode() {

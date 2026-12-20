@@ -663,4 +663,92 @@ final class SessionModelTests: XCTestCase {
         for session in manager.sessions { manager.close(session.id) }
         XCTAssertEqual(SessionManager.softCapPad, 8)
     }
+
+    // MARK: - the session bar and the clipboard card (docs/MATGATE.md › 7)
+
+    func testTheBarsKeysHoldStickyModifiersForTheNextKey() async {
+        let c = connection(.rdp)
+        let s = setup(connections: [c])
+        let model = SessionModel(target: target(c), context: s.context)
+        model.viewSizeChanged(CGSize(width: 800, height: 600))
+        await eventually("live") { model.phase == .live }
+        let keys = SessionBarLayout().shownKeys(de: true)
+        let ctrl = keys.first { $0.id == "ctrl" }!
+        let left = keys.first { $0.id == "left" }!
+        XCTAssertEqual(ctrl.label, "Strg")
+        model.press(ctrl)
+        XCTAssertTrue(model.isDown(ctrl))
+        XCTAssertTrue(s.made.backends[0].sent.isEmpty, "a sticky key waits")
+        model.press(left)
+        XCTAssertFalse(model.isDown(ctrl), "and lets go after the next key")
+        let control = KeyBar.modifier("Ctrl")!.code, arrow = KeyBar.namedKey("Left")!.code
+        XCTAssertEqual(s.made.backends[0].sent, [control.input(down: true), arrow.input(down: true), arrow.input(down: false), control.input(down: false)])
+        // the keyboard's key with a sticky Strg: the key of the layout (Strg+C, not a "c")
+        model.press(ctrl)
+        model.tap(SessionModel.layoutKey("c")!)
+        XCTAssertTrue(model.sticky.isEmpty)
+        XCTAssertEqual(s.made.backends[0].sent.count, 8)
+        model.close()
+    }
+
+    func testTheClipboardCardKeepsTheTextsOfTheSessionAndTypesKeystrokes() async {
+        let c = connection(.rdp)
+        let s = setup(connections: [c])
+        let model = SessionModel(target: target(c), context: s.context)
+        model.viewSizeChanged(CGSize(width: 800, height: 600))
+        await eventually("live") { model.phase == .live }
+        XCTAssertTrue(model.canUseClipboard)
+        XCTAssertNil(model.lastRemoteText)
+
+        model.sendClipboard("hallo", paste: false)
+        XCTAssertEqual(s.made.backends[0].sent.last, .text("clip:hallo"))
+        model.event(.clipboardText("vom PC"))
+        await eventually("from the computer") { model.lastRemoteText == "vom PC" }
+        XCTAssertEqual(model.clipboardHistory.map(\.text), ["vom PC", "hallo"])
+        XCTAssertEqual(model.clipboardHistory.map(\.toComputer), [false, true])
+        model.copyRemoteToDevice()
+        XCTAssertEqual(s.made.copied.last?.0, "vom PC")
+        model.sendClipboard("hallo", paste: true)
+        XCTAssertEqual(model.clipboardHistory.map(\.text), ["hallo", "vom PC"], "the same text once, newest first")
+
+        let before = s.made.backends[0].sent.count
+        model.typeText("anna\tgeheim\r\n")
+        let enter = KeyBar.namedKey("Enter")!.code, tab = KeyBar.namedKey("Tab")!.code
+        XCTAssertEqual(Array(s.made.backends[0].sent[before...]), [.text("anna"), tab.input(down: true), tab.input(down: false), .text("geheim"),
+                                                                     enter.input(down: true), enter.input(down: false)])
+        XCTAssertEqual(SessionModel.keystrokes("a\nb\rc\r\n"), [.text("a"), .key(enter), .text("b"), .key(enter), .text("c"), .key(enter)])
+        for _ in 0..<20 { model.sendClipboard(UUID().uuidString, paste: false) }
+        XCTAssertEqual(model.clipboardHistory.count, SessionModel.historyLimit)
+        model.close()
+    }
+
+    func testADeskComputerTakesTheDeskServersTokenAndItsMode() async {
+        let s = setup()
+        let account = UUID()
+        var context = s.context
+        let signedOut = Made()
+        context.desk = { _ in (URL(string: "https://desk.example.invalid")!, "mgd_x", true) }
+        context.deskSignedOut = { signedOut.signedOut.append($0) }
+        let target = SessionTarget(deskAccount: account, deskId: "123456789", name: "Empfang", mode: "view")
+        XCTAssertEqual(target.id, "desk:" + account.uuidString.lowercased() + ":123456789")
+        let model = SessionModel(target: target, context: context)
+        model.viewSizeChanged(CGSize(width: 800, height: 600))
+        await eventually("live") { model.phase == .live }
+        let request = s.made.backends[0].request
+        XCTAssertEqual(request.kind, .desk)
+        XCTAssertEqual(request.deskId, "123456789")
+        XCTAssertEqual(request.token, "mgd_x")
+        XCTAssertEqual(request.deskMode, "view")
+        XCTAssertTrue(request.deskModeAware)
+
+        model.event(.status("desk.mode", message: "view:start"))
+        await eventually("the mode") { model.deskMode == "view" }
+        model.event(.status("desk.mode", message: "control:granted"))
+        await eventually("granted") { model.deskMode == "control" && model.deskModeReason == "granted" }
+        XCTAssertNotNil(SessionScreen.deskModeText(model.deskModeReason))
+        XCTAssertEqual(SessionScreen.deskText("desk.denied.declined"), String(localized: "The access was declined at the other computer."))
+        s.made.backends[0].end(.signedOut)
+        await eventually("ended") { model.phase == .ended }
+        XCTAssertEqual(signedOut.signedOut, [account])
+    }
 }

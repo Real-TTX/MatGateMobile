@@ -49,7 +49,14 @@ struct CredentialSheet: View {
                 } header: {
                     Text(verbatim: name)
                 } footer: {
-                    if request.failed {
+                    if prompt.isDesk {
+                        if request.failed {
+                            Text("The password was wrong. Try again – after three failed tries the other computer locks for 30 seconds.")
+                                .foregroundStyle(.red)
+                        } else {
+                            Text("The password of the session that QuickDesk or MatDesk shows at the other computer. It goes only there.")
+                        }
+                    } else if request.failed {
                         Text("The sign-in was refused. Check the user name and password.")
                             .foregroundStyle(.red)
                     } else if !prompt.canRemember {

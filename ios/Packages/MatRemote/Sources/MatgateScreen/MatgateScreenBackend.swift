@@ -13,11 +13,11 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
     public let name = "matgate"
     public let framebuffer = Framebuffer()
     public let url: URL
-    private let channel: ScreenChannel
-    private let lock = NSLock()
+    let channel: ScreenChannel
+    let lock = NSLock()
     private let configQueue = DispatchQueue(label: "info.schmoldt.matgate.screen-config")
 
-    private var host: ScreenHost?
+    var host: ScreenHost?
     private var reading: Task<Void, Never>?
     private var ready = false
     private var readyWaiter: CheckedContinuation<Void, Error>?
@@ -32,6 +32,12 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
     private var fit: PixelSize
     private var resizeGeneration = 0
     private var pendingFit: PixelSize?
+    /// A desk session (Desk-API v1): the handshake before the first picture and the mode (`DeskScreen.swift`). Under the lock.
+    let desk: DeskOptions?
+    var deskMode = DeskModes.control
+    var deskAskedBefore = false
+    var deskControlAsked = false
+    var deskPhase: DeskPhase?
 
     /// How long a new size waits for the next one (a window being dragged, the device turning) before Matgate is asked.
     public static let resizeDelay: Duration = .milliseconds(400)
@@ -47,10 +53,12 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
     }
 
     /// Over any channel (the tests' fake).
-    public init(url: URL, channel: ScreenChannel, fit: PixelSize = .zero) {
+    public init(url: URL, channel: ScreenChannel, fit: PixelSize = .zero, desk: DeskOptions? = nil) {
         self.url = url
         self.channel = channel
         self.fit = fit
+        self.desk = desk
+        if let desk { deskMode = desk.wantedMode }
     }
 
     /// `wss://<server>/app/api/screen/<connection>?quality=&resolution=&fitWidth=&fitHeight=` (ThixGate's ScreenUri): https becomes wss,
@@ -84,8 +92,16 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
     public var bytesReceived: Int64 { lock.withLock { _received } }
 
     public var capabilities: BackendCapabilities {
-        lock.withLock { Self.capabilities(watchOnly: _watchOnly) }
+        lock.withLock { currentCapabilities }
     }
+
+    /// Under the lock.
+    var currentCapabilities: BackendCapabilities {
+        desk == nil ? Self.capabilities(watchOnly: _watchOnly) : DeskScreen.capabilities(watching: deskMode == DeskModes.view)
+    }
+
+    /// Under the lock: a desk session that only watches sends nothing to the other computer.
+    var watchingDesk: Bool { desk != nil && deskMode == DeskModes.view }
 
     static func capabilities(watchOnly: Bool) -> BackendCapabilities {
         // While watching Matgate takes only ack, key, config, audio and auth: the size and the quality still change.
@@ -110,6 +126,7 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
                 await self.read()
             }
             lock.withLock { reading = task }
+            if desk != nil { startDesk() }
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 let settled: Result<Void, Error>? = lock.withLock {
                     if ready { return .success(()) }
@@ -155,7 +172,7 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
     // MARK: - To Matgate
 
     public func send(_ input: RemoteInput) {
-        guard lock.withLock({ ready && !_watchOnly && endReason == nil }) else { return }
+        guard lock.withLock({ ready && !_watchOnly && !watchingDesk && endReason == nil }) else { return }
         post("screen.input", Self.inputData(input))
     }
 
@@ -180,7 +197,8 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
     /// Matgate resizes the remote desktop (RDP: Display Control, VNC: SetDesktopSize) and answers with screen.monitor and a key tile. Sizes
     /// that come quickly one after the other are sent once, the last one, after `resizeDelay`.
     public func resize(to size: PixelSize) {
-        guard !size.isEmpty else { return }
+        // A desk session shows the other computer's screen as it is (ThixGate: Resize sends nothing for a desk).
+        guard !size.isEmpty, desk == nil else { return }
         let generation: Int = lock.withLock {
             resizeGeneration += 1
             return resizeGeneration
@@ -211,12 +229,13 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
     }
 
     public func setClipboard(_ text: String, paste: Bool) {
-        guard lock.withLock({ ready && !_watchOnly && endReason == nil }) else { return }
+        // The clipboard of a desk session comes later (ThixGate sends none either).
+        guard desk == nil, lock.withLock({ ready && !_watchOnly && endReason == nil }) else { return }
         post("screen.clip.set", ["kind": "text", "paste": .bool(paste)], payload: Array(text.utf8))
     }
 
     public func secureAttention() {
-        guard lock.withLock({ ready && !_watchOnly && endReason == nil }) else { return }
+        guard lock.withLock({ ready && !_watchOnly && !watchingDesk && endReason == nil }) else { return }
         post("screen.sas", [:])
     }
 
@@ -227,10 +246,11 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
 
     /// Another picture quality while the session runs: Matgate changes its pace at once.
     public func setQuality(_ quality: Quality) {
+        guard desk == nil else { return }
         post("screen.config", ["quality": .string(quality.rawValue)])
     }
 
-    private func post(_ op: String, _ data: [String: ScreenJSON], payload: [UInt8] = []) {
+    func post(_ op: String, _ data: [String: ScreenJSON], payload: [UInt8] = []) {
         if lock.withLock({ endReason != nil }) { return }
         channel.send(ScreenWire.encode(op, data, payload: payload))
     }
@@ -255,10 +275,17 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
                     }
                     break
                 }
+                if desk != nil, decoded.op == DeskOps.denied {
+                    // The other computer (or the server) said no before there was a picture: never tried again by itself.
+                    let code = DeskScreen.deniedCode(decoded.data.text("reason") ?? DeskDeniedReasons.declined)
+                    failure = ScreenError(.logonFailure, code)
+                    reason = .authFailed(code)
+                    break
+                }
                 if decoded.op == "screen.error" {
                     let message = decoded.data.text("message") ?? "MatGate could not open the session."
                     let cancelled = lock.withLock { authCancelled }
-                    failure = ScreenError(cancelled ? .cancelled : .other, message)
+                    failure = ScreenError(cancelled ? .cancelled : .other, desk == nil ? message : DeskScreen.errorCode(message))
                     // The user cancelled the login: the session ends as closed by the user, as a cancelled connect does (endReason(for:)).
                     reason = Self.endReason(for: failure)
                     break
@@ -281,6 +308,10 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
 
     private func handle(_ message: ScreenMessage) throws {
         let data = message.data
+        if desk != nil, message.op.hasPrefix(DeskOps.prefix) {
+            handleDesk(message.op, data)
+            return
+        }
         switch message.op {
         case "screen.ready":
             let watchOnly = data.flag("watchOnly")
@@ -297,7 +328,8 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
                 return (waiter, fitLater)
             }
             if let resized { emit(.resized(resized)) }
-            emit(.capabilities(Self.capabilities(watchOnly: watchOnly)))
+            emit(.capabilities(lock.withLock { currentCapabilities }))
+            if desk != nil { setDeskPhase(.open) }
             waiter?.resume()
             if let fitLater { postFit(fitLater) }
         case "screen.monitor":
@@ -368,12 +400,12 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
         }
     }
 
-    private func emit(_ event: BackendEvent) {
+    func emit(_ event: BackendEvent) {
         lock.withLock { host }?.event(event)
     }
 
     /// The end, once: `run` returns `reason`, a `connect` still waiting throws `failure`.
-    private func finish(_ reason: EndReason, _ failure: ScreenError) {
+    func finish(_ reason: EndReason, _ failure: ScreenError) {
         let (waiter, waiters): (CheckedContinuation<Void, Error>?, [CheckedContinuation<EndReason, Never>]) = lock.withLock {
             if endReason != nil { return (nil, []) }
             endReason = reason
