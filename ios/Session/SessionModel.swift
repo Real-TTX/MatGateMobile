@@ -1,5 +1,6 @@
 import Foundation
 import MatRemoteCore
+import MatgateScreen
 import Observation
 
 /// One session (docs/MATGATE.md › 6–8): makes its backend from the target, is its `ScreenHost` (the credentials sheet, trust on first use with the
@@ -31,6 +32,8 @@ final class SessionModel: Identifiable, ScreenHost {
         let request: CredentialRequest
         /// "Passwort speichern": only for an own connection, never for a session on Matgate.
         let canRemember: Bool
+        /// The password of a desk session (the one QuickDesk shows at the other computer).
+        var isDesk = false
     }
 
     struct CertificatePrompt: Identifiable, Equatable {
@@ -74,6 +77,15 @@ final class SessionModel: Identifiable, ScreenHost {
     let meter = SessionMeter()
     /// A line of the backend worth showing ("clipfailed", Matgate's status …).
     private(set) var note: String?
+    /// A desk session (docs/MATGATE.md › 18): where the handshake is (`DeskPhase`'s raw value), the mode that counts ("view" / "control"), the reason
+    /// of its last change and whether a request for control waits for the person at the other computer.
+    private(set) var deskPhase: String?
+    private(set) var deskMode: String?
+    private(set) var deskModeReason: String?
+    private(set) var controlRequested = false
+    /// The clipboard of this session (docs/MATGATE.md › 7): what went to the computer and came from it, newest first, in memory only – it ends
+    /// with the session.
+    private(set) var clipboardHistory: [ClipboardItem] = []
     private(set) var credentialPrompt: CredentialPrompt?
     private(set) var certificatePrompt: CertificatePrompt?
 
@@ -93,10 +105,14 @@ final class SessionModel: Identifiable, ScreenHost {
     // what the views of this session share
     /// The on-screen keyboard is wanted.
     var keyboardShown = false
-    /// The toolbar (and the key bar) is shown.
+    /// The toolbar is shown (the session bar always is).
     var controlsShown = true
+    /// Modifiers pressed sticky on the bar's keys (Strg, Alt): down with the next key – of the bar or the keyboard –, then let go.
+    private(set) var sticky: [KeyCode] = []
     /// + 1: the view resets its zoom.
     private(set) var zoomResetToken = 0
+    /// + 1: the picture takes the keyboard back (a sheet or a text field of the session bar had it).
+    private(set) var refocusToken = 0
     /// Which view shows the session (a tab or a window – one at a time: the framebuffer has one reader).
     private(set) var owner: UUID?
     /// The app is in the background: the view does not draw.
@@ -131,7 +147,7 @@ final class SessionModel: Identifiable, ScreenHost {
             quality = Quality(connection.quality)
             resolution = connection.resolution.isEmpty ? "auto" : connection.resolution
             mode = connection.pointerMode.flatMap(PointerMode.init(rawValue:))
-        } else if target.kind == .matgate {
+        } else if target.kind == .matgate || target.kind == .desk {
             mode = context.defaults.string(forKey: "pointerMode." + target.id).flatMap(PointerMode.init(rawValue:))
             if context.networkIsExpensive() { quality = .low }
         }
@@ -174,6 +190,10 @@ final class SessionModel: Identifiable, ScreenHost {
 
     func release(_ view: UUID) {
         if owner == view { owner = nil }
+    }
+
+    func refocusKeyboard() {
+        refocusToken &+= 1
     }
 
     func resetZoom() {
@@ -458,6 +478,21 @@ final class SessionModel: Identifiable, ScreenHost {
             request.quality = quality
             request.resolution = resolution == "auto" || Self.parseResolution(resolution) != nil ? resolution : "auto"
             return request
+        case .desk:
+            guard let account = target.deskAccountID, let deskId = target.deskId else {
+                throw ScreenError(.other, String(localized: "The connection no longer exists."))
+            }
+            guard let signIn = await context.desk(account) else {
+                throw ScreenError(.signedOut, String(localized: "The desk server signed this device out."))
+            }
+            var request = BackendRequest(kind: .desk, size: size)
+            request.server = signIn.server
+            request.token = signIn.token
+            request.deskId = deskId
+            request.deskMode = target.deskMode ?? DeskModes.control
+            request.deskModeAware = signIn.modeAware
+            if deskMode == nil { deskMode = signIn.modeAware ? request.deskMode : DeskModes.control }
+            return request
         }
     }
 
@@ -467,6 +502,9 @@ final class SessionModel: Identifiable, ScreenHost {
         runner = nil
         if reason == .signedOut, let account = target.matgateAccountID {
             context.signedOut(account)
+        }
+        if reason == .signedOut, let account = target.deskAccountID {
+            context.deskSignedOut(account)
         }
     }
 
@@ -552,8 +590,153 @@ final class SessionModel: Identifiable, ScreenHost {
 
     /// Text of this device onto the remote clipboard and Ctrl+V – only after the person pasted (the paste control, ⌘V).
     func paste(_ text: String) {
+        sendClipboard(text, paste: true)
+    }
+
+    /// The clipboard works in this session (the backend carries text, and the person may type).
+    var canUseClipboard: Bool { !isWatchOnly && capabilities.contains(.clipboardText) }
+
+    /// "Zum PC": text of this device onto the remote clipboard; `paste`: and Ctrl+V there.
+    func sendClipboard(_ text: String, paste: Bool) {
         guard !isWatchOnly, phase == .live, !text.isEmpty else { return }
-        backend?.setClipboard(text, paste: true)
+        backend?.setClipboard(text, paste: paste)
+        remember(ClipboardItem(text: text, toComputer: true))
+    }
+
+    /// "Als Tastendrücke eintippen": the text as typing, for a place where pasting does not work (a sign-in screen): a line break is Enter, a tab
+    /// is Tab, everything else goes as text, which every engine turns into keys.
+    func typeText(_ text: String) {
+        guard !isWatchOnly, phase == .live, !text.isEmpty else { return }
+        for piece in Self.keystrokes(text) {
+            switch piece {
+            case .text(let chunk): backend?.send(.text(chunk))
+            case .key(let code):
+                backend?.send(code.input(down: true))
+                backend?.send(code.input(down: false))
+            }
+        }
+        remember(ClipboardItem(text: text, toComputer: true, typed: true))
+    }
+
+    enum Keystroke: Equatable {
+        case text(String)
+        case key(KeyCode)
+    }
+
+    /// A text cut into what is typed and what is a key: CR LF, CR and LF are Enter, a tab is Tab.
+    nonisolated static func keystrokes(_ text: String) -> [Keystroke] {
+        var result: [Keystroke] = []
+        var run = ""
+        let enter = KeyBar.namedKey("Enter")!.code
+        let tab = KeyBar.namedKey("Tab")!.code
+        var previousCR = false
+        for scalar in text.unicodeScalars {
+            if scalar == "\n" && previousCR { previousCR = false; continue }
+            previousCR = scalar == "\r"
+            if scalar == "\n" || scalar == "\r" || scalar == "\t" {
+                if !run.isEmpty { result.append(.text(run)); run = "" }
+                result.append(.key(scalar == "\t" ? tab : enter))
+            } else {
+                run.unicodeScalars.append(scalar)
+            }
+        }
+        if !run.isEmpty { result.append(.text(run)) }
+        return result
+    }
+
+    // MARK: - the keys of the session bar
+
+    /// A key of the session bar: a sticky modifier waits for the next key; anything else is pressed with the sticky ones around it.
+    func press(_ button: KeyBar.ScreenButton) {
+        if button.action == KeyBar.actionSecureAttention {
+            secureAttention()
+            clearSticky()
+            return
+        }
+        if button.sticky {
+            if button.mods.allSatisfy(sticky.contains) {
+                sticky.removeAll { button.mods.contains($0) }
+            } else {
+                for mod in button.mods where !sticky.contains(mod) { sticky.append(mod) }
+            }
+            return
+        }
+
+        var mods = sticky
+        for mod in button.mods where !mods.contains(mod) { mods.append(mod) }
+        for mod in mods { send(mod.input(down: true)) }
+        if let key = button.key {
+            send(key.input(down: true))
+            send(key.input(down: false))
+        } else if let text = button.text {
+            if text.count == 1, let code = Self.layoutKey(Character(text)) {
+                send(code.input(down: true))
+                send(code.input(down: false))
+            } else {
+                send(.text(text))
+            }
+        }
+        for mod in mods.reversed() { send(mod.input(down: false)) }
+        clearSticky()
+    }
+
+    /// Whether the sticky modifiers of a button are down (its key shows pressed).
+    func isDown(_ button: KeyBar.ScreenButton) -> Bool {
+        button.sticky && !button.mods.isEmpty && button.mods.allSatisfy(sticky.contains)
+    }
+
+    /// A key tapped with the sticky modifiers around it (then they let go).
+    func tap(_ code: KeyCode) {
+        let mods = sticky
+        for mod in mods { send(mod.input(down: true)) }
+        send(code.input(down: true))
+        send(code.input(down: false))
+        for mod in mods.reversed() { send(mod.input(down: false)) }
+        clearSticky()
+    }
+
+    func clearSticky() {
+        if !sticky.isEmpty { sticky = [] }
+    }
+
+    /// A letter, a digit or the space as the key that types it on a US layout (the sticky modifiers' keys).
+    nonisolated static func layoutKey(_ character: Character) -> KeyCode? {
+        let text = String(character).uppercased()
+        guard text.count == 1, let scalar = text.unicodeScalars.first, scalar.isASCII else { return nil }
+        switch scalar {
+        case "A"..."Z": return KeyTables.key(domCode: "Key" + text)
+        case "0"..."9": return KeyTables.key(domCode: "Digit" + text)
+        case " ": return KeyTables.key(domCode: "Space")
+        default: return nil
+        }
+    }
+
+    /// The text that last came from the computer's clipboard (nil: none this session).
+    var lastRemoteText: String? { clipboardHistory.first { !$0.toComputer }?.text }
+
+    /// "Aufs iPhone": the computer's last text onto this device's clipboard (again – it went there when it was copied).
+    func copyRemoteToDevice(_ text: String? = nil) {
+        guard let text = text ?? lastRemoteText, !text.isEmpty else { return }
+        context.copyToDevice(text, context.defaults.bool(forKey: Preferences.universalClipboard))
+    }
+
+    private func remember(_ item: ClipboardItem) {
+        clipboardHistory.removeAll { $0.text == item.text && $0.toComputer == item.toComputer }
+        clipboardHistory.insert(item, at: 0)
+        if clipboardHistory.count > Self.historyLimit { clipboardHistory.removeLast(clipboardHistory.count - Self.historyLimit) }
+    }
+
+    static let historyLimit = 12
+
+    /// "Steuerung anfordern" in a desk session that only watches.
+    func requestControl() {
+        guard let desk = backend as? MatgateScreenBackend, desk.requestControl() else { return }
+        controlRequested = true
+    }
+
+    /// The desk session watches and may ask for control.
+    var canRequestControl: Bool {
+        target.kind == .desk && deskMode == DeskModes.view && !controlRequested && (backend as? MatgateScreenBackend)?.canRequestControl == true
     }
 
     // MARK: - the app's life
@@ -629,7 +812,7 @@ final class SessionModel: Identifiable, ScreenHost {
         let answer: Credentials? = await withCheckedContinuation { continuation in
             credentialWaiter?.resume(returning: nil)
             credentialWaiter = continuation
-            credentialPrompt = CredentialPrompt(request: request, canRemember: target.kind == .local)
+            credentialPrompt = CredentialPrompt(request: request, canRemember: target.kind == .local, isDesk: target.kind == .desk)
         }
         if phase == .authenticating {
             phase = before == .authenticating ? .connecting : before
@@ -643,8 +826,8 @@ final class SessionModel: Identifiable, ScreenHost {
         guard let waiter = credentialWaiter else { return }
         credentialWaiter = nil
         var answer = answer
-        if target.kind == .matgate {
-            // Matgate's login goes to Matgate and nowhere else
+        if target.kind != .local {
+            // Matgate's login goes to Matgate and nowhere else, a desk session's password to the other computer
             answer?.remember = false
         }
         if let answer {
@@ -717,11 +900,23 @@ final class SessionModel: Identifiable, ScreenHost {
         case .clipboardText(let text):
             guard !text.isEmpty else { return }
             context.copyToDevice(text, context.defaults.bool(forKey: Preferences.universalClipboard))
+            remember(ClipboardItem(text: text, toComputer: false))
         case .capabilities(let value):
             capabilities = value
             applyAutoSize()
         case .status(let state, let message):
             if state == "demo" { return }
+            if state == DeskScreen.phaseEvent {
+                deskPhase = message
+                return
+            }
+            if state == DeskScreen.modeEvent, let message {
+                let parts = message.split(separator: ":", maxSplits: 1).map(String.init)
+                deskMode = parts.first
+                deskModeReason = parts.count > 1 ? parts[1] : nil
+                controlRequested = false
+                return
+            }
             note = message ?? state
         case .stats(let value):
             stats = value
@@ -777,4 +972,15 @@ extension Quality {
         case .fast: self = .fast
         }
     }
+}
+
+/// One text of the session's clipboard: to the computer (pasted or typed) or from it. In memory only.
+struct ClipboardItem: Identifiable, Equatable {
+    let id = UUID()
+    let text: String
+    /// This device → the computer; false: the computer → this device.
+    let toComputer: Bool
+    /// Typed as keys ("Als Tastendrücke eintippen") rather than put on the clipboard.
+    var typed = false
+    let date = Date()
 }

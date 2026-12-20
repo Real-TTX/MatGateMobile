@@ -30,12 +30,17 @@ extension VncClient {
 
     /// The viewer copied text: it becomes the clipboard of the remote desktop. Line breaks may be of any kind.
     public func setClipboardText(_ text: String) {
-        let caps: UInt32 = lock.withLock {
+        let (caps, unsolicited): (UInt32, UInt32) = lock.withLock {
             clipboardText = text
-            return clipboardCaps
+            return (clipboardCaps, clipboardUnsolicited)
         }
         let message: [UInt8]?
-        if caps & VncClipboard.text != 0 && caps & VncClipboard.notify != 0 {
+        if caps & VncClipboard.text != 0 && caps & VncClipboard.provide != 0 && unsolicited > 0
+            && VncClipboard.textBytes(text) <= Int(unsolicited) {
+            // The server takes a text this long unasked (TigerVNC's viewer does the same): it is there at once. Announced only (below), a
+            // Ctrl+V pressed right after it reached a Windows server before the text did – the old clipboard was pasted.
+            message = VncClipboard.provideMessage(text)
+        } else if caps & VncClipboard.text != 0 && caps & VncClipboard.notify != 0 {
             // The server takes the text when somebody pastes it (it asks, see readCutText).
             message = VncClipboard.actionMessage(VncClipboard.notify | VncClipboard.text)
         } else if caps & VncClipboard.text != 0 && caps & VncClipboard.provide != 0 {

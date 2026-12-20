@@ -1,5 +1,6 @@
 import MatKit
 import MatRemoteCore
+import MatgateScreen
 import SwiftUI
 
 /// A session as the library shows it (docs/MATGATE.md › 8): the phone's full screen (`onLibrary`: back to the library while it keeps running), the
@@ -39,13 +40,13 @@ struct SessionScreen: View {
     /// The display panel is open: the bar stays.
     @State private var showDisplay = false
     @State private var visible = false
+    /// What a change of a desk session's mode means, for a few seconds.
+    @State private var deskToast: String?
     /// The picture keeps to the safe area (Settings › Bildschirm, the display menu).
     @AppStorage(Preferences.safeArea) private var safeArea = true
     /// The numbers in the picture (Settings › Bildschirm, the display menu).
     @AppStorage(Preferences.perfSize) private var perfSize = PerfSize.off.rawValue
     @AppStorage(Preferences.perfCorner) private var perfCorner = PerfCorner.topLeft.rawValue
-    /// The key bar also without the keyboard (Settings › Tastatur, the display menu).
-    @AppStorage(Preferences.keyBarAlways) private var keyBarAlways = false
 
     /// The phone's full screen.
     private var phone: Bool { onLibrary != nil }
@@ -73,6 +74,29 @@ struct SessionScreen: View {
             if owner == nil && visible { model.claim(token) }
         }
         .onChange(of: model.phase) { _, _ in scheduleHide() }
+        .onChange(of: model.deskModeReason) { _, reason in
+            guard let text = Self.deskModeText(reason) else { return }
+            withAnimation { deskToast = text }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                if deskToast == text { withAnimation { deskToast = nil } }
+            }
+        }
+        .overlay(alignment: .center) {
+            if let deskToast {
+                Text(verbatim: deskToast)
+                    .font(.subheadline.weight(.medium))
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(30)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                    .accessibilityIdentifier("deskToast")
+            }
+        }
         // the meter: a second at a time while this view shows the session live (one view at a time: the one that claimed it)
         .task(id: model.id) {
             while !Task.isCancelled {
@@ -116,6 +140,9 @@ struct SessionScreen: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: (PerfCorner(rawValue: perfCorner) ?? .topLeft).alignment)
                     .animation(.easeInOut(duration: 0.2), value: model.controlsShown)
             }
+            // the session bar: never hidden, only smaller (above the keyboard while it is up)
+            SessionBarHost(model: model, phone: true)
+                .ignoresSafeArea(.container, edges: safeArea ? [] : [.horizontal])
             if model.controlsShown {
                 VStack(spacing: 6) {
                     phoneToolbar
@@ -215,11 +242,14 @@ struct SessionScreen: View {
             .background(Color(uiColor: .secondarySystemBackground))
             // the keyboard does not shrink the picture by its height (it resized an "auto" desktop each time it came; 20 points still go –
             // docs/MATGATE.md › 8). The split view's detail reaches the bottom edge already: the safe area setting is the phone's.
-            screen
-                .ignoresSafeArea(.keyboard)
-                .overlay(alignment: (PerfCorner(rawValue: perfCorner) ?? .topLeft).alignment) {
-                    perfOverlay?.padding(8)
-                }
+            ZStack {
+                screen
+                    .ignoresSafeArea(.keyboard)
+                    .overlay(alignment: (PerfCorner(rawValue: perfCorner) ?? .topLeft).alignment) {
+                        perfOverlay?.padding(8)
+                    }
+                SessionBarHost(model: model, phone: false)
+            }
         }
         // black only behind the picture: painted into the safe areas it lay under the navigation bar and the floating sidebar of iPadOS 26, whose
         // glass then turned the whole window grey in the light appearance
@@ -362,32 +392,25 @@ struct SessionScreen: View {
             .padding(24)
     }
 
-    /// Keyboard, pointer mode, Ctrl+Alt+Del, paste – none while watching only.
+    /// Ctrl+Alt+Del – the keyboard, the pointer and the clipboard are the session bar's (`SessionBar`). A desk session shows its mode.
     @ViewBuilder
     private var inputButtons: some View {
+        if model.target.kind == .desk, let mode = model.deskMode {
+            Label(mode == "view" ? "View only" : "Control", systemImage: mode == "view" ? "eye" : "cursorarrow.click.2")
+                .font(.footnote.weight(.semibold))
+                .labelStyle(.titleAndIcon)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(mode == "view" ? AnyShapeStyle(.orange.opacity(0.25)) : AnyShapeStyle(MatTheme.gate.opacity(0.3)), in: Capsule())
+                .accessibilityIdentifier("deskMode")
+        }
         if !model.isWatchOnly {
-            toolButton(model.keyboardShown ? "Hide keyboard" : "Keyboard", systemImage: model.keyboardShown ? "keyboard.chevron.compact.down" : "keyboard",
-                       id: "keyboard") {
-                model.keyboardShown.toggle()
-            }
-            toolButton(model.pointerMode == .touchpad ? "Touchpad" : "Direct touch",
-                       systemImage: model.pointerMode == .touchpad ? "rectangle.and.hand.point.up.left" : "hand.point.up.left", id: "pointerMode") {
-                model.pointerMode = model.pointerMode == .touchpad ? .direct : .touchpad
-            }
             if model.capabilities.contains(.secureAttention) || model.target.protocolKind == .rdp {
                 toolButton("Ctrl+Alt+Del", systemImage: "command", id: "secureAttention") {
                     model.secureAttention()
                 }
             }
-            PasteButton(payloadType: String.self) { texts in
-                let text = texts.joined(separator: "\n")
-                Task { @MainActor in model.paste(text) }
-            }
-            .labelStyle(.iconOnly)
-            .buttonBorderShape(.capsule)
-            .tint(.gray)
-            .accessibilityIdentifier("paste")
-        } else {
+        } else if model.target.kind != .desk {
             Label("Watch only", systemImage: "eye")
                 .font(.footnote)
                 .labelStyle(.titleAndIcon)
@@ -408,7 +431,7 @@ struct SessionScreen: View {
         .accessibilityLabel(Text("Display"))
         .accessibilityIdentifier("display")
         .popover(isPresented: $showDisplay) {
-            DisplayPanel(model: model, phone: phone, safeArea: $safeArea, keyBarAlways: $keyBarAlways, perfSize: $perfSize, perfCorner: $perfCorner) { showDisplay = false }
+            DisplayPanel(model: model, phone: phone, safeArea: $safeArea, perfSize: $perfSize, perfCorner: $perfCorner) { showDisplay = false }
                 .presentationCompactAdaptation(.popover)
         }
         .onChange(of: showDisplay) { _, open in
@@ -506,7 +529,12 @@ struct SessionScreen: View {
     static func status(of model: SessionModel) -> String {
         switch model.phase {
         case .waiting, .connecting:
-            return String(localized: "Connecting…")
+            switch model.deskPhase {
+            case "password": return String(localized: "The other computer asks for its password…")
+            case "waiting": return String(localized: "Waiting for the person at the other computer to allow it…")
+            case "opening": return String(localized: "Allowed – the picture opens…")
+            default: return String(localized: "Connecting…")
+            }
         case .authenticating:
             return String(localized: "Signing in…")
         case .certificate:
@@ -537,6 +565,7 @@ struct SessionScreen: View {
         case .taken:
             return String(localized: "The session was taken over somewhere else.")
         case .authFailed(let message):
+            if let message, let desk = deskText(message) { return desk }
             return message.map { String(localized: "The sign-in was refused: \($0)") } ?? String(localized: "The sign-in was refused.")
         case .certificateRejected:
             return String(localized: "The certificate was not trusted.")
@@ -545,7 +574,38 @@ struct SessionScreen: View {
         case .signedOut:
             return String(localized: "The MatGate signed this device out.")
         case .error(let message):
-            return message
+            return deskText(message) ?? message
+        }
+    }
+
+    /// The codes of a desk session (MatgateScreen's `DeskScreen`) in words (MatGate Desktop `DeniedText`).
+    static func deskText(_ code: String) -> String? {
+        switch code {
+        case DeskScreen.deniedPrefix + DeskDeniedReasons.password:
+            return String(localized: "The password was wrong. After three failed tries the other computer locks for 30 seconds.")
+        case DeskScreen.deniedPrefix + DeskDeniedReasons.declined: return String(localized: "The access was declined at the other computer.")
+        case DeskScreen.deniedPrefix + DeskDeniedReasons.busy: return String(localized: "This computer is being controlled by someone else right now.")
+        case DeskScreen.deniedPrefix + DeskDeniedReasons.gone: return String(localized: "The other computer is no longer connected to the server.")
+        case DeskScreen.deniedPrefix + DeskDeniedReasons.timeout: return String(localized: "Nobody answered at the other computer.")
+        case DeskScreen.deniedPrefix + DeskDeniedReasons.viewUnsupported:
+            return String(localized: "The other computer cannot do “View only” (an older program). Connect to control it instead.")
+        case DeskScreen.errorPrefix + "noscreen": return String(localized: "The other computer does not share its screen.")
+        case DeskScreen.errorPrefix + "cancelled": return String(localized: "The connection was canceled.")
+        default:
+            return code.hasPrefix(DeskScreen.deniedPrefix) ? String(localized: "The access was declined.") : nil
+        }
+    }
+
+    /// What a change of a desk session's mode means for the viewer (nil: the session began in it).
+    static func deskModeText(_ reason: String?) -> String? {
+        switch reason {
+        case DeskModeReasons.granted: return String(localized: "Control allowed – you are controlling the computer now.")
+        case DeskModeReasons.revoked: return String(localized: "The person at the other computer took control back – you are only watching now.")
+        case DeskModeReasons.declined: return String(localized: "The person at the other computer declined control – you are still only watching.")
+        case DeskModeReasons.timeout: return String(localized: "Nobody answered the request for control – you are still only watching.")
+        case DeskModeReasons.unsupported: return String(localized: "This computer cannot be asked for control (an older program).")
+        case DeskModeReasons.notAllowed: return String(localized: "You may only view this computer.")
+        default: return nil
         }
     }
 
@@ -600,6 +660,7 @@ struct SessionCanvasView: UIViewRepresentable {
         _ = model.quality
         _ = model.keyboardShown
         _ = model.zoomResetToken
+        _ = model.refocusToken
         _ = model.phase
         view.refresh()
     }
@@ -615,7 +676,6 @@ struct DisplayPanel: View {
     let model: SessionModel
     let phone: Bool
     @Binding var safeArea: Bool
-    @Binding var keyBarAlways: Bool
     @Binding var perfSize: String
     @Binding var perfCorner: String
     let done: () -> Void
@@ -702,10 +762,6 @@ struct DisplayPanel: View {
                 }
                 .accessibilityIdentifier("safeAreaToggle")
             }
-            Toggle(isOn: $keyBarAlways) {
-                Label("Key bar always", systemImage: "keyboard.badge.ellipsis")
-            }
-            .accessibilityIdentifier("keyBarAlwaysToggle")
             Button {
                 model.resetZoom()
                 done()

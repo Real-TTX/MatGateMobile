@@ -151,6 +151,7 @@ enum RemoteProtocol: Hashable, Sendable, Codable {
             case "Ssh": return "terminal"
             case "Sftp", "Ftp", "Smb", "WebDav": return "folder"
             case "Web": return "globe"
+            case "Desk": return "display.2"
             default: return "cylinder.split.1x2"
             }
         }

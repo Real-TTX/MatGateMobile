@@ -5,6 +5,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var signIn = false
+    @State private var addDesk = false
     @AppStorage(Preferences.safeArea) private var safeArea = true
     @AppStorage(Preferences.perfSize) private var perfSize = PerfSize.off.rawValue
     @AppStorage(Preferences.perfCorner) private var perfCorner = PerfCorner.topLeft.rawValue
@@ -52,6 +53,37 @@ struct SettingsView: View {
                 Text("MatGate")
             } footer: {
                 Text("With a MatGate you see its connections beside your own. Their sessions run on MatGate – its passwords stay there.")
+            }
+
+            Section {
+                ForEach(model.deskAccounts) { account in
+                    NavigationLink {
+                        DeskAccountView(account: account)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: account.name)
+                            Text(verbatim: account.kindName + " · " + account.host)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            if !account.isSignedIn {
+                                Text("Signed out")
+                                    .font(.footnote)
+                                    .foregroundStyle(.orange)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("deskAccount")
+                }
+                Button {
+                    addDesk = true
+                } label: {
+                    Label("Add desk server", systemImage: "plus")
+                }
+                .accessibilityIdentifier("addDesk")
+            } header: {
+                Text("Desk")
+            } footer: {
+                Text("Remote support with a Desk ID (MatDesk, QuickDesk): every desk server gets its own section in the connections – new connection, queue, invitations.")
             }
 
             Section {
@@ -112,7 +144,7 @@ struct SettingsView: View {
             } header: {
                 Text("Keyboard")
             } footer: {
-                Text("Always show the key bar: with the keyboard right above it, without it at the bottom edge – with the button that shows or hides the keyboard. Also in the display menu of a session.")
+                Text("A desktop session always has its bar – small, or wide with the keys after “More”. Always show the key bar: the terminal's, with the keyboard right above it, without it at the bottom edge.")
                     + Text(verbatim: "\n\n")
                     + Text("With a hardware keyboard: ⌘C becomes Ctrl+C on the remote computer.")
             }
@@ -149,6 +181,10 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .sheet(isPresented: $signIn) {
             SignInView { signIn = false }
+                .environment(model)
+        }
+        .sheet(isPresented: $addDesk) {
+            DeskServerForm()
                 .environment(model)
         }
     }

@@ -68,11 +68,16 @@ struct LibraryHome: View {
                 ForEach(tree.sections.dropFirst()) { section in
                     MatgateSection(section: section)
                 }
+
+                ForEach(model.deskAccounts) { account in
+                    DeskSection(account: account)
+                }
             }
         }
         .matReadableWidth()
         .navigationTitle("Connections")
         .navigationDestination(for: LibraryScope.self) { ScopeView(scope: $0) }
+        .navigationDestination(for: DeskPage.self) { DeskPageView(page: $0) }
         .searchable(text: $search, prompt: Text("Name, address, user"))
         .refreshable { await model.refreshAll(force: true) }
         .toolbar {
@@ -245,7 +250,9 @@ struct EmptyLibraryRow: View {
 /// "+": a connection or a folder (in the folder shown).
 struct AddMenu: View {
     @Environment(LibraryEditor.self) private var editor
+    @Environment(AppModel.self) private var model
     let folderID: UUID?
+    @State private var addDesk = false
 
     var body: some View {
         Menu {
@@ -253,10 +260,18 @@ struct AddMenu: View {
                 .accessibilityIdentifier("newConnection")
             Button("New folder", systemImage: "folder.badge.plus") { editor.newFolder(in: folderID) }
                 .accessibilityIdentifier("newFolder")
+            if folderID == nil {
+                Button("Add desk server", systemImage: "display.2") { addDesk = true }
+                    .accessibilityIdentifier("addDeskServer")
+            }
         } label: {
             Label("Add", systemImage: "plus")
         }
         .accessibilityIdentifier("add")
+        .sheet(isPresented: $addDesk) {
+            DeskServerForm()
+                .environment(model)
+        }
     }
 }
 

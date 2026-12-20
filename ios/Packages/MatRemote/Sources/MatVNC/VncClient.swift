@@ -40,6 +40,8 @@ public final class VncClient: @unchecked Sendable {
     var readThread: Thread?
     var _canResize = false
     var clipboardCaps: UInt32 = 0
+    /// The largest text the server takes without asking for it (its caps' size for text; 0: it always asks).
+    var clipboardUnsolicited: UInt32 = 0
     var clipboardText: String?
     var _continuous = false
     var screenId: UInt32 = 0
