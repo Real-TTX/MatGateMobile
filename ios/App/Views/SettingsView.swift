@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var signIn = false
     @State private var addDesk = false
     @AppStorage(Preferences.safeArea) private var safeArea = true
+    @AppStorage(Preferences.barPlacement) private var barPlacement = ""
     @AppStorage(Preferences.perfSize) private var perfSize = PerfSize.off.rawValue
     @AppStorage(Preferences.perfCorner) private var perfCorner = PerfCorner.topLeft.rawValue
     @AppStorage(Preferences.pointerMode) private var pointerMode = "auto"
@@ -87,6 +88,10 @@ struct SettingsView: View {
             }
 
             Section {
+                Picker("Session bar", selection: BarPlacement.binding($barPlacement)) {
+                    ForEach(BarPlacement.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .accessibilityIdentifier("barPlacement")
                 Toggle("Keep to the safe area", isOn: $safeArea)
                     .accessibilityIdentifier("safeArea")
                 Picker("Numbers in the picture", selection: $perfSize) {
@@ -106,7 +111,9 @@ struct SettingsView: View {
             } header: {
                 Text("Screen")
             } footer: {
-                Text("On: the remote picture stays clear of the Dynamic Island, the rounded corners and the home indicator. Off: it fills the whole screen. With the resolution “This screen” the remote computer gets the size of the area used. Also in the display menu of a session.")
+                Text("Session bar: over the picture, half transparent – or beside it, around the Dynamic Island, so it covers nothing. Without an island the picture gets a little smaller.")
+                    + Text(verbatim: "\n\n")
+                    + Text("On: the remote picture stays clear of the Dynamic Island, the rounded corners and the home indicator. Off: it fills the whole screen. With the resolution “This screen” the remote computer gets the size of the area used. Also in the display menu of a session.")
                     + Text(verbatim: "\n\n")
                     + Text("Numbers in the picture: the pictures shown a second on this device; a session on MatGate adds the frames sent, the latency and the data rate. Large shows the last minute as a graph.")
             }
@@ -144,7 +151,7 @@ struct SettingsView: View {
             } header: {
                 Text("Keyboard")
             } footer: {
-                Text("A desktop session always has its bar – small, or wide with the keys after “More”. Always show the key bar: the terminal's, with the keyboard right above it, without it at the bottom edge.")
+                Text("A desktop session always has its bar (Screen › Session bar). Always show the key bar: the terminal's, with the keyboard right above it, without it at the bottom edge.")
                     + Text(verbatim: "\n\n")
                     + Text("With a hardware keyboard: ⌘C becomes Ctrl+C on the remote computer.")
             }

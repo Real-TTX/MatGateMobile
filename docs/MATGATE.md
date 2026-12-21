@@ -315,20 +315,34 @@ Right-click style (both/two/long) and the hold ring are local settings.
 - While a sticky Ctrl, Alt or Win is held, text goes out as layout scancodes.
 - Dictation is not supported.
 
-**Session bar** (20.12.2026, the owner: "eine Leiste … die soll nicht weggehen sondern nur kleiner werden. Und man kann Konfigurieren was die
-anzeigt"; `Session/SessionBar.swift`, `Shared/SessionBarLayout.swift`). It replaced the key bar below, which was the keyboard's `inputAccessoryView`
-and went away with it. Always over the picture, never hidden:
-- **Small**: a capsule of the system's material – "Menü" in the middle, a side on each hand (default: the keyboard left, the clipboard right). It can be
-  dragged to any edge (`SessionBarLayout.snap`: the nearest edge and the place along it, kept in the defaults `sessionBar.edge`/`.position`; upright at
-  a side edge) and sits above the keyboard while it is up. The whole session page leaves SwiftUI's keyboard area out (`ignoresSafeArea(.keyboard)` on
-  the page): after the keyboard went, SwiftUI kept its height – the bar stayed half way up and the picture short by the keyboard, an "auto" desktop
-  resized to it (21.12.2026). The input view says where a DOCKED keyboard begins in the window (`SessionModel.keyboardTop`, from the keyboard's
-  notifications; a floating iPad keyboard counts as none) and `KeyboardLift` lifts the bar by what it covers.
-- **Wide** ("Menü"): a panel from the bottom (about half of what the keyboard leaves – the picture stays in sight; its grabber pulled up makes it tall,
-  down makes it small): "Tasten" with "Anpassen", the keys (sticky Strg/Alt/⊞ shown pressed until the next key of the panel or the keyboard –
-  `SessionModel.sticky`/`press`/`tap`, moved out of the input view), "Maus wie Trackpad", "Ganzes Bild", and the small bar again with "Kleiner".
-- **Anpassen** (`BarCustomizeView`): what the sides show (Tastatur, Zwischenablage, Maus/Touch, Ganzes Bild, Strg+Alt+Entf, nichts) and which keys of
-  `SessionBarLayout.catalogue` (MatRemoteCore's `KeyBar` buttons by id) the panel has, in which order – per device (`sessionBar.left/right/keys`).
+**Session bar** (`Session/SessionBar.swift`, `Shared/SessionBarLayout.swift`). The ONE bar of a desktop session since 21.12.2026 (the owner: "jetzt haben wir zwei
+Leisten … ich dachte man nimmt die obere … wenn man es nicht benutzt sieht man nur die 3 Buttons (Ausklappen der Leiste) und Tastatur und Paste … und halb
+transparent"). It took over the phone's toolbar and the small bar of 20.12.2026 (which had replaced the key bar below, the keyboard's
+`inputAccessoryView`). Never hidden:
+- **Folded**: three buttons – unfold (`bar.menu`), the keyboard and paste (the last two chosen in "Anpassen": `sessionBar.left`/`.second`). Paste is iOS's
+  own `PasteButton`: one tap puts the text on the computer's clipboard and presses Strg+V there, without the question "Allow paste?"; a session without
+  a clipboard gets the text typed (`SessionModel.pasteOrType`). It has to stay opaque: iOS ignores a paste button that is hard to see.
+- **Unfolded** (`SessionModel.controlsShown`; a tap on the arrow or three fingers): above, what the toolbar had – library, sessions, the state, display,
+  disconnect –, below the actions – keys, clipboard, pointer, whole picture, Strg+Alt+Entf (`SessionBarLayout.others`). It folds itself 5 s after the last
+  use while the session is live.
+- **Two placements** (`BarPlacement`, `Preferences.barPlacement`; Einstellungen › Bildschirm and the display panel):
+  - *Über dem Bild* (the iPhone's default): a half transparent capsule (`BarGlass`) at the top, draggable to any edge (`SessionBarLayout.snap`; the
+    defaults `sessionBar.at`/`.along` – new names, so a place kept from the small bar does not count); at the bottom it unfolds upwards and sits above the
+    keyboard.
+  - *Neben dem Bild* (the iPad's default): on the phone `SessionBarStrip` in the safe area the picture leaves free anyway – upright left and right of the
+    Dynamic Island, held across above and below it at the leading side (`BarStrip.of` the safe area) –, so the picture gives nothing away; without an
+    island (a home button, a narrow iPad window) a line of 44 points above the picture. With "Sicherer Bereich" off the picture still leaves the bar's side
+    free (`BarStrip.free`). On the iPad ONE line above the picture (`SessionScreen.padBar`, 44 points; the owner, 21.12.2026: "nur die obere Leiste
+    verkleinert das Bild … nur eine Leiste, die sich halt verändert") in place of the tab strip and the header below it: from 860 points on the tabs, the
+    state and every action; narrower it changes – folded the tabs, the keyboard and paste, unfolded (`bar.menu`) the actions in the place of the tabs. Its
+    height never changes, so the picture does not either. A terminal's tabs and its few actions share one line the same way.
+- The whole session page leaves SwiftUI's keyboard area out (`ignoresSafeArea(.keyboard)` on the page): after the keyboard went, SwiftUI kept its height
+  (21.12.2026). The input view says where a DOCKED keyboard begins in the window (`SessionModel.keyboardTop`, from the keyboard's notifications; a floating
+  iPad keyboard counts as none) and `KeyboardLift` lifts a bar at the bottom and the panels by what it covers.
+- **Tasten**: a panel from the bottom (about half of what the keyboard leaves; its grabber pulled up makes it tall, down closes it) with the keys (sticky
+  Strg/Alt/⊞ shown pressed until the next key of the panel or the keyboard – `SessionModel.sticky`/`press`/`tap`), "Anpassen", the keyboard and a cross.
+- **Anpassen** (`BarCustomizeView`): the two buttons of the folded bar and which keys of `SessionBarLayout.catalogue` (MatRemoteCore's `KeyBar` buttons by
+  id) the panel has, in which order – per device.
 - **Zwischenablage** (`ClipboardPanel`): a text field (iOS's own `PasteButton` fills it – no question), "Zum PC" (onto the computer's clipboard, then
   Strg+V there unless "Danach einfügen" is off – `clipboard.pasteAfter`), "Aufs iPhone"/"Aufs iPad" (the computer's last text onto this device again),
   "Als Tastendrücke eintippen" (`SessionModel.typeText`: text, Enter for a line break, Tab – for a sign-in screen where pasting does not work), and the
@@ -338,8 +352,8 @@ and went away with it. Always over the picture, never hidden:
   the Extended Clipboard got only "notify" and asked for the text later – the Ctrl+V sent right after it reached a Windows server first, which pasted the
   OLD clipboard. Now the text goes unasked ("provide") when the server's caps take it at that size, as TigerVNC's viewer does
   (`VncClient.clipboardUnsolicited`; test `testTextGoesUnaskedToAServerThatTakesItThatWay`). Matgate's C# `VncClipboard` has the same fault (to port).
-- Tests: `SessionModelTests.testTheBarsKeys…`, `…TheClipboardCard…`, `DeskTests.testTheBars…`; the tour `test15SessionBar` (60…65, the screens in
-  `docs/images/session-bar`). Not checked on a device yet: the drag with a finger, an iPad with a hardware keyboard.
+- Tests: `SessionModelTests.testTheBarsKeys…`, `…TheClipboardCard…`, `DeskTests.testTheBars…`; the tour `test15SessionBar` (60…67) and the iPad's `test1Light` (`ipad-05b…`: the changed line, the picture as tall as before), the
+  screens in `docs/images/session-bar`. Not checked on a device yet: the buttons beside the island under a finger, the drag, an iPad with a hardware keyboard.
 
 The key bar before (kept for the record; the terminal still has its own, `TerminalKeyBarView`). Defaults from `KeyBar.Defaults()`:
 - Esc, Tab, Ctrl (sticky), Alt (sticky), Win (E0 0x5B, 0xFFEB), Del (E0 0x53);
@@ -389,7 +403,7 @@ Sticky modifiers drop after the next key or text. Layout: one scrolling row on i
 - **Numbers in the picture and the status chips** (11.12.2026, the user: "Können wir auch den Graph anzeigen den Desktop und Web hat? Kann man doch Optionen rein machen."): as Matgate's page (`#perf`, `.perf-graph`) and ThixGate (`SessionView.Status.cs`). Einstellungen › Bildschirm and the display panel: Zahlen im Bild Aus / Klein (one line: fps, latency) / Mittel (two lines: frames sent/shown, latency, data rate; the desktop's size, encoder, ms a picture) / Groß (and the last minute as a graph), the corner. What is measured: the pictures this device drew with something new (every protocol); latency ("12 + 30 ms": to Matgate and on to the remote desktop), data rate, encoder, agent ms and the fps limit only where the backend reports them – a session on Matgate (`screen.stats`). A direct RDP or VNC connection (12.12.2026, as ThixGate's `IScreenMeter`: `BytesReceived`, `RoundTrip`): `NetworkStream` counts every byte the engine read and wrote (inside TLS: the plain bytes, not the records) and, once a second, collects a data transfer report of its `NWConnection` – TCP's smoothed round trip of that second (nil when the system says nothing within a second; the report is started anew each time). `ScreenBackend.traffic()` (RDP: `RdpClient.stream`, VNC: `VncClient.line`; nil for Matgate and the demo) → `SessionModel.measure` → the data rate of two looks at the same connection (a reconnect, the TLS 1.2 retry, VeNCrypt's second connection start at zero: no rate across them). No frames sent and no host RTT there – never a guessed value. Tests `TrafficTests` (loopback), `SessionModelTests.testADirectConnectionsBytesGiveTheDataRateAndItsRoundTripTheLatency`. The status line shows chips while live (fps; the latency green < 60 ms, amber < 150, red; the data rate). The overlay is a SwiftUI layer changed once a second: the remote picture is not drawn again for it.
 - **iPad.**
   - `NavigationSplitView`. Sidebar sections: "Offene Sitzungen", "Favoriten", "Auf diesem Gerät" (folder tree), one section per Matgate account.
-  - The detail column shows a tab strip above the active session.
+  - The detail column shows the tabs in the one line above the active session.
   - "In neuem Fenster öffnen" → `openWindow(id: "session", value: SessionID)` on `WindowGroup(id: "session", for: SessionID.self)`, with `UIApplicationSupportsMultipleScenes = YES`. This gives real Stage Manager and Split View windows.
   - External display: Stage Manager's extended display lets windows be dragged there for free. A dedicated `UIWindowSceneSessionRoleExternalDisplayNonInteractive` scene is deferred.
   - Views only attach to the manager, so moving a session between tab and window keeps it alive.
