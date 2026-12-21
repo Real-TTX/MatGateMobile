@@ -371,6 +371,14 @@ final class ScreenshotTests: XCTestCase {
             }
             shot(app, name)
         }
+        // upright again: an upright desktop - the size the engine said after turning reached the session (it was lost: the engines hold
+        // their host weakly; 21.12.2026)
+        let screen = item(app, "sessionScreen")
+        func probed(_ key: String) -> (width: Int, height: Int) {
+            let parts = (probe(screen)[key] ?? "0x0").split(separator: "x").compactMap { Int($0) }
+            return parts.count == 2 ? (parts[0], parts[1]) : (0, 0)
+        }
+        XCTAssertGreaterThan(probed("size").height, probed("size").width, "upright again: an upright desktop (\(probe(screen)))")
 
         // wide: the keys, a sticky Ctrl
         item(app, "bar.menu").tap()
@@ -381,6 +389,9 @@ final class ScreenshotTests: XCTestCase {
         item(app, "key.ctrl").tap()
         item(app, "bar.keyboard").tap()
         sleep(2)
+        // the keyboard went: the panel back at the bottom, the picture as tall as before it came (SwiftUI kept the keyboard's height; 21.12.2026)
+        XCTAssertGreaterThan(item(app, "keyPanel").frame.maxY, window.height * 0.9, "the panel at the bottom again: \(item(app, "keyPanel").frame)")
+        XCTAssertGreaterThan(Double(probed("view").height), window.height * 0.85, "the picture as tall as before the keyboard (\(probe(screen)))")
         shot(app, "62b-bar-keys-without-keyboard")
 
         // "Anpassen": the sides and the keys

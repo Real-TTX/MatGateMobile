@@ -557,3 +557,20 @@ struct BarCustomizeView: View {
         return short == long ? short : short + " – " + long
     }
 }
+
+/// Lifts the session bar above a docked keyboard (`SessionModel.keyboardTop`, points from the top of the window). The session's views leave
+/// SwiftUI's keyboard area out: it kept the keyboard's height after the keyboard went - the bar stayed half way up and the picture short by the
+/// keyboard (21.12.2026).
+struct KeyboardLift: ViewModifier {
+    let top: CGFloat?
+
+    func body(content: Content) -> some View {
+        GeometryReader { proxy in
+            let lift = top.map { max(0, proxy.frame(in: .global).maxY - $0) } ?? 0
+            content
+                .padding(.bottom, lift)
+                .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .animation(.easeOut(duration: 0.25), value: top)
+    }
+}

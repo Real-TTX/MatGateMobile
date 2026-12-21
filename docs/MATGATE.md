@@ -320,7 +320,10 @@ anzeigt"; `Session/SessionBar.swift`, `Shared/SessionBarLayout.swift`). It repla
 and went away with it. Always over the picture, never hidden:
 - **Small**: a capsule of the system's material – "Menü" in the middle, a side on each hand (default: the keyboard left, the clipboard right). It can be
   dragged to any edge (`SessionBarLayout.snap`: the nearest edge and the place along it, kept in the defaults `sessionBar.edge`/`.position`; upright at
-  a side edge) and sits above the keyboard while it is up (the bar's layer keeps SwiftUI's keyboard safe area; the picture ignores it).
+  a side edge) and sits above the keyboard while it is up. The whole session page leaves SwiftUI's keyboard area out (`ignoresSafeArea(.keyboard)` on
+  the page): after the keyboard went, SwiftUI kept its height – the bar stayed half way up and the picture short by the keyboard, an "auto" desktop
+  resized to it (21.12.2026). The input view says where a DOCKED keyboard begins in the window (`SessionModel.keyboardTop`, from the keyboard's
+  notifications; a floating iPad keyboard counts as none) and `KeyboardLift` lifts the bar by what it covers.
 - **Wide** ("Menü"): a panel from the bottom (about half of what the keyboard leaves – the picture stays in sight; its grabber pulled up makes it tall,
   down makes it small): "Tasten" with "Anpassen", the keys (sticky Strg/Alt/⊞ shown pressed until the next key of the panel or the keyboard –
   `SessionModel.sticky`/`press`/`tap`, moved out of the input view), "Maus wie Trackpad", "Ganzes Bild", and the small bar again with "Kleiner".

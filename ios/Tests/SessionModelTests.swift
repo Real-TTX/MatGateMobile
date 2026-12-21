@@ -28,16 +28,24 @@ final class SessionModelTests: XCTestCase {
         private(set) var closed = false
         private(set) var asked: Credentials?
         private(set) var decision: TrustDecision?
-        /// Kept strongly for the backend's life, as MatgateScreenBackend keeps its host.
-        private(set) var host: ScreenHost?
+        /// Kept strongly for the backend's life, as MatgateScreenBackend keeps its host - or weakly, as the RDP, VNC and demo engines do
+        /// (`holdsHostWeakly`): then only the model keeps it.
+        var host: ScreenHost? { lock.withLock { strongHost ?? weakHost } }
+        private var strongHost: ScreenHost?
+        private weak var weakHost: ScreenHost?
+        let holdsHostWeakly: Bool
 
-        init(request: BackendRequest, script: @escaping @Sendable (FakeBackend, ScreenHost) async throws -> Void) {
+        init(request: BackendRequest, holdsHostWeakly: Bool = false, script: @escaping @Sendable (FakeBackend, ScreenHost) async throws -> Void) {
             self.request = request
+            self.holdsHostWeakly = holdsHostWeakly
             self.script = script
         }
 
         func connect(host: ScreenHost) async throws {
-            lock.withLock { self.host = host }
+            lock.withLock {
+                weakHost = host
+                if !holdsHostWeakly { strongHost = host }
+            }
             try await script(self, host)
             framebuffer.resize(PixelSize(width: 64, height: 48))
             host.event(.resized(PixelSize(width: 64, height: 48)))
@@ -100,6 +108,8 @@ final class SessionModelTests: XCTestCase {
 
     final class Made: @unchecked Sendable {
         var backends: [FakeBackend] = []
+        /// The backends made from now on hold their host weakly, as the RDP, VNC and demo engines do.
+        var weakHosts = false
         var copied: [(String, Bool)] = []
         var signedOut: [UUID] = []
     }
@@ -135,7 +145,7 @@ final class SessionModelTests: XCTestCase {
             clock: clock,
             makeBackend: { request in
                 let number = made.backends.count + 1
-                let backend = FakeBackend(request: request) { backend, host in try await script(number, backend, host) }
+                let backend = FakeBackend(request: request, holdsHostWeakly: made.weakHosts) { backend, host in try await script(number, backend, host) }
                 made.backends.append(backend)
                 return backend
             },
@@ -614,6 +624,26 @@ final class SessionModelTests: XCTestCase {
         s.made.backends[1].host?.event(.clipboardText("danach"))
         try? await Task.sleep(nanoseconds: 50_000_000)
         XCTAssertEqual(s.made.copied.map { $0.0 }, ["neu"])
+    }
+
+    /// 21.12.2026: the RDP, VNC and demo engines hold their host weakly, and nobody else kept it - after `connect` it was gone, and the
+    /// desktop's new size (a phone turned back kept the shape of across), the cursor and the PC's clipboard never reached the session.
+    func testWhatABackendThatHoldsItsHostWeaklySaysLaterStillArrives() async {
+        let c = connection()
+        let s = setup(connections: [c])
+        s.made.weakHosts = true
+        let model = SessionModel(target: target(c), context: s.context)
+        model.viewSizeChanged(CGSize(width: 800, height: 600))
+        await eventually("live") { model.phase == .live }
+        await eventually("the desktop's size") { model.desktopSize == PixelSize(width: 64, height: 48) }
+        let backend = s.made.backends[0]
+        XCTAssertNotNil(backend.host, "the model keeps the host of its backend")
+
+        backend.host?.event(.resized(PixelSize(width: 1664, height: 840)))
+        backend.host?.event(.clipboardText("vom PC"))
+        await eventually("the new size") { model.desktopSize == PixelSize(width: 1664, height: 840) }
+        await eventually("the PC's text") { s.made.copied.map { $0.0 } == ["vom PC"] }
+        model.close()
     }
 
     func testAClosedSessionIsFreedWithItsBackend() async {
