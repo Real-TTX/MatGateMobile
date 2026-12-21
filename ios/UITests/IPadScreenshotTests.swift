@@ -100,6 +100,11 @@ final class IPadScreenshotTests: IPadScreenshotCase {
         expect(bar, in: app, "ipad-40-keybar")
         sleep(2)
         XCTAssertGreaterThanOrEqual(screen.frame.height, before - 24, "the keyboard does not shrink the picture: \(before) → \(screen.frame.height)")
+        // the bar lifts itself above the keyboard (the session page leaves SwiftUI's keyboard area out; 21.12.2026)
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            XCTAssertLessThanOrEqual(bar.frame.maxY, keyboard.frame.minY + 1, "the bar is not behind the keyboard: \(bar.frame) / \(keyboard.frame)")
+        }
         item(app, "bar.menu").tap()
         expect(item(app, "keyPanel"), in: app, "ipad-40-keybar", timeout: 5)
         sleep(1)
@@ -114,6 +119,9 @@ final class IPadScreenshotTests: IPadScreenshotCase {
         shot(app, "ipad-40b-keybar-upright")
         item(app, "bar.smaller").tap()
         item(app, "bar.keyboard").tap()
+        sleep(2)
+        // the keyboard went: the picture as tall as before it came (SwiftUI kept the keyboard's height; 21.12.2026)
+        XCTAssertGreaterThan(screen.frame.height, app.windows.firstMatch.frame.height * 0.75, "the picture full height without the keyboard: \(screen.frame)")
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(1)
         item(app, "disconnect").tap()

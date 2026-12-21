@@ -140,8 +140,9 @@ struct SessionScreen: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: (PerfCorner(rawValue: perfCorner) ?? .topLeft).alignment)
                     .animation(.easeInOut(duration: 0.2), value: model.controlsShown)
             }
-            // the session bar: never hidden, only smaller (above the keyboard while it is up)
+            // the session bar: never hidden, only smaller (above the keyboard while it is up - lifted by itself, see below)
             SessionBarHost(model: model, phone: true)
+                .modifier(KeyboardLift(top: model.keyboardTop))
                 .ignoresSafeArea(.container, edges: safeArea ? [] : [.horizontal])
             if model.controlsShown {
                 VStack(spacing: 6) {
@@ -167,6 +168,9 @@ struct SessionScreen: View {
             }
         }
         .background(Color.black)
+        // SwiftUI's keyboard area is left out on the whole page: after the keyboard went it kept its height, the bar stayed half way up and
+        // the picture short by the keyboard (an "auto" desktop resized to it; 21.12.2026). The bar lifts itself (`KeyboardLift`).
+        .ignoresSafeArea(.keyboard)
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(.dark)
@@ -249,11 +253,14 @@ struct SessionScreen: View {
                         perfOverlay?.padding(8)
                     }
                 SessionBarHost(model: model, phone: false)
+                    .modifier(KeyboardLift(top: model.keyboardTop))
             }
         }
         // black only behind the picture: painted into the safe areas it lay under the navigation bar and the floating sidebar of iPadOS 26, whose
         // glass then turned the whole window grey in the light appearance
         .background(Color.black, ignoresSafeAreaEdges: [])
+        // as the phone: SwiftUI's keyboard area is left out (it kept the keyboard's height after it went), the bar lifts itself
+        .ignoresSafeArea(.keyboard)
     }
 
     private var tabStrip: some View {
