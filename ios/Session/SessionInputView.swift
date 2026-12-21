@@ -188,6 +188,7 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
             lastBounds = bounds
             interpreter.transform.setBounds(ViewRect(width: bounds.width, height: bounds.height), visible: visibleRect)
             model.viewSizeChanged(bounds.size)
+            sayKeyboardTop()
         }
     }
 
@@ -200,8 +201,22 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
         return ViewRect(x: 0, y: 0, width: bounds.width, height: top)
     }
 
+    /// Where a docked keyboard begins in the window, for the session bar (`SessionModel.keyboardTop`); nil: none covers the window (gone, or
+    /// floating on the iPad - SwiftUI left room for neither).
+    private func sayKeyboardTop() {
+        var top: CGFloat?
+        if let keyboardFrame, let window {
+            let frame = window.convert(keyboardFrame, from: window.screen.coordinateSpace)
+            if frame.height > 0, frame.minY < window.bounds.height - 1, frame.maxY >= window.bounds.height - 1 {
+                top = max(0, frame.minY)
+            }
+        }
+        if model.keyboardTop != top { model.keyboardTop = top }
+    }
+
     @objc private func keyboardChanged(_ note: Notification) {
         keyboardFrame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+        sayKeyboardTop()
         interpreter.transform.setVisible(visibleRect)
         if let cursor = touchCursor {
             interpreter.transform.autoPan(keep: cursor.x, cursor.y)
@@ -210,6 +225,7 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
 
     @objc private func keyboardHidden(_ note: Notification) {
         keyboardFrame = nil
+        sayKeyboardTop()
         interpreter.transform.setVisible(nil)
     }
 

@@ -158,7 +158,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   on) – Einstellungen › Bildschirm "Sicheren Bereich einhalten" and the same switch ("Sicherer Bereich") in the display panel of the phone's session: on, the picture keeps
   clear of the Dynamic Island, the rounded corners and the home indicator (until then the phone drew under them); off, the whole screen. The phone's
   full screen only (also an iPad's narrow window): the iPad's split view already reaches the bottom edge, and `ignoresSafeArea(.container, edges:
-  .bottom)` there made the picture 20 points SHORTER. The keyboard never shrinks the picture by its height (`ignoresSafeArea(.keyboard)`; on the
+  .bottom)` there made the picture 20 points SHORTER. The keyboard never shrinks the picture by its height (the whole session page `ignoresSafeArea(.keyboard)` – SwiftUI kept the keyboard's height after it went, 21.12.2026 –, the bar lifts itself by `SessionModel.keyboardTop`, `KeyboardLift`; on the
   iPad it resized an "auto" desktop each time – the split view still takes the home indicator's 20 points then). "auto" follows the area used (the
   view's bounds → `viewSizeChanged`; the DEBUG probe has `view=WxH`). Tests `test12SafeArea` (iPhone 13 mini – the smallest width – and 18 Pro:
   the desktop grows when it is off, upright and across; the key bar one line high on both pages) and the iPad's `test5SafeArea`.
@@ -166,7 +166,10 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   desktop session's keys, keyboard, pointer mode and clipboard live in `SessionBarHost` (no `inputAccessoryView` any more; `KeyBarView` is gone,
   `KeyButtonStyle` keeps the terminal's key look). `Preferences.keyBarAlways` now only concerns the terminal's `TerminalKeyBarView`. The VNC engine
   sends clipboard text unasked when the server's Extended Clipboard caps allow it (the Ctrl+V after a mere "notify" pasted the old text on Windows).
-  Test `test15SessionBar` (60…65, docs/images/session-bar). DEBUG `MATGATE_DEMO` resets the bar's layout.
+  Test `test15SessionBar` (60…65, docs/images/session-bar; turned back upright the desktop is upright again, the keyboard gone the panel is at the
+  bottom and the picture full height). DEBUG `MATGATE_DEMO` resets the bar's layout. **The engine's host**: the RDP, VNC and demo engines hold their
+  `ScreenHost` weakly, so `SessionModel.backendHost` keeps the current one – until 21.12.2026 nobody did, and everything they said after `connect`
+  (a new desktop size, the cursor, the PC's clipboard) was lost (`SessionModelTests.testWhatABackendThatHoldsItsHostWeaklySaysLaterStillArrives`).
 - **Desk** (20.12.2026, owner: "Mach auch dass man von Mobile Desk verwenden kann"; docs/MATGATE.md › 18): desk servers (`Shared/Desk.swift` `DeskAPI`,
   `DeskAccounts` – tokens `desk:<id>` in the Matgate keychain service), sign-in `App/DeskSignIn.swift` (ASWebAuthenticationSession + a loopback
   listener, client `thixdesk`, PKCE), one section per server in the library and the iPad sidebar (`App/Views/DeskViews.swift`: Neue Verbindung,

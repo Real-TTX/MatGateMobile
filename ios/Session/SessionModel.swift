@@ -105,6 +105,11 @@ final class SessionModel: Identifiable, ScreenHost {
     // what the views of this session share
     /// The on-screen keyboard is wanted.
     var keyboardShown = false
+    /// Where the keyboard begins in the session's window (points from its top) while it covers a part of it; nil: no keyboard there. Said by the
+    /// input view from the keyboard's notifications: the session's views ignore SwiftUI's keyboard area and the bar lifts itself by this
+    /// (`KeyboardLift`) - after the keyboard went, SwiftUI kept its height (the bar stayed half way up, the picture short by the keyboard;
+    /// 21.12.2026).
+    var keyboardTop: CGFloat?
     /// The toolbar is shown (the session bar always is).
     var controlsShown = true
     /// Modifiers pressed sticky on the bar's keys (Strg, Alt): down with the next key – of the bar or the keyboard –, then let go.
@@ -136,6 +141,10 @@ final class SessionModel: Identifiable, ScreenHost {
     @ObservationIgnored private var suspending = false
     @ObservationIgnored private var restartRequested = false
     @ObservationIgnored private var askedSize: PixelSize?
+    /// The host of the current backend. The RDP, VNC and demo engines hold their host weakly (only `MatgateScreenBackend` strongly): kept by
+    /// nobody, it went with the end of `connect`, and everything such a backend said later was lost – the desktop's new size (a turned phone
+    /// kept the old shape), the cursor, the PC's clipboard (21.12.2026).
+    @ObservationIgnored private var backendHost: SessionHost?
 
     init(target: SessionTarget, context: SessionContext) {
         self.target = target
@@ -423,9 +432,11 @@ final class SessionModel: Identifiable, ScreenHost {
         backendGeneration += 1
         askedSize = nil
         do {
-            // the backend gets a host of its own: it holds the model weakly (a backend keeps its host, the model its backend – no cycle) and
+            // the backend gets a host of its own: it holds the model weakly (the model keeps the host and its backend – no cycle) and
             // drops what this backend still asks or says once a newer one replaced it or the session closed
-            try await backend.connect(host: SessionHost(model: self, generation: backendGeneration))
+            let host = SessionHost(model: self, generation: backendGeneration)
+            backendHost = host
+            try await backend.connect(host: host)
         } catch {
             backend.close()
             throw error
@@ -927,8 +938,9 @@ final class SessionModel: Identifiable, ScreenHost {
     }
 }
 
-/// The `ScreenHost` one backend is given: the model while that backend is its current one. A backend keeps its host for its whole life
-/// (`MatgateScreenBackend` strongly) and the model keeps its backend, so the model is held weakly here – a closed session is freed with its framebuffer.
+/// The `ScreenHost` one backend is given: the model while that backend is its current one. The model keeps the current backend and its host
+/// (`backendHost`: the RDP, VNC and demo engines hold their host weakly, `MatgateScreenBackend` strongly), so the model is held weakly here – a
+/// closed session is freed with its framebuffer.
 /// What an older backend (replaced by a reconnect) or the backend of a closed session still asks or says is dropped: no sheet, no clipboard, no size.
 final class SessionHost: ScreenHost, @unchecked Sendable {
     // set once in init, then only read; a weak reference is safe to read from any thread
