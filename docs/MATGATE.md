@@ -326,7 +326,7 @@ transparent"). It took over the phone's toolbar and the small bar of 20.12.2026 
   disconnect –, below the actions – keys, clipboard, pointer, whole picture, Strg+Alt+Entf (`SessionBarLayout.others`). It folds itself 5 s after the last
   use while the session is live.
 - **Two placements** (`BarPlacement`, `Preferences.barPlacement`; Einstellungen › Bildschirm and the display panel):
-  - *Über dem Bild* (the iPhone's default): a half transparent capsule (`BarGlass`) at the top, draggable to any edge (`SessionBarLayout.snap`; the
+  - *Über dem Bild* (the iPhone's default): a half transparent capsule (`BarGlass`) at the top, draggable to any edge (`SessionBarLayout.snap`; on an iPhone with a home button held upright 18 points below the edge – nearer, a drag of it pulls the notification centre down –; the
     defaults `sessionBar.at`/`.along` – new names, so a place kept from the small bar does not count); at the bottom it unfolds upwards and sits above the
     keyboard.
   - *Neben dem Bild* (the iPad's default): on the phone `SessionBarStrip` in the safe area the picture leaves free anyway – upright left and right of the

@@ -304,11 +304,14 @@ struct SessionBarHost<Tools: View>: View {
     let placement: BarPlacement
     /// The phone's strip beside the picture; nil on the iPad, whose header has every action already.
     let strip: BarStrip?
+    /// How far the folded bar keeps from the upper edge (`SessionScreen.barTop`).
+    var topInset: CGFloat = 6
     var used: () -> Void = {}
     /// The upper line of the unfolded bar: library, sessions, the state, display, disconnect.
     @ViewBuilder let tools: () -> Tools
 
-    @State private var drag: CGPoint?
+    /// Reset by itself, also when the system takes the touch away: the bar never stays where the finger was lost.
+    @GestureState(resetTransaction: Transaction(animation: .spring(duration: 0.3))) private var drag: CGPoint?
     @State private var barSize = CGSize(width: 140, height: 46)
 
     private var german: Bool { (Bundle.main.preferredLocalizations.first ?? "en").hasPrefix("de") }
@@ -374,15 +377,15 @@ struct SessionBarHost<Tools: View>: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sessionBar")
         .onGeometryChange(for: CGSize.self) { $0.size } action: { barSize = $0 }
-        .position(drag ?? SessionBarLayout.centre(edge: edge, position: bar.layout.position, barSize: barSize, in: size, inset: 6))
+        .position(drag ?? SessionBarLayout.centre(edge: edge, position: bar.layout.position, barSize: barSize, in: size,
+                                                         inset: edge == .top ? topInset : 6))
         .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .named("sessionBarArea"))
-            .onChanged { value in drag = value.location }
+            .updating($drag) { value, location, _ in location = value.location }
             .onEnded { value in
                 let snapped = SessionBarLayout.snap(value.location, in: size)
                 withAnimation(.spring(duration: 0.3)) {
                     bar.layout.edge = snapped.edge
                     bar.layout.position = snapped.position
-                    drag = nil
                 }
             })
         .transition(.opacity)

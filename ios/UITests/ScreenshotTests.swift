@@ -273,9 +273,14 @@ final class ScreenshotTests: XCTestCase {
         controls(app)
         shot(app, "34-session-across\(suffix)")
         // the display panel is taller than the phone held across: it scrolls, from its first line to its last
-        item(app, "display").tap()
         let whole = app.buttons["wholePicture"].firstMatch
-        XCTAssertTrue(whole.waitForExistence(timeout: 5), "the panel held across")
+        for _ in 0..<3 where !whole.exists {
+            controls(app) // the bar may have folded by itself while the picture was taken
+            let display = item(app, "display")
+            if display.exists, display.isHittable { display.tap() }
+            _ = whole.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(whole.exists, "the panel held across")
         sleep(1)
         XCTAssertTrue(item(app, "quality").isHittable, "its first line")
         shot(app, "34b-display-across\(suffix)")
@@ -362,6 +367,7 @@ final class ScreenshotTests: XCTestCase {
         controls(app)
         shot(app, "60-bar-unfolded")
         for id in ["toLibrary", "display", "disconnect", "bar.menu", "bar.keyboard", "bar.paste", "bar.keys", "bar.clipboard", "bar.pointer"] {
+            if !item(app, id).isHittable { controls(app) } // on a busy Mac the bar folds itself while this list is gone through
             XCTAssertTrue(item(app, id).isHittable, "\(id) is in the unfolded bar")
         }
         // nobody uses it: three buttons at the top, nothing else

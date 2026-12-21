@@ -53,6 +53,7 @@ struct SessionScreen: View {
     @State private var bar = SessionBarState()
     /// The phone's safe area without the keyboard: where the bar beside the picture goes.
     @State private var insets = EdgeInsets()
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// The iPad's bar has room for the tabs and every action.
     @State private var padWide = true
 
@@ -157,7 +158,7 @@ struct SessionScreen: View {
                 SessionBarStrip(model: model, bar: bar, strip: strip, used: scheduleHide)
             }
             // the one bar: never hidden, only folded (above the keyboard while it is up - lifted by itself, see below)
-            SessionBarHost(model: model, bar: bar, placement: placement, strip: strip, used: scheduleHide) { tools }
+            SessionBarHost(model: model, bar: bar, placement: placement, strip: strip, topInset: barTop, used: scheduleHide) { tools }
                 .modifier(KeyboardLift(top: model.keyboardTop))
                 .ignoresSafeArea(.container, edges: safeArea ? [] : [.horizontal])
         }
@@ -169,15 +170,25 @@ struct SessionScreen: View {
         .ignoresSafeArea(.keyboard)
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
+        .defersSystemGestures(on: crowdedTop ? .top : [])
         .preferredColorScheme(.dark)
     }
+
+    /// An iPhone with a home button held upright: the bar at the top lies where the notification centre is pulled down. A drag of it from 27 points
+    /// below the edge opened that instead (22.12.2026) – from 39 on it is the bar's, also without `defersSystemGestures`; across, and below an
+    /// island, there is no such trouble.
+    private var crowdedTop: Bool {
+        placement == .over && bar.layout.edge == .top && insets.top == 0 && verticalSizeClass == .regular
+    }
+
+    private var barTop: CGFloat { crowdedTop ? 18 : 6 }
 
     /// How far the numbers in an upper corner keep below the bar.
     private var perfTop: CGFloat {
         guard PerfCorner(rawValue: perfCorner)?.top == true else { return 0 }
         let line = placement == .beside && phone && strip == .line ? BarStrip.lineHeight : 0
         if model.controlsShown && (phone || placement == .over) { return line + (bar.layout.edge == .bottom && placement == .over ? 0 : 100) }
-        return placement == .over && bar.layout.edge == .top ? 50 : line
+        return placement == .over && bar.layout.edge == .top ? 44 + barTop : line
     }
 
     /// The upper line of the unfolded bar: what the toolbar had.
