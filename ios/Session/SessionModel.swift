@@ -114,6 +114,8 @@ final class SessionModel: Identifiable, ScreenHost {
     var controlsShown = true
     /// Modifiers pressed sticky on the bar's keys (Strg, Alt): down with the next key – of the bar or the keyboard –, then let go.
     private(set) var sticky: [KeyCode] = []
+    /// The picture is zoomed in: "Ganzes Bild" has something to do (said by the input view).
+    var zoomed = false
     /// + 1: the view resets its zoom.
     private(set) var zoomResetToken = 0
     /// + 1: the picture takes the keyboard back (a sheet or a text field of the session bar had it).
@@ -594,8 +596,18 @@ final class SessionModel: Identifiable, ScreenHost {
         backend?.send(input)
     }
 
+    #if DEBUG
+    /// How often Ctrl+Alt+Del went out (the probe of the UI tests).
+    @ObservationIgnored private(set) var probedAttention = 0
+    /// How often a key of the bar was pressed.
+    @ObservationIgnored private(set) var probedKeys = 0
+    #endif
+
     func secureAttention() {
         guard !isWatchOnly, phase == .live else { return }
+        #if DEBUG
+        probedAttention += 1
+        #endif
         backend?.secureAttention()
     }
 
@@ -668,6 +680,9 @@ final class SessionModel: Identifiable, ScreenHost {
 
     /// A key of the session bar: a sticky modifier waits for the next key; anything else is pressed with the sticky ones around it.
     func press(_ button: KeyBar.ScreenButton) {
+        #if DEBUG
+        probedKeys += 1
+        #endif
         if button.action == KeyBar.actionSecureAttention {
             secureAttention()
             clearSticky()

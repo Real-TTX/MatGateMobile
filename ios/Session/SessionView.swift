@@ -39,6 +39,8 @@ struct SessionScreen: View {
     @State private var hideTask: Task<Void, Never>?
     /// The display panel is open: the bar stays.
     @State private var showDisplay = false
+    /// The list of the sessions is open: the bar stays.
+    @State private var showSessions = false
     @State private var visible = false
     /// What a change of a desk session's mode means, for a few seconds.
     @State private var deskToast: String?
@@ -170,7 +172,7 @@ struct SessionScreen: View {
         .ignoresSafeArea(.keyboard)
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
-        .defersSystemGestures(on: crowdedTop ? .top : [])
+        .defersSystemGestures(on: barEdges)
         .preferredColorScheme(.dark)
     }
 
@@ -182,6 +184,21 @@ struct SessionScreen: View {
     }
 
     private var barTop: CGFloat { crowdedTop ? 18 : 6 }
+
+    /// The edge of the phone the folded bar lies at. iOS waits at an edge whether a touch becomes one of its own gestures before it hands it on: a short tap on a
+    /// button beside the island came late or not at all. The first pull there is the bar's, the second one iOS's. Not the lower edge: that is the way home.
+    private var barEdges: Edge.Set {
+        if placement == .beside {
+            if case .earsLeading = strip { return .leading }
+            return .top
+        }
+        switch bar.layout.edge {
+        case .top: return .top
+        case .leading: return .leading
+        case .trailing: return .trailing
+        case .bottom: return []
+        }
+    }
 
     /// How far the numbers in an upper corner keep below the bar.
     private var perfTop: CGFloat {
@@ -222,25 +239,47 @@ struct SessionScreen: View {
         }
     }
 
+    /// The open sessions as a small panel, not a `Menu`: nobody is told when a menu is open, so the bar folded itself after its seconds and took the menu along
+    /// from under the finger (22.12.2026).
     private var switchMenu: some View {
-        Menu {
-            ForEach(manager.sessions) { session in
-                Button {
-                    manager.presented = session.id
-                } label: {
-                    if session.id == model.id {
-                        Label(session.target.name, systemImage: "checkmark")
-                    } else {
-                        Text(verbatim: session.target.name)
-                    }
-                }
-            }
+        Button {
+            showSessions = true
         } label: {
             Image(systemName: "rectangle.on.rectangle")
-                .frame(width: 36, height: 36)
+                .font(.body.weight(.medium))
+                .modifier(BarCell())
         }
+        .foregroundStyle(.primary)
         .accessibilityLabel(Text("Switch session"))
         .accessibilityIdentifier("switchSession")
+        .popover(isPresented: $showSessions) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(manager.sessions) { session in
+                    Button {
+                        showSessions = false
+                        manager.presented = session.id
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark")
+                                .font(.body.weight(.semibold))
+                                .opacity(session.id == model.id ? 1 : 0)
+                            Text(verbatim: session.target.name).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(minWidth: 220, minHeight: BarCell.size)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(session.id == model.id ? .isSelected : [])
+                }
+            }
+            .padding(.vertical, 8)
+            .presentationCompactAdaptation(.popover)
+        }
+        .onChange(of: showSessions) { _, open in
+            if !open { scheduleHide() }
+        }
     }
 
     // MARK: - the iPad (and a window of its own)
@@ -401,8 +440,8 @@ struct SessionScreen: View {
             showDisplay = true
         } label: {
             Image(systemName: "slider.horizontal.3")
-                .frame(width: 36, height: 36)
-                .contentShape(Rectangle())
+                .font(.body.weight(.medium))
+                .modifier(BarCell())
         }
         .accessibilityLabel(Text("Display"))
         .accessibilityIdentifier("display")
@@ -428,8 +467,7 @@ struct SessionScreen: View {
         } label: {
             Image(systemName: systemImage)
                 .font(.body.weight(.medium))
-                .frame(width: 36, height: 36)
-                .contentShape(Rectangle())
+                .modifier(BarCell())
         }
         .foregroundStyle(tint ?? Color.primary)
         .accessibilityLabel(Text(title))
@@ -488,13 +526,16 @@ struct SessionScreen: View {
     }
 
     /// The bar folds itself 5 s after the last touch of it while the session is live (the iPad's line with room for everything never folds).
+    /// How long the unfolded bar stays when nobody uses it: long enough to look for a button – after five seconds it went from under the finger.
+    static let foldsAfter: TimeInterval = 8
+
     private func scheduleHide() {
         hideTask?.cancel()
         guard phone || placement == .over || !padWide else { return }
         hideTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(Self.foldsAfter * 1_000_000_000))
             guard !Task.isCancelled, model.phase == .live, model.credentialPrompt == nil, model.certificatePrompt == nil else { return }
-            if showDisplay { return }
+            if showDisplay || showSessions { return }
             withAnimation(.spring(duration: 0.3)) { model.controlsShown = false }
         }
     }
