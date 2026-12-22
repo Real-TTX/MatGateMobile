@@ -32,7 +32,7 @@ final class IPadScreenshotTests: IPadScreenshotCase {
         item(app, "connection").tap()
         waitForPicture(app, "ipad-31-narrow-session")
         let disconnect = item(app, "disconnect")
-        if !disconnect.isHittable, item(app, "showToolbar").exists { item(app, "showToolbar").tap() }
+        if !disconnect.exists || !disconnect.isHittable { item(app, "bar.menu").tap() }
         sleep(1)
         shot(app, "ipad-31-narrow-session")
         disconnect.tap()
@@ -105,7 +105,7 @@ final class IPadScreenshotTests: IPadScreenshotCase {
         if keyboard.exists {
             XCTAssertLessThanOrEqual(bar.frame.maxY, keyboard.frame.minY + 1, "the bar is not behind the keyboard: \(bar.frame) / \(keyboard.frame)")
         }
-        item(app, "bar.menu").tap()
+        item(app, "bar.keys").tap()
         expect(item(app, "keyPanel"), in: app, "ipad-40-keybar", timeout: 5)
         sleep(1)
         for id in ["esc", "tab", "ctrl", "alt", "win", "delete", "ctrl-c", "ctrl-v", "ctrl-alt-delete", "f1", "f12", "home", "pageup", "printscreen", "altgr"] {
@@ -117,7 +117,7 @@ final class IPadScreenshotTests: IPadScreenshotCase {
         XCUIDevice.shared.orientation = .portrait
         sleep(2)
         shot(app, "ipad-40b-keybar-upright")
-        item(app, "bar.smaller").tap()
+        item(app, "panel.close").tap()
         item(app, "bar.keyboard").tap()
         sleep(2)
         // the keyboard went: the picture as tall as before it came (SwiftUI kept the keyboard's height; 21.12.2026)
@@ -190,9 +190,14 @@ final class IPadScreenshotTests: IPadScreenshotCase {
     }
 
     private func choose(_ app: XCUIApplication, _ picker: String, _ option: String) {
-        item(app, "display").tap()
         let menu = item(app, picker)
-        expect(menu, in: app, "menu-" + picker, timeout: 5)
+        // just turned, the line is still changing and the panel may not come: once more
+        for _ in 0..<3 where !menu.exists {
+            if !item(app, "display").exists && item(app, "bar.menu").exists { item(app, "bar.menu").tap() }
+            item(app, "display").tap()
+            _ = menu.waitForExistence(timeout: 3)
+        }
+        expect(menu, in: app, "menu-" + picker, timeout: 2)
         menu.tap()
         let choice = app.buttons[option].firstMatch
         expect(choice, in: app, "menu-" + option, timeout: 5)
@@ -276,8 +281,19 @@ final class IPadScreenshotTests: IPadScreenshotCase {
         item(app, "connection").tap()
         expect(item(app, "disconnect"), in: app, "ipad-04b-reopen-\(look)")
         XCUIDevice.shared.orientation = .portrait
-        sleep(2)
+        // turned upright the line folds by itself: the tabs with the keyboard and paste
+        XCTAssertTrue(item(app, "sessionTabs").waitForExistence(timeout: 10), "the line folds by itself")
+        XCTAssertTrue(item(app, "disconnect").waitForNonExistence(timeout: 3), "the actions are away")
+        sleep(1)
         shot(app, "ipad-05-session-upright-\(look)")
+        // upright beside the sidebar the one line changes: the actions in the place of the tabs, the picture keeps its height
+        let height = item(app, "sessionScreen").frame.height
+        item(app, "bar.menu").tap()
+        XCTAssertTrue(item(app, "disconnect").waitForExistence(timeout: 3), "the actions of the changed line")
+        XCTAssertFalse(item(app, "sessionTabs").exists, "in the place of the tabs")
+        sleep(1)
+        shot(app, "ipad-05b-session-upright-actions-\(look)")
+        XCTAssertEqual(item(app, "sessionScreen").frame.height, height, "the picture stays as it is")
         item(app, "disconnect").tap()
         XCTAssertTrue(item(app, "sidebar.session").waitForNonExistence(timeout: 5), "Trennen ends it")
         sleep(1)

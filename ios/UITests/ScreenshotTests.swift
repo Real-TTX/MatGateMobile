@@ -31,6 +31,8 @@ final class ScreenshotTests: XCTestCase {
         }
         app.launchEnvironment["MATGATE_APPEARANCE"] = appearance
         app.launchEnvironment["MATGATE_NO_BROWSER"] = "1"
+        // a test that failed while held across leaves the device that way
+        XCUIDevice.shared.orientation = .portrait
         app.launch()
         return app
     }
@@ -221,8 +223,7 @@ final class ScreenshotTests: XCTestCase {
         shot(app, "31-keyboard\(suffix)")
 
         // the wide bar: a sticky Ctrl until the next key, the function keys
-        item(app, "bar.menu").tap()
-        expect(item(app, "keyPanel"), in: app, "32-keys\(suffix)", timeout: 5)
+        openKeys(app, "32-keys\(suffix)")
         let ctrl = item(app, "key.ctrl")
         ctrl.tap()
         XCTAssertTrue(ctrl.isSelected, "Ctrl stays down until the next key")
@@ -231,7 +232,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(item(app, "key.f1").exists)
         sleep(1)
         shot(app, "32-keys\(suffix)")
-        item(app, "bar.smaller").tap()
+        item(app, "panel.close").tap()
         XCTAssertTrue(item(app, "keyPanel").waitForNonExistence(timeout: 5))
         item(app, "bar.keyboard").tap()
         sleep(2)
@@ -271,6 +272,20 @@ final class ScreenshotTests: XCTestCase {
         }
         controls(app)
         shot(app, "34-session-across\(suffix)")
+        // the display panel is taller than the phone held across: it scrolls, from its first line to its last
+        let whole = app.buttons["wholePicture"].firstMatch
+        for _ in 0..<3 where !whole.exists {
+            controls(app) // the bar may have folded by itself while the picture was taken
+            let display = item(app, "display")
+            if display.exists, display.isHittable { display.tap() }
+            _ = whole.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(whole.exists, "the panel held across")
+        sleep(1)
+        XCTAssertTrue(item(app, "quality").isHittable, "its first line")
+        shot(app, "34b-display-across\(suffix)")
+        whole.tap()
+        XCTAssertTrue(whole.waitForNonExistence(timeout: 5), "its last line")
         XCUIDevice.shared.orientation = .portrait
         sleep(2)
 
@@ -295,12 +310,11 @@ final class ScreenshotTests: XCTestCase {
         let inside = size(probe(screen))
 
         // the wide bar on the smallest phone: every key one line
-        item(app, "bar.menu").tap()
-        expect(item(app, "keyPanel"), in: app, "37-keys", timeout: 5)
+        openKeys(app, "37-keys")
         sleep(1)
         oneLine(app, ["esc", "tab", "ctrl", "alt", "win", "delete", "ctrl-c", "ctrl-v", "ctrl-alt-delete", "f1", "f10", "f12", "home", "pageup"])
         shot(app, "37-keys")
-        item(app, "bar.smaller").tap()
+        item(app, "panel.close").tap()
         XCTAssertTrue(item(app, "keyPanel").waitForNonExistence(timeout: 5))
 
         // the whole screen
@@ -340,35 +354,40 @@ final class ScreenshotTests: XCTestCase {
         performance(appearance: "dark", suffix: "-dark")
     }
 
-    /// The session bar (20.12.2026, the owner: "die soll nicht weggehen sondern nur kleiner werden … Konfigurieren was die anzeigt"): small at the
-    /// bottom without the keyboard, on top of it while it is up – upright, across and back –, dragged to the right edge (upright there, kept), wide
-    /// with the keys, "Anpassen", the clipboard's card. The screens go to docs/images/session-bar.
+    /// The session bar (21.12.2026, the owner: one bar, folded three half transparent buttons, over the picture or beside it): unfolded, folded by
+    /// itself, the keyboard upright and across, the keys, "Anpassen", paste, the clipboard's card, dragged to the right and to the bottom, then beside
+    /// the picture around the Dynamic Island, upright and across. The screens go to docs/images/session-bar.
     func test15SessionBar() throws {
         let app = launch(demo: true, appearance: "light")
         let anna = app.staticTexts["Arbeitsplatz Anna"].firstMatch
         expect(anna, in: app, "60-bar")
         anna.tap()
         waitForPicture(app, "60-bar")
-        let bar = item(app, "sessionBar")
-        expect(bar, in: app, "60-bar", timeout: 5)
-        sleep(6)
+        let bar = item(app, "sessionBar"), unfold = item(app, "bar.menu"), disconnect = item(app, "disconnect")
+        controls(app)
+        shot(app, "60-bar-unfolded")
+        for id in ["toLibrary", "display", "disconnect", "bar.menu", "bar.keyboard", "bar.paste", "bar.keys", "bar.clipboard", "bar.pointer"] {
+            if !item(app, id).isHittable { controls(app) } // on a busy Mac the bar folds itself while this list is gone through
+            XCTAssertTrue(item(app, id).isHittable, "\(id) is in the unfolded bar")
+        }
+        // nobody uses it: three buttons at the top, nothing else
+        XCTAssertTrue(disconnect.waitForNonExistence(timeout: 12), "it folds itself")
+        sleep(1)
         let window = app.windows.firstMatch.frame
-        XCTAssertGreaterThan(bar.frame.minY, window.height * 0.75, "the small bar at the bottom: \(bar.frame) in \(window)")
-        XCTAssertTrue(item(app, "bar.keyboard").exists && item(app, "bar.clipboard").exists, "keyboard left, clipboard right")
-        shot(app, "60-bar-small")
+        XCTAssertLessThan(bar.frame.maxY, window.height * 0.2, "the folded bar at the top: \(bar.frame) in \(window)")
+        XCTAssertLessThan(bar.frame.width, 170, "three buttons: \(bar.frame)")
+        for id in ["bar.menu", "bar.keyboard", "bar.paste"] { XCTAssertTrue(item(app, id).isHittable, id) }
+        XCTAssertFalse(item(app, "bar.clipboard").exists)
+        shot(app, "60b-bar-folded")
 
-        // the keyboard comes: the bar on top of it, after every turn
+        // the keyboard comes and goes with its button, after every turn too
         item(app, "bar.keyboard").tap()
         sleep(2)
-        let keyboard = app.keyboards.firstMatch
         for (orientation, name) in [(UIDeviceOrientation.portrait, "61-bar-keyboard"), (.landscapeLeft, "61b-bar-keyboard-across"),
                                     (.portrait, "61c-bar-keyboard-back")] {
             XCUIDevice.shared.orientation = orientation
             sleep(3)
-            XCTAssertTrue(bar.exists, "\(name): the bar is there")
-            if keyboard.exists {
-                XCTAssertLessThanOrEqual(bar.frame.maxY, keyboard.frame.minY + 1, "\(name): the bar is not behind the keyboard: \(bar.frame) / \(keyboard.frame)")
-            }
+            XCTAssertTrue(unfold.isHittable, "\(name): the bar is there")
             shot(app, name)
         }
         // upright again: an upright desktop - the size the engine said after turning reached the session (it was lost: the engines hold
@@ -380,33 +399,41 @@ final class ScreenshotTests: XCTestCase {
         }
         XCTAssertGreaterThan(probed("size").height, probed("size").width, "upright again: an upright desktop (\(probe(screen)))")
 
-        // wide: the keys, a sticky Ctrl
-        item(app, "bar.menu").tap()
-        expect(item(app, "keyPanel"), in: app, "62-bar-keys", timeout: 5)
+        // the keys, a sticky Ctrl
+        openKeys(app, "62-bar-keys")
         item(app, "key.ctrl").tap()
         sleep(1)
         shot(app, "62-bar-keys")
         item(app, "key.ctrl").tap()
-        item(app, "bar.keyboard").tap()
+        item(app, "panel.keyboard").tap()
         sleep(2)
         // the keyboard went: the panel back at the bottom, the picture as tall as before it came (SwiftUI kept the keyboard's height; 21.12.2026)
         XCTAssertGreaterThan(item(app, "keyPanel").frame.maxY, window.height * 0.9, "the panel at the bottom again: \(item(app, "keyPanel").frame)")
         XCTAssertGreaterThan(Double(probed("view").height), window.height * 0.85, "the picture as tall as before the keyboard (\(probe(screen)))")
         shot(app, "62b-bar-keys-without-keyboard")
 
-        // "Anpassen": the sides and the keys
+        // "Anpassen": the two buttons and the keys
         item(app, "bar.customize").tap()
         expect(item(app, "customize.done"), in: app, "63-bar-customize", timeout: 5)
         sleep(1)
         shot(app, "63-bar-customize")
         item(app, "customize.done").tap()
         sleep(1)
-        item(app, "bar.smaller").tap()
+        item(app, "panel.close").tap()
         XCTAssertTrue(item(app, "keyPanel").waitForNonExistence(timeout: 5))
 
-        // the clipboard's card
+        // paste: one tap, no question; the clipboard's card lists it
+        UIPasteboard.general.string = "Mit einem Tipp"
+        sleep(1)
+        item(app, "bar.paste").tap()
+        sleep(2)
+        shot(app, "63b-pasted")
+        // iOS says at the top "MatGate pasted from …", over the bar, and takes the taps meant for it until it goes
+        sleep(5)
+        controls(app)
         item(app, "bar.clipboard").tap()
         expect(item(app, "clipboardPanel"), in: app, "64-bar-clipboard", timeout: 5)
+        XCTAssertTrue(app.staticTexts["Mit einem Tipp"].firstMatch.waitForExistence(timeout: 3), "the pasted text went to the computer")
         let field = item(app, "clip.text")
         field.tap()
         field.typeText("Hallo vom iPhone")
@@ -416,22 +443,58 @@ final class ScreenshotTests: XCTestCase {
         item(app, "clip.close").tap()
         XCTAssertTrue(item(app, "clipboardPanel").waitForNonExistence(timeout: 5))
         sleep(1)
+        if app.keyboards.firstMatch.exists { item(app, "bar.keyboard").tap() }
 
-        // dragged to the right edge: upright there, and it stays there
-        let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let target = app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5))
-        start.press(forDuration: 0.1, thenDragTo: target)
-        sleep(2)
+        // dragged to the right edge: upright there; and to the bottom, where it unfolds upwards
+        func drag(_ x: CGFloat, _ y: CGFloat) {
+            unfold.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1,
+                thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)))
+            sleep(2)
+        }
+        sleep(5)
+        drag(0.97, 0.5)
         XCTAssertGreaterThan(bar.frame.height, bar.frame.width, "upright at a side: \(bar.frame)")
         XCTAssertGreaterThan(bar.frame.minX, window.width * 0.7, "at the right edge: \(bar.frame)")
         shot(app, "65-bar-right-edge")
-        // back to the bottom for the next runs
-        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1,
-            thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
-        sleep(2)
-        XCTAssertGreaterThan(bar.frame.width, bar.frame.height, "lying at the bottom again: \(bar.frame)")
+        drag(0.5, 0.96)
+        XCTAssertGreaterThan(bar.frame.minY, window.height * 0.75, "at the bottom: \(bar.frame)")
         controls(app)
-        let disconnect = item(app, "disconnect")
+        XCTAssertGreaterThan(disconnect.frame.minY, window.height * 0.7, "unfolded at the bottom too: \(disconnect.frame)")
+        shot(app, "65b-bar-bottom")
+        XCTAssertTrue(disconnect.waitForNonExistence(timeout: 12))
+        drag(0.5, 0.08)
+
+        // beside the picture: around the island – the picture keeps its size, nothing of it is covered; upright and across
+        let over = probed("view")
+        choose(app, "barPlacement", "Neben dem Bild")
+        XCTAssertTrue(disconnect.waitForNonExistence(timeout: 12))
+        sleep(1)
+        let island = window.height > 800 // else a home button: a line of its own above the picture
+        shot(app, "66-bar-beside")
+        for id in ["bar.menu", "bar.keyboard", "bar.paste"] {
+            XCTAssertLessThanOrEqual(item(app, id).frame.midY, screen.frame.minY, "\(id) is not over the picture: \(item(app, id).frame) / \(screen.frame)")
+            XCTAssertTrue(item(app, id).isHittable, id)
+        }
+        if island { XCTAssertEqual(probed("view").height, over.height, "the picture gave nothing away") }
+        item(app, "bar.keyboard").tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the button beside the island works")
+        sleep(1)
+        shot(app, "66b-bar-beside-keyboard")
+        item(app, "bar.keyboard").tap()
+        controls(app)
+        shot(app, "66c-bar-beside-unfolded")
+        XCTAssertTrue(disconnect.waitForNonExistence(timeout: 12))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        shot(app, "67-bar-beside-across")
+        let across = item(app, "bar.paste").frame
+        XCTAssertTrue(island ? across.midX <= screen.frame.minX : across.midY <= screen.frame.minY, "across beside it too: \(item(app, "bar.paste").frame) / \(screen.frame)")
+        controls(app)
+        shot(app, "67b-bar-beside-across-unfolded")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        choose(app, "barPlacement", "Über dem Bild")
+        controls(app)
         if disconnect.waitForExistence(timeout: 3) && disconnect.isHittable { disconnect.tap() }
     }
 
@@ -982,10 +1045,28 @@ final class ScreenshotTests: XCTestCase {
         return values
     }
 
-    /// The toolbar of the phone's session hides by itself: brings it back.
+    /// The keys of the session bar, from the unfolded bar.
+    private func openKeys(_ app: XCUIApplication, _ name: String) {
+        controls(app)
+        item(app, "bar.keys").tap()
+        expect(item(app, "keyPanel"), in: app, name, timeout: 5)
+    }
+
+    /// The session bar folds itself (a terminal's toolbar hides): unfolds it.
     private func controls(_ app: XCUIApplication) {
-        let disconnect = item(app, "disconnect")
-        if disconnect.exists && disconnect.isHittable { return }
+        let disconnect = item(app, "disconnect"), unfold = item(app, "bar.menu")
+        for _ in 0..<4 {
+            if disconnect.exists {
+                if disconnect.isHittable { return }
+                // unfolded, but just being turned or folding: a tap on the arrow now would fold it
+                sleep(1)
+            } else if unfold.exists {
+                unfold.tap()
+                if disconnect.waitForExistence(timeout: 3) { return }
+            } else {
+                break
+            }
+        }
         let show = item(app, "showToolbar")
         if show.waitForExistence(timeout: 3) {
             show.tap()

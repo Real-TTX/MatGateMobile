@@ -5,11 +5,23 @@ import MatRemoteCore
 /// What a side of the session bar shows (docs/MATGATE.md › 7, "Anpassen").
 enum BarSlot: String, CaseIterable, Codable, Sendable {
     case keyboard
+    case paste
+    case keys
     case clipboard
     case pointer
     case wholePicture
     case secureAttention
     case none
+}
+
+/// The bar over the picture, or beside it (owner 21.12.2026: "zwei Optionen: einmal über dem Bild … und einmal verkleinert die Leiste das Bild bzw. …
+/// den Platz um die Notch nutzen"). The default: over it on the iPhone, beside it on the iPad (the header above the picture).
+enum BarPlacement: String, CaseIterable, Sendable {
+    case over, beside
+
+    static func resolve(_ raw: String, pad: Bool) -> BarPlacement {
+        BarPlacement(rawValue: raw) ?? (pad ? .beside : .over)
+    }
 }
 
 /// The edge of the picture the bar sits at.
@@ -24,18 +36,19 @@ enum BarEdge: String, CaseIterable, Codable, Sendable {
 /// standard defaults of this device – every session shares it.
 struct SessionBarLayout: Equatable, Sendable {
     var left: BarSlot = .keyboard
-    var right: BarSlot = .clipboard
+    var right: BarSlot = .paste
     /// The ids of the keys shown (MatRemoteCore's `KeyBar` buttons of `catalogue`), in their order.
     var keys: [String] = SessionBarLayout.defaultKeys
-    var edge: BarEdge = .bottom
+    var edge: BarEdge = .top
     /// Along the edge: 0 the start (left or top), 1 the end.
     var position: Double = 0.5
 
     static let leftKey = "sessionBar.left"
-    static let rightKey = "sessionBar.right"
+    /// The keys of the one bar since 21.12.2026 (at the top, with paste): a place and a side kept from the small bar before do not count.
+    static let rightKey = "sessionBar.second"
     static let keysKey = "sessionBar.keys"
-    static let edgeKey = "sessionBar.edge"
-    static let positionKey = "sessionBar.position"
+    static let edgeKey = "sessionBar.at"
+    static let positionKey = "sessionBar.along"
 
     /// Every key the bar can show: MatRemoteCore's defaults for the screen (Esc, Tab, Strg, Alt, Win, Entf, the arrows, Strg+C, Strg+V,
     /// Strg+Alt+Entf), then the function keys, Pos1/Ende, Bild↑/↓, Einfg, Druck, Menü, AltGr.
@@ -48,6 +61,11 @@ struct SessionBarLayout: Equatable, Sendable {
     /// What everyone has who never chose: today's key bar – both of its pages, without the rare ones.
     static let defaultKeys: [String] = ["esc", "tab", "ctrl", "alt", "win", "delete", "left", "up", "down", "right", "home", "end", "pageup", "pagedown",
                                         "ctrl-c", "ctrl-v", "ctrl-alt-delete"] + (1...12).map { "f\($0)" }
+
+    /// The actions the folded bar does not have, in the order of the unfolded one.
+    var others: [BarSlot] {
+        [.keyboard, .paste, .keys, .clipboard, .pointer, .wholePicture, .secureAttention].filter { $0 != left && $0 != right }
+    }
 
     static func load(_ defaults: UserDefaults) -> SessionBarLayout {
         var layout = SessionBarLayout()

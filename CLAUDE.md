@@ -37,7 +37,7 @@ an add-on. The concept, the engines and the build steps: `docs/MATGATE.md`. Bund
 `ITSAppUsesNonExemptEncryption` NO (TLS is the system's). Accent: `MatTheme.gate` #0a7d57 (Matgate's MatUi accent, `MatgatePlatform.Accent`) only as a
 FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for text, symbols and the tint; AccentColor the same, `LaunchBackground` #0a7d57.
 
-- **Scale** (11.12.2026, as Matgate's page): "An Fenster anpassen" (`auto`) takes `SessionModel.scale` (25–300 %, default 50 % phone / 100 % tablet, `screen.scale.<SessionID>` in the defaults): `fit` = view ÷ scale, `fitSize` clamps 320×200…4096×2304. The toolbar's display button opens `DisplayPanel` (a popover: quality, resolution, scale steps + slider, the numbers in the picture and their corner, the safe area on the phone, Ganzes Bild); the bar stays while it is open. Tests: `SessionModelTests.testTheScaleOfFitToWindow…`, tour `test4DemoSession` (33, 33b).
+- **Scale** (11.12.2026, as Matgate's page): "An Fenster anpassen" (`auto`) takes `SessionModel.scale` (25–300 %, default 50 % phone / 100 % tablet, `screen.scale.<SessionID>` in the defaults): `fit` = view ÷ scale, `fitSize` clamps 320×200…4096×2304. The bar's display button opens `DisplayPanel` (a popover: the bar's placement, quality, resolution, scale steps + slider, the numbers in the picture and their corner, the safe area on the phone, Ganzes Bild); the bar stays while it is open; on a phone held across the panel scrolls (`ViewThatFits`). Tests: `SessionModelTests.testTheScaleOfFitToWindow…`, tour `test4DemoSession` (33, 33b, 34b).
 - **Engines** (`Packages/MatRemote`, iOS 17 / macOS 14, no UIKit, no MatKit; tested with `swift test` on the Mac, not in a simulator). PORTS of
   Matgate's `Mat.Remote` (and of ThixGate where noted) with their names, comments and unit tests as vectors – **change both** (Matgate and here; the
   table of origins and deviations is `docs/MATGATE.md` › 14):
@@ -124,12 +124,12 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   only dirty rects, alpha forced 1, linear < zoom 2 ≤ nearest; CoreGraphics without Metal or with `MATGATE_RENDER=cg`). `SessionInputView` (touches →
   `TouchInterpreter` with the settings right click, hold ring and `Preferences.holdMs` 400/550/850, iPad mouse/trackpad: hover, `.indirectPointer` buttons, scroll ×1.2, pinch; hardware keys → `KeyTables.hardwareKey` with ⌘ = Ctrl
   or Win and ⌥-characters as text; `UIKeyInput`; paste via the clipboard card's `PasteButton`/⌘V only; the remote cursor layer, the hold ring; a `CADisplayLink`;
-  DEBUG `accessibilityValue` "phase=… size=WxH frames=N variety=0.xx … view=WxH" of `sessionScreen`). `SessionBarHost` (`Session/SessionBar.swift`,
-  docs/MATGATE.md › 7: the session bar, never hidden – small capsule with "Menü" and two configurable sides, draggable to any edge, above the keyboard;
-  wide panel with the keys (sticky modifiers in `SessionModel.sticky`), "Maus wie Trackpad", "Ganzes Bild"; `BarCustomizeView`; `ClipboardPanel`
-  Zum PC / Aufs iPhone / Als Tastendrücke eintippen / the session's history); `SessionBarLayout` (`sessionBar.*` defaults). `SessionView` (phone: full screen, auto-hiding toolbar
-  `toLibrary`/`switchSession`/`secureAttention`/`display`/`disconnect`, `showToolbar`; iPad: a tab strip
-  `sessionTabs` above the session, "In neuem Fenster öffnen"; one view shows a session at a time – `claim`; a window that closes hands it back to the tab on screen; black only behind the picture – painted into
+  DEBUG `accessibilityValue` "phase=… size=WxH frames=N variety=0.xx … view=WxH" of `sessionScreen`). the session bar (`Session/SessionBar.swift`,
+  docs/MATGATE.md › 7: the ONE bar, never hidden – folded `bar.menu`, `bar.keyboard`, `bar.paste`; unfolded also `toLibrary`/`switchSession`/`display`/
+  `disconnect` and `bar.keys`/`clipboard`/`pointer`/`wholePicture`/`secureAttention`; `SessionBarHost` over the picture, `SessionBarStrip` beside it around the
+  island; panels `keyPanel` (sticky modifiers in `SessionModel.sticky`) and `ClipboardPanel` – Zum PC / Aufs iPhone / Als Tastendrücke eintippen / the
+  session's history –; `BarCustomizeView`); `SessionBarLayout` (`sessionBar.*` defaults). `SessionView` (phone: full screen; iPad: the tabs
+  `sessionTabs` in the one line above the session, "In neuem Fenster öffnen"; one view shows a session at a time – `claim`; a window that closes hands it back to the tab on screen; black only behind the picture – painted into
   the safe areas it greyed the light window under iPadOS 26's glass). DEBUG: `MATGATE_DEMO` opens every
   invented connection as `DemoBackend` ("NAS-Konsole" as `DemoTerminal`, an invented shell that asks an invented host key); `MATGATE_LIVE_VNC` (+ `_PASSWORD`), `MATGATE_LIVE_RDP_TLS` (+ `_USER`, `_PASSWORD`) and `MATGATE_LIVE_SSH` (+ `_USER`, `_PASSWORD`) add "Live VNC"/"Live
   RDP"/"Live SSH" to the demo library (`DebugHooks.liveConnections`).
@@ -162,11 +162,12 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   iPad it resized an "auto" desktop each time – the split view still takes the home indicator's 20 points then). "auto" follows the area used (the
   view's bounds → `viewSizeChanged`; the DEBUG probe has `view=WxH`). Tests `test12SafeArea` (iPhone 13 mini – the smallest width – and 18 Pro:
   the desktop grows when it is off, upright and across; the key bar one line high on both pages) and the iPad's `test5SafeArea`.
-- **Session bar** (20.12.2026, owner: "die soll nicht weggehen sondern nur kleiner werden … Konfigurieren was die anzeigt"; docs/MATGATE.md › 7): the
-  desktop session's keys, keyboard, pointer mode and clipboard live in `SessionBarHost` (no `inputAccessoryView` any more; `KeyBarView` is gone,
-  `KeyButtonStyle` keeps the terminal's key look). `Preferences.keyBarAlways` now only concerns the terminal's `TerminalKeyBarView`. The VNC engine
+- **Session bar** (21.12.2026, owner: "jetzt haben wir zwei Leisten … ich dachte man nimmt die obere", "zwei Optionen: über dem Bild … verkleinert die Leiste das
+  Bild bzw. den Platz um die Notch nutzen", "halb transparent"; docs/MATGATE.md › 7): one bar at the top, folded three half transparent buttons;
+  `Preferences.barPlacement` over (iPhone) / beside (iPad: `SessionScreen.padBar`, one line of tabs and actions – below 860 points it changes between the two –; iPhone: around the Dynamic Island). It holds the toolbar's actions and the desktop
+  session's keys, keyboard, pointer mode and clipboard (no `inputAccessoryView`; `KeyButtonStyle` keeps the terminal's key look). `Preferences.keyBarAlways` now only concerns the terminal's `TerminalKeyBarView`. The VNC engine
   sends clipboard text unasked when the server's Extended Clipboard caps allow it (the Ctrl+V after a mere "notify" pasted the old text on Windows).
-  Test `test15SessionBar` (60…65, docs/images/session-bar; turned back upright the desktop is upright again, the keyboard gone the panel is at the
+  Test `test15SessionBar` (60…67, docs/images/session-bar; turned back upright the desktop is upright again, the keyboard gone the panel is at the
   bottom and the picture full height). DEBUG `MATGATE_DEMO` resets the bar's layout. **The engine's host**: the RDP, VNC and demo engines hold their
   `ScreenHost` weakly, so `SessionModel.backendHost` keeps the current one – until 21.12.2026 nobody did, and everything they said after `connect`
   (a new desktop size, the cursor, the PC's clipboard) was lost (`SessionModelTests.testWhatABackendThatHoldsItsHostWeaklySaysLaterStillArrives`).

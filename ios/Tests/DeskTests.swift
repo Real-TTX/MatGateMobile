@@ -166,9 +166,13 @@ final class DeskTests: XCTestCase {
         let defaults = UserDefaults(suiteName: "DeskTests-" + UUID().uuidString)!
         let fresh = SessionBarLayout.load(defaults)
         XCTAssertEqual(fresh.left, .keyboard)
-        XCTAssertEqual(fresh.right, .clipboard)
+        XCTAssertEqual(fresh.right, .paste)
         XCTAssertEqual(fresh.keys, SessionBarLayout.defaultKeys)
-        XCTAssertEqual(fresh.edge, .bottom)
+        XCTAssertEqual(fresh.edge, .top)
+        XCTAssertEqual(fresh.others, [.keys, .clipboard, .pointer, .wholePicture, .secureAttention], "the unfolded bar has the rest")
+        XCTAssertEqual(BarPlacement.resolve("", pad: false), .over)
+        XCTAssertEqual(BarPlacement.resolve("", pad: true), .beside)
+        XCTAssertEqual(BarPlacement.resolve("beside", pad: false), .beside)
         XCTAssertTrue(fresh.shownKeys(de: true).contains { $0.label == "Strg+Alt+Entf" })
 
         var layout = fresh

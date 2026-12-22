@@ -35,13 +35,16 @@ struct TerminalScreen: View {
                 .persistentSystemOverlays(.hidden)
             } else {
                 VStack(spacing: 0) {
-                    if !inWindow && !manager.sessions.isEmpty {
-                        SessionTabStrip(manager: manager, selected: model.id)
+                    // one line, as a desktop's (`SessionScreen.padBar`): the tabs, then the terminal's few actions
+                    HStack(spacing: 6) {
+                        if !inWindow {
+                            SessionTabStrip(manager: manager, selected: model.id)
+                        }
+                        toolbar
                     }
-                    toolbar
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(SwiftUI.Color(uiColor: .secondarySystemBackground))
+                    .padding(.horizontal, 10)
+                    .frame(height: BarStrip.lineHeight)
+                    .background(SwiftUI.Color(uiColor: .secondarySystemBackground))
                     screen
                 }
                 .background(SwiftUI.Color(white: 0.06), ignoresSafeAreaEdges: [])
@@ -274,7 +277,7 @@ struct TerminalScreen: View {
     }
 }
 
-/// The tab strip of the iPad: every open session (desktops and terminals), the one shown marked.
+/// The tabs in the iPad's one line above a session: every open session (desktops and terminals), the one shown marked.
 struct SessionTabStrip: View {
     let manager: SessionManager
     let selected: String
@@ -320,10 +323,7 @@ struct SessionTabStrip: View {
                     }
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
         }
-        .background(SwiftUI.Color(uiColor: .secondarySystemBackground))
         .accessibilityIdentifier("sessionTabs")
     }
 }

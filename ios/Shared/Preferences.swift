@@ -6,6 +6,8 @@ enum Preferences {
     /// the whole screen. The resolution "auto" (This screen) follows the area used. The phone's full screen (also an iPad's narrow window); the
     /// iPad's split view leaves it alone (its detail reaches the bottom edge already).
     static let safeArea = "screen.safeArea"
+    /// Where a desktop session's bar sits (`BarPlacement`): "over" the picture or "beside" it; "" = the device's default.
+    static let barPlacement = "sessionBar.placement"
     /// The numbers in the picture (Matgate's page: matgate.screen.perf/perfSize; ThixGate: PerformanceOverlay/PerformanceSize): "off" (the
     /// default), "small" (one line), "medium" (two lines), "large" (two lines and the last minute as a graph).
     static let perfSize = "screen.perf"
