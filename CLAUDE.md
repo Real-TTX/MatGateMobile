@@ -167,6 +167,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   `Preferences.barPlacement` over (iPhone) / beside (iPad: `SessionScreen.padBar`, one line of tabs and actions – below 860 points it changes between the two –; iPhone: around the Dynamic Island). It holds the toolbar's actions and the desktop
   session's keys, keyboard, pointer mode and clipboard (no `inputAccessoryView`; `KeyButtonStyle` keeps the terminal's key look). `Preferences.keyBarAlways` now only concerns the terminal's `TerminalKeyBarView`. The VNC engine
   sends clipboard text unasked when the server's Extended Clipboard caps allow it (the Ctrl+V after a mere "notify" pasted the old text on Windows).
+  Every button is pressed by `BarButtonsTests` (a new button belongs in there: pressed once, its effect asked for, never only "hittable").
   Test `test15SessionBar` (60…67, docs/images/session-bar; turned back upright the desktop is upright again, the keyboard gone the panel is at the
   bottom and the picture full height). DEBUG `MATGATE_DEMO` resets the bar's layout. **The engine's host**: the RDP, VNC and demo engines hold their
   `ScreenHost` weakly, so `SessionModel.backendHost` keeps the current one – until 21.12.2026 nobody did, and everything they said after `connect`
