@@ -395,7 +395,9 @@
 "Recent" = "Zuletzt";
 "The clipboard of a desk session comes later. Typing works." = "Die Zwischenablage einer Desk-Sitzung kommt später. Eintippen geht.";
 "This session has no clipboard. Typing works." = "Diese Sitzung hat keine Zwischenablage. Eintippen geht.";
-"A desktop session always has its bar (Screen › Session bar). Always show the key bar: the terminal's, with the keyboard right above it, without it at the bottom edge." = "Eine Desktop-Sitzung hat ihre Leiste immer (Bildschirm › Leiste der Sitzung). Tastenleiste immer zeigen: die des Terminals, mit Tastatur direkt darüber, ohne am unteren Rand.";
+"Keys above the keyboard" = "Tasten über der Tastatur";
+"Keys above the keyboard: Esc, Tab, Ctrl and the others in a desktop session – chosen in the session under Keys › Customize." = "Tasten über der Tastatur: Esc, Tab, Strg und die anderen in einer Desktop-Sitzung – ausgewählt in der Sitzung unter Tasten › Anpassen.";
+"Always show the key bar: the terminal's, with the keyboard right above it, without it at the bottom edge." = "Tastenleiste immer zeigen: die des Terminals, mit Tastatur direkt darüber, ohne am unteren Rand.";
 
 /* Desk (docs/MATGATE.md › 18) */
 "Desk" = "Desk";

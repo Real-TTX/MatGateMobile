@@ -156,6 +156,10 @@ struct SessionScreen: View {
             }
             if placement == .beside {
                 SessionBarStrip(model: model, bar: bar, strip: strip, used: scheduleHide)
+                    // held across it is higher than what the keyboard leaves: its height counts for nothing, else the whole page moved up and
+                    // the picture (and with it an "auto" desktop) grew
+                    .frame(minHeight: 0, maxHeight: .infinity)
+                    .ignoresSafeArea(.keyboard)
             }
             // the one bar: never hidden, only folded (above the keyboard while it is up - lifted by itself, see below)
             SessionBarHost(model: model, bar: bar, placement: placement, strip: strip, topInset: barTop, used: scheduleHide) { tools }

@@ -16,6 +16,7 @@ struct SettingsView: View {
     @AppStorage(Preferences.holdMs) private var holdMs = 550
     @AppStorage(Preferences.cmdKey) private var cmdKey = "ctrl"
     @AppStorage(Preferences.keyBarAlways) private var keyBarAlways = false
+    @AppStorage(Preferences.keysAtKeyboard) private var keysAtKeyboard = true
     @AppStorage(Preferences.universalClipboard) private var universalClipboard = false
 
     var body: some View {
@@ -142,6 +143,8 @@ struct SettingsView: View {
             }
 
             Section {
+                Toggle("Keys above the keyboard", isOn: $keysAtKeyboard)
+                    .accessibilityIdentifier("keysAtKeyboard")
                 Toggle("Always show the key bar", isOn: $keyBarAlways)
                     .accessibilityIdentifier("keyBarAlways")
                 Picker("Command key", selection: $cmdKey) {
@@ -151,7 +154,9 @@ struct SettingsView: View {
             } header: {
                 Text("Keyboard")
             } footer: {
-                Text("A desktop session always has its bar (Screen › Session bar). Always show the key bar: the terminal's, with the keyboard right above it, without it at the bottom edge.")
+                Text("Keys above the keyboard: Esc, Tab, Ctrl and the others in a desktop session – chosen in the session under Keys › Customize.")
+                    + Text(verbatim: "\n\n")
+                    + Text("Always show the key bar: the terminal's, with the keyboard right above it, without it at the bottom edge.")
                     + Text(verbatim: "\n\n")
                     + Text("With a hardware keyboard: ⌘C becomes Ctrl+C on the remote computer.")
             }

@@ -40,9 +40,10 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
     private var optionTexted = Set<Int>()
     private let haptic = UIImpactFeedbackGenerator(style: .light)
     private lazy var emptyInput = UIView(frame: .zero)
+    private lazy var keyRow = KeyboardKeyRow(model: model)
 
     /// The on-screen keyboard (the session bar's keyboard button). Without it the view stays first responder with an empty input view: a hardware
-    /// keyboard still types. The keys a touch keyboard lacks are the session bar's (SwiftUI, `SessionBar`), no accessory of the keyboard.
+    /// keyboard still types. The keys a touch keyboard lacks lie on top of it (`KeyboardKeyRow`) and, all at once, in the session bar's panel (`SessionBar`).
     var keyboardWanted = false {
         didSet {
             guard keyboardWanted != oldValue else { return }
@@ -546,6 +547,10 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
     override var canBecomeFirstResponder: Bool { true }
 
     override var inputView: UIView? { keyboardWanted ? nil : emptyInput }
+
+    override var inputAccessoryView: UIView? {
+        keyboardWanted && Preferences.showsKeysAtKeyboard ? keyRow : nil
+    }
 
     private var commandIsControl: Bool { model.commandIsControl }
 

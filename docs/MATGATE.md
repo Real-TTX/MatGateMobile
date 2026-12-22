@@ -339,6 +339,9 @@ transparent"). It took over the phone's toolbar and the small bar of 20.12.2026 
 - The whole session page leaves SwiftUI's keyboard area out (`ignoresSafeArea(.keyboard)` on the page): after the keyboard went, SwiftUI kept its height
   (21.12.2026). The input view says where a DOCKED keyboard begins in the window (`SessionModel.keyboardTop`, from the keyboard's notifications; a floating
   iPad keyboard counts as none) and `KeyboardLift` lifts a bar at the bottom and the panels by what it covers.
+- **Keys on the keyboard** (`KeyboardKeyRow`, the keyboard's `inputAccessoryView`; the owner, 22.12.2026: "kann man aber die Tasten auch wieder an der
+  Tastatur anzeigen? Tab usw."): while the on-screen keyboard is up, one scrolling row with the keys of "Anpassen" and the button that sends the keyboard
+  away; 50 points, 42 on a phone held across. Off: Einstellungen › Tastatur "Tasten über der Tastatur" (`keyboard.keysAtKeyboard`).
 - **Tasten**: a panel from the bottom (about half of what the keyboard leaves; its grabber pulled up makes it tall, down closes it) with the keys (sticky
   Strg/Alt/⊞ shown pressed until the next key of the panel or the keyboard – `SessionModel.sticky`/`press`/`tap`), "Anpassen", the keyboard and a cross.
 - **Anpassen** (`BarCustomizeView`): the two buttons of the folded bar and which keys of `SessionBarLayout.catalogue` (MatRemoteCore's `KeyBar` buttons by
@@ -352,7 +355,8 @@ transparent"). It took over the phone's toolbar and the small bar of 20.12.2026 
   the Extended Clipboard got only "notify" and asked for the text later – the Ctrl+V sent right after it reached a Windows server first, which pasted the
   OLD clipboard. Now the text goes unasked ("provide") when the server's caps take it at that size, as TigerVNC's viewer does
   (`VncClient.clipboardUnsolicited`; test `testTextGoesUnaskedToAServerThatTakesItThatWay`). Matgate's C# `VncClipboard` has the same fault (to port).
-- Tests: `SessionModelTests.testTheBarsKeys…`, `…TheClipboardCard…`, `DeskTests.testTheBars…`; the tour `test15SessionBar` (60…67) and the iPad's `test1Light` (`ipad-05b…`: the changed line, the picture as tall as before), the
+- Tests: `SessionModelTests.testTheBarsKeys…`, `…TheClipboardCard…`, `DeskTests.testTheBars…`; the tour `test15SessionBar` (60…67), `KeyRowTests` (68: the keys on the keyboard,
+  upright and across, iPhone and iPad, switched off) and the iPad's `test1Light` (`ipad-05b…`: the changed line, the picture as tall as before), the
   screens in `docs/images/session-bar`. Not checked on a device yet: the buttons beside the island under a finger, the drag, an iPad with a hardware keyboard.
 
 The key bar before (kept for the record; the terminal still has its own, `TerminalKeyBarView`). Defaults from `KeyBar.Defaults()`:
