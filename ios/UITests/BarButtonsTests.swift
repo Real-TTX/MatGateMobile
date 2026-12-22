@@ -185,6 +185,8 @@ final class BarButtonsTests: XCTestCase {
         var before = number("history")
         item("bar.paste").tap()
         check("Einfügen sends the text") { self.number("history") == before + 1 }
+        // iOS's own notice ("MatGate eingesetzt aus …") lies over a bar at the top for about 2.5 seconds and takes the touches
+        if placement == "over" { sleep(4) }
         item("bar.menu").tap()
         check("the arrow unfolds right after Einfügen") { self.item("disconnect").exists }
         sleep(6)
