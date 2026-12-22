@@ -362,7 +362,8 @@ transparent"). It took over the phone's toolbar and the small bar of 20.12.2026 
   OLD clipboard. Now the text goes unasked ("provide") when the server's caps take it at that size, as TigerVNC's viewer does
   (`VncClient.clipboardUnsolicited`; test `testTextGoesUnaskedToAServerThatTakesItThatWay`). Matgate's C# `VncClipboard` has the same fault (to port).
 - Tests: `SessionModelTests.testTheBarsKeys…`, `…TheClipboardCard…`, `DeskTests.testTheBars…`; the tour `test15SessionBar` (60…67), `KeyRowTests` (68: the keys on the keyboard,
-  upright and across, iPhone and iPad, switched off) and the iPad's `test1Light` (`ipad-05b…`: the changed line, the picture as tall as before), the
+  upright and across, iPhone and iPad, switched off), `BarButtonsTests` (every key of that row pressed; the bar beside the picture free above the keyboard AND its row –
+  held across 34 points of air on an iPhone 17e, 12 on a 13 mini, the smallest) and the iPad's `test1Light` (`ipad-05b…`: the changed line, the picture as tall as before), the
   screens in `docs/images/session-bar`. Not checked on a device yet: the buttons beside the island under a finger, the drag, an iPad with a hardware keyboard.
 
 The key bar before (kept for the record; the terminal still has its own, `TerminalKeyBarView`). Defaults from `KeyBar.Defaults()`:
