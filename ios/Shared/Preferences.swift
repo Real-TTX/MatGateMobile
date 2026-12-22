@@ -25,6 +25,11 @@ enum Preferences {
     /// page – otherwise at the bottom edge, with the button that brings the keyboard back; iOS lays it out as the keyboard's accessory. A desktop
     /// session has the session bar instead, which is always there (`SessionBar`, `SessionBarLayout`).
     static let keyBarAlways = "keyboard.keyBarAlways"
+    /// The keys of "Anpassen" (Esc, Tab, Strg …) in a row on top of the on-screen keyboard of a desktop session (`KeyboardKeyRow`; true, the default).
+    static let keysAtKeyboard = "keyboard.keysAtKeyboard"
+    static var showsKeysAtKeyboard: Bool {
+        UserDefaults.standard.object(forKey: keysAtKeyboard) == nil || UserDefaults.standard.bool(forKey: keysAtKeyboard)
+    }
     /// The command key of a hardware keyboard: "ctrl" (⌘C = Ctrl+C) or "win".
     static let cmdKey = "keyboard.cmdKey"
     /// Text of the remote computer may reach the other devices of the person (Universal Clipboard); off: this device only.

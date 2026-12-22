@@ -94,6 +94,38 @@ final class BarButtonsTests: XCTestCase {
         check("the X works at once too") { !self.item("keyPanel").exists }
     }
 
+    /// Every key of the row on the keyboard is pressed, and its last button sends the keyboard away.
+    func testEveryKeyOnTheKeyboard() {
+        open("beside", .portrait)
+        item("bar.keyboard").tap()
+        check("Tastatur opens the keyboard") { self.keyboard }
+        sleep(1)
+        let keys = app.descendants(matching: .button).matching(NSPredicate(format: "identifier BEGINSWITH 'keyRow.' AND identifier != 'keyRow.hideKeyboard'"))
+        let row = app.scrollViews.containing(.button, identifier: "keyRow.esc").firstMatch
+        var ids: [String] = []
+        for _ in 0..<14 {
+            for key in keys.allElementsBoundByIndex where !ids.contains(key.identifier) {
+                guard key.isHittable, key.frame.minX >= row.frame.minX - 2, key.frame.maxX <= row.frame.maxX + 2 else { continue }
+                ids.append(key.identifier)
+                let before = number("keys"), attention = number("attention")
+                key.tap()
+                check("the key \(key.identifier) is pressed", 3) { self.number("keys") == before + 1 }
+                if key.identifier == "keyRow.ctrl-alt-delete" { check("… and goes out as Strg+Alt+Entf") { self.number("attention") == attention + 1 } }
+                if key.identifier == "keyRow.ctrl" { check("… and stays down") { self.number("sticky") == 1 } }
+                if key.identifier == "keyRow.alt" { check("… and stays down too") { self.number("sticky") == 2 } }
+            }
+            if ids.count == keys.count { break }
+            // half a row, held at the end: a swipe runs on and jumps over keys
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            usleep(400_000)
+        }
+        check("all the keys were there: \(ids.count) of \(keys.count)") { ids.count >= 29 && ids.count == keys.count }
+        item("keyRow.hideKeyboard").tap()
+        check("the row's last button sends the keyboard away") { !self.keyboard }
+        check("… and the row with it") { !self.item("keyRow.esc").exists }
+    }
+
     /// Every button of the clipboard's card.
     func testTheClipboardCard() {
         open("beside", .portrait)
@@ -186,6 +218,9 @@ final class BarButtonsTests: XCTestCase {
         item("bar.paste").tap()
         check("Einfügen sends the text") { self.number("history") == before + 1 }
         item("bar.menu").tap()
+        // iOS's own notice ("MatGate eingesetzt aus …") comes up to five seconds after the paste, lies over a bar at the top for about 2.5 and takes the
+        // touch: once more when it is gone. Beside the picture nothing covers the bar, the first touch has to do.
+        if placement == "over", !wait(4, { self.item("disconnect").exists }) { sleep(3); item("bar.menu").tap() }
         check("the arrow unfolds right after Einfügen") { self.item("disconnect").exists }
         sleep(6)
 
@@ -293,11 +328,19 @@ final class BarButtonsTests: XCTestCase {
         return keys.exists && keys.frame.minY < app.windows.firstMatch.frame.height - 60
     }
 
-    /// Not only "hittable": not behind the keyboard, which XCUITest does not see as something in front.
+    /// Where the keyboard begins, with the row of keys on top of it (`KeyboardKeyRow`), which is no part of the keyboard's own frame.
+    private var keyboardTop: CGFloat {
+        let row = item("keyRow.hideKeyboard"), top = app.keyboards.firstMatch.frame.minY
+        return row.exists ? min(top, row.frame.minY) : top
+    }
+
+    /// Not only "hittable": all of it above the keyboard and its row of keys, which XCUITest does not see as something in front.
     private func reachable(_ id: String) -> Bool {
         let button = item(id)
         guard button.exists, button.isHittable else { return false }
-        return !keyboard || button.frame.midY < app.keyboards.firstMatch.frame.minY
+        guard keyboard else { return true }
+        print("ROOM \(where_) | \(id) ends at \(Int(button.frame.maxY)), the keyboard begins at \(Int(keyboardTop))")
+        return button.frame.maxY <= keyboardTop + 1
     }
 
     private func touch(_ element: XCUIElement, dx: CGFloat, dy: CGFloat) {
