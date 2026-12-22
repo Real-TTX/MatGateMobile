@@ -320,17 +320,23 @@ Leisten … ich dachte man nimmt die obere … wenn man es nicht benutzt sieht m
 transparent"). It took over the phone's toolbar and the small bar of 20.12.2026 (which had replaced the key bar below, the keyboard's
 `inputAccessoryView`). Never hidden:
 - **Folded**: three buttons – unfold (`bar.menu`), the keyboard and paste (the last two chosen in "Anpassen": `sessionBar.left`/`.second`). Paste is iOS's
-  own `PasteButton`: one tap puts the text on the computer's clipboard and presses Strg+V there, without the question "Allow paste?"; a session without
+  own paste control (`BarPasteControl`, a `UIPasteControl` over the button's whole place – SwiftUI's `PasteButton` is smaller than its place): one tap puts the text on the computer's clipboard and presses Strg+V there, without the question "Allow paste?"; a session without
   a clipboard gets the text typed (`SessionModel.pasteOrType`). It has to stay opaque: iOS ignores a paste button that is hard to see.
 - **Unfolded** (`SessionModel.controlsShown`; a tap on the arrow or three fingers): above, what the toolbar had – library, sessions, the state, display,
-  disconnect –, below the actions – keys, clipboard, pointer, whole picture, Strg+Alt+Entf (`SessionBarLayout.others`). It folds itself 5 s after the last
-  use while the session is live.
+  disconnect –, below the actions – keys, clipboard, pointer, whole picture, Strg+Alt+Entf (`SessionBarLayout.others`). It folds itself 8 s after the last
+  use while the session is live, not while the display panel or the list of the sessions is open (a popover, no `Menu`: nobody is told that one is open).
+- **Every button has to work** (22.12.2026, the owner: "die Buttons funktionieren teilweise nicht – check nochmal alle"): 44 points for a finger, all of it
+  touched (`BarCell`; in the unfolded line they share the width, 30 to 48); "Ganzes Bild" is grey while the picture is whole (`SessionModel.zoomed`); the
+  pointer's way and Strg+Alt+Entf are said for a moment (`SessionBarState.say`); a tap that slips up to 20 points is no drag; at the edge the folded bar lies
+  at iOS's own gestures wait (`barEdges`, `defersSystemGestures`). `BarButtonsTests` presses every one once and asks for what it does – in both placements,
+  upright and across both ways, with the keyboard up, 14 to 17 points beside the middle –, every key, the clipboard's card, the sessions' list, the iPad's line.
 - **Two placements** (`BarPlacement`, `Preferences.barPlacement`; Einstellungen › Bildschirm and the display panel):
   - *Über dem Bild* (the iPhone's default): a half transparent capsule (`BarGlass`) at the top, draggable to any edge (`SessionBarLayout.snap`; on an iPhone with a home button held upright 18 points below the edge – nearer, a drag of it pulls the notification centre down –; the
     defaults `sessionBar.at`/`.along` – new names, so a place kept from the small bar does not count); at the bottom it unfolds upwards and sits above the
     keyboard.
   - *Neben dem Bild* (the iPad's default): on the phone `SessionBarStrip` in the safe area the picture leaves free anyway – upright left and right of the
-    Dynamic Island, held across above and below it at the leading side (`BarStrip.of` the safe area) –, so the picture gives nothing away; without an
+    Dynamic Island, held across above and below it at the leading side (`BarStrip.of` the safe area; while the keyboard is up all three above it: below it they lay behind
+    the keyboard, and nothing sent it away any more) –, so the picture gives nothing away; without an
     island (a home button, a narrow iPad window) a line of 44 points above the picture. With "Sicherer Bereich" off the picture still leaves the bar's side
     free (`BarStrip.free`). On the iPad ONE line above the picture (`SessionScreen.padBar`, 44 points; the owner, 21.12.2026: "nur die obere Leiste
     verkleinert das Bild … nur eine Leiste, die sich halt verändert") in place of the tab strip and the header below it: from 860 points on the tabs, the
