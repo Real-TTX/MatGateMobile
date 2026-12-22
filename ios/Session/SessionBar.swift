@@ -3,199 +3,172 @@ import MatRemoteCore
 import SwiftUI
 import UIKit
 
-/// The session bar (docs/MATGATE.md › 7; owner 20.12.2026: "eine Leiste … die soll nicht weggehen sondern nur kleiner werden. Und man kann
-/// Konfigurieren was die anzeigt"): always over the picture, never hidden. Small, it is a capsule of the system's material – "Menü" in the middle, a
-/// side on each hand (by default the keyboard and the clipboard; "Anpassen" chooses) – that can be dragged to any edge (remembered) and sits above
-/// the keyboard while it is up. "Menü" makes it wide: a panel from the bottom with the keys a touch keyboard lacks (sticky Strg/Alt until the next
-/// key), "Maus wie Trackpad", "Ganzes Bild" and the small bar again with "Kleiner". The clipboard side opens the clipboard's card: "Zum PC",
-/// "Aufs iPhone", the last texts both ways, "Als Tastendrücke eintippen". It replaced the key bar that was the keyboard's accessory and went with it.
-struct SessionBarHost: View {
+/// The session bar (docs/MATGATE.md › 7; owner 21.12.2026: "jetzt haben wir zwei Leisten … ich dachte man nimmt die obere"): the ONE bar of a desktop
+/// session. Folded it has three buttons – unfold, and by default the keyboard and paste – half transparent; unfolded it has what the toolbar had
+/// (library, sessions, the state, display, disconnect) and the actions of the session (keys, clipboard, pointer, whole picture, Strg+Alt+Entf), and folds
+/// itself again when nobody uses it. Two placements (`BarPlacement`): over the picture (draggable to any edge) or beside it – on a phone in the space
+/// around the Dynamic Island (or the notch), which the picture does not use anyway; a phone without one gives it a line of its own.
+@MainActor
+@Observable
+final class SessionBarState {
+    enum Panel: Equatable { case keys, clipboard }
+
+    /// The keys or the clipboard's card, open from the bottom.
+    var panel: Panel?
+    var tall = false
+    var customizing = false
+    var layout = SessionBarLayout.load(.standard) {
+        didSet { if layout != oldValue { layout.save(.standard) } }
+    }
+}
+
+/// Where the bar beside the picture sits on the phone.
+enum BarStrip: Equatable {
+    /// Upright, the safe area above the picture: left and right of the island.
+    case earsTop(CGFloat)
+    /// Held across, the safe area at the leading side: above and below the island.
+    case earsLeading(CGFloat)
+    /// No island: a line of its own above the picture.
+    case line
+
+    static let lineHeight: CGFloat = 44
+    /// The island (126 points) with air; the wide notch of the first Face ID phones takes what is left.
+    static let islandGap: CGFloat = 134
+
+    static func of(_ insets: EdgeInsets) -> BarStrip {
+        if insets.top >= 44 { return .earsTop(insets.top) }
+        if insets.leading >= 44 { return .earsLeading(insets.leading) }
+        return .line
+    }
+
+    /// The edges the picture may fill when the safe area is off: never the bar's.
+    var free: Edge.Set {
+        switch self {
+        case .earsTop: return [.horizontal, .bottom]
+        case .earsLeading: return [.top, .bottom, .trailing]
+        case .line: return [.horizontal, .bottom]
+        }
+    }
+}
+
+// MARK: - the buttons
+
+/// The button that unfolds and folds the bar.
+struct BarUnfoldButton: View {
     @Bindable var model: SessionModel
-    /// The phone's full screen (else the iPad's detail or a window of its own).
-    let phone: Bool
-
-    enum Mode: Equatable { case compact, keys, clipboard }
-
-    @State private var mode = Mode.compact
-    @State private var layout = SessionBarLayout.load(.standard)
-    @State private var drag: CGPoint?
-    @State private var barSize = CGSize(width: 180, height: 50)
-    @State private var customizing = false
-    @State private var tall = false
-
-    private var german: Bool { (Bundle.main.preferredLocalizations.first ?? "en").hasPrefix("de") }
+    /// The bar sits at the bottom: it unfolds upwards.
+    var upwards = false
+    var width: CGFloat = 40
+    /// Its symbols folded and unfolded, when it does not unfold up or down.
+    var symbols: (String, String)?
 
     var body: some View {
-        GeometryReader { proxy in
-            let size = proxy.size
-            ZStack {
-                switch mode {
-                case .compact:
-                    capsule(vertical: drag == nil && layout.edge.vertical)
-                        .onGeometryChange(for: CGSize.self) { $0.size } action: { barSize = $0 }
-                        .position(drag ?? SessionBarLayout.centre(edge: layout.edge, position: layout.position, barSize: barSize, in: size))
-                        .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .named("sessionBarArea"))
-                            .onChanged { value in drag = value.location }
-                            .onEnded { value in
-                                let snapped = SessionBarLayout.snap(value.location, in: size)
-                                withAnimation(.spring(duration: 0.3)) {
-                                    layout.edge = snapped.edge
-                                    layout.position = snapped.position
-                                    drag = nil
-                                }
-                                layout.save(.standard)
-                            })
-                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
-                case .keys:
-                    panel(height: size.height, width: size.width) { keyPanel }
-                case .clipboard:
-                    panel(height: size.height, width: size.width) {
-                        ClipboardPanel(model: model) { close() }
-                    }
-                }
-            }
-            .frame(width: size.width, height: size.height)
-        }
-        .coordinateSpace(name: "sessionBarArea")
-        .animation(.spring(duration: 0.3), value: mode)
-        .sheet(isPresented: $customizing) {
-            BarCustomizeView(layout: $layout)
-        }
-        .onChange(of: layout) { _, value in value.save(.standard) }
-        .onChange(of: customizing) { _, open in
-            if !open { model.refocusKeyboard() }
-        }
-    }
-
-    private func close() {
-        withAnimation(.spring(duration: 0.3)) { mode = .compact }
-        tall = false
-        model.refocusKeyboard()
-    }
-
-    // MARK: - the small bar
-
-    /// Menü in the middle, a side on each hand; upright at a side edge. Watching only: what the session is, and – a desk session that may – "Steuerung
-    /// anfordern".
-    @ViewBuilder
-    private func capsule(vertical: Bool) -> some View {
-        let stack = vertical ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
-        stack {
-            if model.isWatchOnly {
-                watching
-            } else {
-                slotButton(layout.left)
-                menuButton(title: "More", systemImage: "chevron.up", id: "bar.menu") { mode = .keys }
-                slotButton(layout.right)
-            }
-        }
-        .padding(5)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.28), radius: 10, y: 3)
-        .environment(\.colorScheme, .dark)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("sessionBar")
-    }
-
-    @ViewBuilder
-    private var watching: some View {
-        Label(model.target.kind == .desk ? String(localized: "View only") : String(localized: "Watch only"), systemImage: "eye")
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 12)
-            .frame(height: 40)
-            .accessibilityIdentifier("bar.watching")
-        if model.canRequestControl {
-            Button {
-                model.requestControl()
-            } label: {
-                Label("Request control", systemImage: "hand.raised")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 12)
-                    .frame(height: 40)
-                    .background(MatTheme.gate, in: Capsule())
-                    .foregroundStyle(.white)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("bar.requestControl")
-        } else if model.controlRequested {
-            Label("Asked…", systemImage: "hourglass")
-                .font(.subheadline)
-                .padding(.horizontal, 12)
-                .frame(height: 40)
-        }
-    }
-
-    private func menuButton(title: LocalizedStringKey, systemImage: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: systemImage)
-                    .font(.footnote.weight(.bold))
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-            }
-            .padding(.horizontal, 14)
-            .frame(height: 40)
-            .background(.white.opacity(0.14), in: Capsule())
-            .contentShape(Capsule())
+        Button {
+            withAnimation(.spring(duration: 0.3)) { model.controlsShown.toggle() }
+        } label: {
+            Image(systemName: symbol)
+                .font(.body.weight(.semibold))
+                .frame(width: width, height: 40)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.primary)
-        .accessibilityIdentifier(id)
+        .accessibilityLabel(model.controlsShown ? Text("Smaller") : Text("Show the toolbar"))
+        .accessibilityIdentifier("bar.menu")
     }
 
-    @ViewBuilder
-    private func slotButton(_ slot: BarSlot) -> some View {
+    private var symbol: String {
+        if let symbols { return model.controlsShown ? symbols.1 : symbols.0 }
+        return model.controlsShown != upwards ? "chevron.up" : "chevron.down"
+    }
+}
+
+/// One action of the bar.
+struct BarSlotButton: View {
+    let slot: BarSlot
+    @Bindable var model: SessionModel
+    let bar: SessionBarState
+    var width: CGFloat = 40
+    /// It was used: the bar stays unfolded a while longer.
+    var used: () -> Void = {}
+
+    var body: some View {
         switch slot {
         case .none:
             EmptyView()
+        case .paste:
+            // iOS's own button: it hands over the clipboard without the question "Allow paste?" – so it keeps its own look (opaque)
+            PasteButton(payloadType: String.self) { strings in
+                let text = strings.joined(separator: "\n")
+                Task { @MainActor in
+                    model.pasteOrType(text)
+                    used()
+                }
+            }
+            .labelStyle(.iconOnly)
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
+            .tint(Color(white: 0.32))
+            .frame(minWidth: width, minHeight: 40)
+            .accessibilityIdentifier("bar.paste")
         default:
             Button {
-                perform(slot)
+                perform()
+                used()
             } label: {
-                Image(systemName: symbol(slot))
+                Image(systemName: symbol)
                     .font(.body.weight(.medium))
-                    .frame(width: 44, height: 40)
+                    .frame(width: width, height: 40)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.primary)
-            .accessibilityLabel(Text(slotTitle(slot, active: true)))
+            .accessibilityLabel(Text(title))
             .accessibilityIdentifier("bar." + slot.rawValue)
         }
     }
 
-    private func perform(_ slot: BarSlot) {
+    private func perform() {
         switch slot {
         case .keyboard: model.keyboardShown.toggle()
-        case .clipboard: mode = .clipboard
+        case .keys: open(.keys)
+        case .clipboard: open(.clipboard)
         case .pointer: model.pointerMode = model.pointerMode == .touchpad ? .direct : .touchpad
         case .wholePicture: model.resetZoom()
         case .secureAttention: model.secureAttention()
-        case .none: break
+        case .paste, .none: break
         }
     }
 
-    private func symbol(_ slot: BarSlot) -> String {
+    private func open(_ panel: SessionBarState.Panel) {
+        withAnimation(.spring(duration: 0.3)) {
+            bar.panel = bar.panel == panel ? nil : panel
+            if bar.panel != nil { model.controlsShown = false }
+        }
+        if bar.panel == nil { model.refocusKeyboard() }
+    }
+
+    private var symbol: String {
         switch slot {
         case .keyboard: return model.keyboardShown ? "keyboard.chevron.compact.down" : "keyboard"
-        case .clipboard: return "doc.on.clipboard"
+        case .paste: return "doc.on.clipboard"
+        case .keys: return "command"
+        case .clipboard: return "list.clipboard"
         case .pointer: return model.pointerMode == .touchpad ? "rectangle.and.hand.point.up.left" : "hand.point.up.left"
         case .wholePicture: return "arrow.down.right.and.arrow.up.left"
-        case .secureAttention: return "command"
+        case .secureAttention: return "lock.shield"
         case .none: return ""
         }
     }
 
-    /// What a side does, in words (the button's label; "Anpassen" lists them).
-    private func slotTitle(_ slot: BarSlot, active: Bool) -> String {
-        if slot == .keyboard && active && model.keyboardShown { return String(localized: "Hide keyboard") }
-        return Self.title(slot)
+    private var title: String {
+        slot == .keyboard && model.keyboardShown ? String(localized: "Hide keyboard") : Self.title(slot)
     }
 
+    /// What an action does, in words ("Anpassen" lists them).
     static func title(_ slot: BarSlot) -> String {
         switch slot {
         case .keyboard: return String(localized: "Keyboard")
+        case .paste: return String(localized: "Paste")
+        case .keys: return String(localized: "Keys")
         case .clipboard: return String(localized: "Clipboard")
         case .pointer: return String(localized: "Mouse / touch")
         case .wholePicture: return String(localized: "Whole picture")
@@ -203,12 +176,252 @@ struct SessionBarHost: View {
         case .none: return String(localized: "Nothing")
         }
     }
+}
 
-    // MARK: - the wide bar
+/// The two chosen buttons of the folded bar; watching only: what the session is, and – a desk session that may – "Steuerung anfordern".
+struct BarFoldedButtons: View {
+    @Bindable var model: SessionModel
+    let bar: SessionBarState
+    var width: CGFloat = 40
+    /// No room for words (beside the island, upright at a side).
+    var narrow = false
+    var used: () -> Void = {}
+
+    var body: some View {
+        if model.isWatchOnly {
+            let words = model.target.kind == .desk ? String(localized: "View only") : String(localized: "Watch only")
+            Group {
+                if narrow {
+                    Image(systemName: "eye").frame(width: width, height: 40)
+                } else {
+                    Label(words, systemImage: "eye").font(.subheadline.weight(.medium)).padding(.horizontal, 8).frame(height: 40)
+                }
+            }
+            .accessibilityLabel(Text(verbatim: words))
+            .accessibilityIdentifier("bar.watching")
+            if model.canRequestControl {
+                Button { model.requestControl() } label: {
+                    Group {
+                        if narrow {
+                            Image(systemName: "hand.raised").frame(width: width, height: 34)
+                        } else {
+                            Label("Request control", systemImage: "hand.raised").font(.subheadline.weight(.semibold)).padding(.horizontal, 12).frame(height: 34)
+                        }
+                    }
+                    .background(MatTheme.gate, in: Capsule())
+                    .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Request control"))
+                .accessibilityIdentifier("bar.requestControl")
+            } else if model.controlRequested {
+                Image(systemName: "hourglass").frame(width: width, height: 40).accessibilityLabel(Text("Asked…"))
+            }
+        } else {
+            BarSlotButton(slot: bar.layout.left, model: model, bar: bar, width: width, used: used)
+            BarSlotButton(slot: bar.layout.right, model: model, bar: bar, width: width, used: used)
+        }
+    }
+}
+
+/// The actions the folded bar does not show.
+struct BarMoreButtons: View {
+    @Bindable var model: SessionModel
+    let bar: SessionBarState
+    var width: CGFloat = 36
+    var used: () -> Void = {}
+
+    var body: some View {
+        ForEach(slots, id: \.self) { slot in
+            BarSlotButton(slot: slot, model: model, bar: bar, width: width, used: used)
+        }
+    }
+
+    private var slots: [BarSlot] {
+        if model.isWatchOnly { return [.wholePicture] }
+        let attention = model.capabilities.contains(.secureAttention) || model.target.protocolKind == .rdp
+        return bar.layout.others.filter { $0 != .secureAttention || attention }
+    }
+}
+
+// MARK: - beside the picture
+
+/// The folded bar beside the picture on the phone: around the island, or a line of its own.
+struct SessionBarStrip: View {
+    @Bindable var model: SessionModel
+    let bar: SessionBarState
+    let strip: BarStrip
+    var used: () -> Void = {}
+
+    var body: some View {
+        Group {
+            switch strip {
+            case .earsTop(let height):
+                HStack(spacing: 0) {
+                    BarUnfoldButton(model: model, width: 36)
+                    Spacer(minLength: 0)
+                    BarFoldedButtons(model: model, bar: bar, width: 36, narrow: true, used: used)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: height)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .ignoresSafeArea(.container, edges: .top)
+            case .earsLeading(let width):
+                VStack(spacing: 2) {
+                    BarUnfoldButton(model: model)
+                    Spacer(minLength: BarStrip.islandGap)
+                    BarFoldedButtons(model: model, bar: bar, narrow: true, used: used)
+                }
+                .padding(.vertical, 14)
+                .frame(width: width)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .ignoresSafeArea(.container, edges: [.leading, .vertical])
+            case .line:
+                HStack(spacing: 4) {
+                    BarUnfoldButton(model: model)
+                    Spacer(minLength: 0)
+                    BarFoldedButtons(model: model, bar: bar, used: used)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: BarStrip.lineHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+        }
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sessionBar")
+    }
+}
+
+// MARK: - over the picture
+
+/// What lies over the picture: the bar itself when it is placed there, the unfolded bar, and the panels from the bottom (keys, clipboard).
+struct SessionBarHost<Tools: View>: View {
+    @Bindable var model: SessionModel
+    let bar: SessionBarState
+    /// The bar beside the picture is somebody else's (`SessionBarStrip`, the iPad's header): here only what unfolds.
+    let placement: BarPlacement
+    /// The phone's strip beside the picture; nil on the iPad, whose header has every action already.
+    let strip: BarStrip?
+    /// How far the folded bar keeps from the upper edge (`SessionScreen.barTop`).
+    var topInset: CGFloat = 6
+    var used: () -> Void = {}
+    /// The upper line of the unfolded bar: library, sessions, the state, display, disconnect.
+    @ViewBuilder let tools: () -> Tools
+
+    /// Reset by itself, also when the system takes the touch away: the bar never stays where the finger was lost.
+    @GestureState(resetTransaction: Transaction(animation: .spring(duration: 0.3))) private var drag: CGPoint?
+    @State private var barSize = CGSize(width: 140, height: 46)
+
+    private var german: Bool { (Bundle.main.preferredLocalizations.first ?? "en").hasPrefix("de") }
+    private var edge: BarEdge { bar.layout.edge }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            ZStack {
+                if placement == .over {
+                    // at the bottom the panels take its place
+                    if bar.panel == nil || edge != .bottom {
+                        if model.controlsShown {
+                            unfolded(withFolded: true)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge == .bottom ? .bottom : .top)
+                        } else {
+                            folded(in: size)
+                        }
+                    }
+                } else if let strip, model.controlsShown {
+                    unfolded(withFolded: false)
+                        .padding(.top, strip == .line ? BarStrip.lineHeight : 0)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
+                switch bar.panel {
+                case .keys:
+                    panel(height: size.height, width: size.width) { keyPanel }
+                case .clipboard:
+                    panel(height: size.height, width: size.width) { ClipboardPanel(model: model) { close() } }
+                case nil:
+                    EmptyView()
+                }
+            }
+            .frame(width: size.width, height: size.height)
+        }
+        .coordinateSpace(name: "sessionBarArea")
+        .animation(.spring(duration: 0.3), value: bar.panel)
+        .sheet(isPresented: Bindable(bar).customizing) {
+            BarCustomizeView(layout: Bindable(bar).layout)
+        }
+        .onChange(of: bar.customizing) { _, open in
+            if !open { model.refocusKeyboard() }
+        }
+    }
+
+    private func close() {
+        withAnimation(.spring(duration: 0.3)) { bar.panel = nil }
+        bar.tall = false
+        model.refocusKeyboard()
+    }
+
+    /// Three buttons, half transparent; upright at a side edge, dragged to any.
+    private func folded(in size: CGSize) -> some View {
+        let vertical = drag == nil && edge.vertical
+        let stack = vertical ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        return stack {
+            BarUnfoldButton(model: model, upwards: edge == .bottom)
+            BarFoldedButtons(model: model, bar: bar, narrow: vertical, used: used)
+        }
+        .padding(vertical ? .vertical : .horizontal, 6)
+        .padding(vertical ? .horizontal : .vertical, 1)
+        .modifier(BarGlass(shape: Capsule(), strong: false))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sessionBar")
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { barSize = $0 }
+        .position(drag ?? SessionBarLayout.centre(edge: edge, position: bar.layout.position, barSize: barSize, in: size,
+                                                         inset: edge == .top ? topInset : 6))
+        .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .named("sessionBarArea"))
+            .updating($drag) { value, location, _ in location = value.location }
+            .onEnded { value in
+                let snapped = SessionBarLayout.snap(value.location, in: size)
+                withAnimation(.spring(duration: 0.3)) {
+                    bar.layout.edge = snapped.edge
+                    bar.layout.position = snapped.position
+                }
+            })
+        .transition(.opacity)
+    }
+
+    /// The unfolded bar: the session above, its actions below.
+    private func unfolded(withFolded: Bool) -> some View {
+        VStack(spacing: 2) {
+            tools()
+            HStack(spacing: 2) {
+                if withFolded {
+                    BarUnfoldButton(model: model, upwards: edge == .bottom, width: 36)
+                    BarFoldedButtons(model: model, bar: bar, width: 36, narrow: true, used: used)
+                    Divider().frame(height: 22).padding(.horizontal, 2)
+                }
+                BarMoreButtons(model: model, bar: bar, used: used)
+                Spacer(minLength: 0)
+                DeskModeLabel(model: model)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .frame(maxWidth: 520)
+        .modifier(BarGlass(shape: RoundedRectangle(cornerRadius: 22, style: .continuous), strong: true))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sessionBar")
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .transition(.move(edge: edge == .bottom && withFolded ? .bottom : .top).combined(with: .opacity))
+    }
+
+    // MARK: - the panels
 
     /// A panel from the bottom: about half of what the keyboard leaves (the picture stays in sight above it); its grabber pulled up makes it tall.
     private func panel<Content: View>(height: CGFloat, width: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
-        let medium = min(max(height * 0.52, 240), 420)
+        let medium = min(max(height * 0.52, 240), 420, height)
         let large = max(medium, height * 0.88)
         return VStack(spacing: 0) {
             Capsule()
@@ -220,10 +433,10 @@ struct SessionBarHost: View {
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 8).onEnded { value in
                     if value.translation.height < -30 {
-                        withAnimation(.spring(duration: 0.3)) { tall = true }
+                        withAnimation(.spring(duration: 0.3)) { bar.tall = true }
                     } else if value.translation.height > 30 {
-                        if tall {
-                            withAnimation(.spring(duration: 0.3)) { tall = false }
+                        if bar.tall {
+                            withAnimation(.spring(duration: 0.3)) { bar.tall = false }
                         } else {
                             close()
                         }
@@ -233,7 +446,7 @@ struct SessionBarHost: View {
             content()
         }
         .frame(maxWidth: min(width, 640))
-        .frame(height: tall ? large : medium)
+        .frame(height: bar.tall ? large : medium)
         .background(.regularMaterial, in: UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22, style: .continuous))
         .shadow(color: .black.opacity(0.3), radius: 14, y: -2)
         .environment(\.colorScheme, .dark)
@@ -243,61 +456,46 @@ struct SessionBarHost: View {
 
     private var keyPanel: some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 14) {
                 Text("Keys")
                     .font(.headline)
                 Spacer()
-                Button("Customize") { customizing = true }
+                Button("Customize") { bar.customizing = true }
                     .font(.subheadline.weight(.semibold))
                     .accessibilityIdentifier("bar.customize")
+                Button {
+                    model.keyboardShown.toggle()
+                } label: {
+                    Image(systemName: model.keyboardShown ? "keyboard.chevron.compact.down" : "keyboard")
+                        .frame(width: 34, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(model.keyboardShown ? Text("Hide keyboard") : Text("Keyboard"))
+                .accessibilityIdentifier("panel.keyboard")
+                Button {
+                    close()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title3)
+                        .symbolRenderingMode(.hierarchical)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Close"))
+                .accessibilityIdentifier("panel.close")
             }
             .padding(.horizontal, 18)
             .padding(.bottom, 8)
 
             ScrollView {
-                VStack(spacing: 14) {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 8)], spacing: 8) {
-                        ForEach(layout.shownKeys(de: german), id: \.id) { key in
-                            keyButton(key)
-                        }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 8)], spacing: 8) {
+                    ForEach(bar.layout.shownKeys(de: german), id: \.id) { key in
+                        keyButton(key)
                     }
-                    .padding(.horizontal, 14)
-
-                    VStack(spacing: 0) {
-                        Toggle(isOn: Binding(get: { model.pointerMode == .touchpad },
-                                             set: { model.pointerMode = $0 ? .touchpad : .direct })) {
-                            Label("Mouse like a trackpad", systemImage: "rectangle.and.hand.point.up.left")
-                        }
-                        .padding(.vertical, 10)
-                        .accessibilityIdentifier("bar.trackpad")
-                        Divider()
-                        Button {
-                            model.resetZoom()
-                        } label: {
-                            Label("Whole picture", systemImage: "arrow.down.right.and.arrow.up.left")
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.vertical, 12)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("bar.wholePicture")
-                    }
-                    .padding(.horizontal, 14)
-                    .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .padding(.horizontal, 14)
                 }
-                .padding(.bottom, 10)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 12)
             }
-
-            // the small bar again: "Kleiner"
-            HStack(spacing: 2) {
-                slotButton(layout.left)
-                menuButton(title: "Smaller", systemImage: "chevron.down", id: "bar.smaller") { close() }
-                slotButton(layout.right)
-            }
-            .padding(5)
-            .background(.white.opacity(0.08), in: Capsule())
-            .padding(.vertical, 8)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("keyPanel")
@@ -323,6 +521,51 @@ struct SessionBarHost: View {
         .accessibilityLabel(Text(verbatim: key.title))
         .accessibilityAddTraits(down ? .isSelected : [])
         .accessibilityIdentifier("key." + key.id)
+    }
+}
+
+/// The bar's look over the picture: half transparent, white on a dark tint that keeps the symbols readable over a white window too.
+struct BarGlass<S: InsettableShape>: ViewModifier {
+    let shape: S
+    /// Unfolded: more in it to read.
+    let strong: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(.white)
+            .background {
+                shape.fill(.ultraThinMaterial).opacity(strong ? 0.8 : 0.45)
+                shape.fill(.black.opacity(strong ? 0.35 : 0.3))
+            }
+            .overlay(shape.strokeBorder(.white.opacity(0.16), lineWidth: 0.5))
+            .contentShape(shape)
+            .environment(\.colorScheme, .dark)
+    }
+}
+
+/// A desk session's mode; a session that only watches.
+struct DeskModeLabel: View {
+    let model: SessionModel
+
+    var body: some View {
+        if model.target.kind == .desk, let mode = model.deskMode {
+            let label = Label(mode == "view" ? "View only" : "Control", systemImage: mode == "view" ? "eye" : "cursorarrow.click.2")
+                .font(.footnote.weight(.semibold))
+                .lineLimit(1)
+            ViewThatFits(in: .horizontal) {
+                label.labelStyle(.titleAndIcon).fixedSize()
+                label.labelStyle(.iconOnly)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(mode == "view" ? AnyShapeStyle(.orange.opacity(0.25)) : AnyShapeStyle(MatTheme.gate.opacity(0.3)), in: Capsule())
+            .accessibilityIdentifier("deskMode")
+        } else if model.isWatchOnly && model.target.kind != .desk {
+            Label("Watch only", systemImage: "eye")
+                .font(.footnote)
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -489,18 +732,18 @@ struct BarCustomizeView: View {
         NavigationStack {
             List {
                 Section {
-                    Picker("Left", selection: $layout.left) {
-                        ForEach(BarSlot.allCases, id: \.self) { Text(SessionBarHost.title($0)).tag($0) }
+                    Picker("First button", selection: $layout.left) {
+                        ForEach(BarSlot.allCases, id: \.self) { Text(BarSlotButton.title($0)).tag($0) }
                     }
                     .accessibilityIdentifier("customize.left")
-                    Picker("Right", selection: $layout.right) {
-                        ForEach(BarSlot.allCases, id: \.self) { Text(SessionBarHost.title($0)).tag($0) }
+                    Picker("Second button", selection: $layout.right) {
+                        ForEach(BarSlot.allCases, id: \.self) { Text(BarSlotButton.title($0)).tag($0) }
                     }
                     .accessibilityIdentifier("customize.right")
                 } header: {
                     Text("Small bar")
                 } footer: {
-                    Text("“More” stays in the middle. Drag the small bar to any edge of the picture.")
+                    Text("The arrow unfolds the bar. Over the picture you can drag it to any edge.")
                 }
 
                 Section {

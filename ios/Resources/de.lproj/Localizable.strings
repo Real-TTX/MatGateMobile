@@ -218,6 +218,7 @@
 "Reconnecting…" = "Verbinde neu …";
 "The session was paused while MatGate was in the background." = "Die Sitzung wurde angehalten, während MatGate im Hintergrund war.";
 "Reconnect" = "Neu verbinden";
+"Paste" = "Einfügen";
 "Close" = "Schließen";
 "Display" = "Anzeige";
 "Whole picture" = "Ganzes Bild";
@@ -367,15 +368,20 @@
 "%lld results" = "%lld Ergebnisse";
 
 /* Session bar (docs/MATGATE.md › 7) */
-"More" = "Menü";
 "Smaller" = "Kleiner";
 "Keys" = "Tasten";
 "Customize" = "Anpassen";
-"Mouse like a trackpad" = "Maus wie Trackpad";
 "Mouse / touch" = "Maus / Touch";
 "Nothing" = "Nichts";
 "Small bar" = "Kleine Leiste";
-"“More” stays in the middle. Drag the small bar to any edge of the picture." = "„Menü“ bleibt in der Mitte. Die kleine Leiste kannst du an jeden Rand des Bilds ziehen.";
+"The arrow unfolds the bar. Over the picture you can drag it to any edge." = "Der Pfeil klappt die Leiste aus. Über dem Bild kannst du sie an jeden Rand ziehen.";
+"First button" = "Erster Knopf";
+"Second button" = "Zweiter Knopf";
+"Bar" = "Leiste";
+"Session bar" = "Leiste der Sitzung";
+"Over the picture" = "Über dem Bild";
+"Beside the picture" = "Neben dem Bild";
+"Session bar: over the picture, half transparent – or beside it, around the Dynamic Island, so it covers nothing. Without an island the picture gets a little smaller." = "Leiste der Sitzung: halb durchsichtig über dem Bild – oder daneben, rund um die Dynamic Island, dann verdeckt sie nichts. Ohne Dynamic Island wird das Bild etwas kleiner.";
 "Reset" = "Zurücksetzen";
 "Request control" = "Steuerung anfordern";
 "Asked…" = "Angefragt …";
@@ -389,7 +395,7 @@
 "Recent" = "Zuletzt";
 "The clipboard of a desk session comes later. Typing works." = "Die Zwischenablage einer Desk-Sitzung kommt später. Eintippen geht.";
 "This session has no clipboard. Typing works." = "Diese Sitzung hat keine Zwischenablage. Eintippen geht.";
-"A desktop session always has its bar – small, or wide with the keys after “More”. Always show the key bar: the terminal's, with the keyboard right above it, without it at the bottom edge." = "Eine Desktop-Sitzung hat ihre Leiste immer – klein, oder breit mit den Tasten nach „Menü“. Tastenleiste immer zeigen: die des Terminals, mit Tastatur direkt darüber, ohne am unteren Rand.";
+"A desktop session always has its bar (Screen › Session bar). Always show the key bar: the terminal's, with the keyboard right above it, without it at the bottom edge." = "Eine Desktop-Sitzung hat ihre Leiste immer (Bildschirm › Leiste der Sitzung). Tastenleiste immer zeigen: die des Terminals, mit Tastatur direkt darüber, ohne am unteren Rand.";
 
 /* Desk (docs/MATGATE.md › 18) */
 "Desk" = "Desk";

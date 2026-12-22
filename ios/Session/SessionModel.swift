@@ -110,7 +110,7 @@ final class SessionModel: Identifiable, ScreenHost {
     /// (`KeyboardLift`) - after the keyboard went, SwiftUI kept its height (the bar stayed half way up, the picture short by the keyboard;
     /// 21.12.2026).
     var keyboardTop: CGFloat?
-    /// The toolbar is shown (the session bar always is).
+    /// The session bar is unfolded (folded it is always there).
     var controlsShown = true
     /// Modifiers pressed sticky on the bar's keys (Strg, Alt): down with the next key – of the bar or the keyboard –, then let go.
     private(set) var sticky: [KeyCode] = []
@@ -612,6 +612,15 @@ final class SessionModel: Identifiable, ScreenHost {
         guard !isWatchOnly, phase == .live, !text.isEmpty else { return }
         backend?.setClipboard(text, paste: paste)
         remember(ClipboardItem(text: text, toComputer: true))
+    }
+
+    /// The bar's paste button: this device's text onto the computer's clipboard and Strg+V there; a session without a clipboard gets it typed.
+    func pasteOrType(_ text: String) {
+        if canUseClipboard {
+            sendClipboard(text, paste: true)
+        } else {
+            typeText(text)
+        }
     }
 
     /// "Als Tastendrücke eintippen": the text as typing, for a place where pasting does not work (a sign-in screen): a line break is Enter, a tab

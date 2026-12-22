@@ -34,7 +34,7 @@ enum DebugHooks {
             // the terminal's text size of an earlier run is not the demo's
             UserDefaults.standard.removeObject(forKey: TerminalModel.fontSizeKey)
             // nor the session bar of an earlier run (its sides, keys and edge)
-            for key in [SessionBarLayout.leftKey, SessionBarLayout.rightKey, SessionBarLayout.keysKey, SessionBarLayout.edgeKey, SessionBarLayout.positionKey] {
+            for key in [SessionBarLayout.leftKey, SessionBarLayout.rightKey, SessionBarLayout.keysKey, SessionBarLayout.edgeKey, SessionBarLayout.positionKey, Preferences.barPlacement] {
                 UserDefaults.standard.removeObject(forKey: key)
             }
             let folder = throwaway()

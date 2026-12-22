@@ -48,6 +48,18 @@ struct SessionScreen: View {
     @AppStorage(Preferences.perfSize) private var perfSize = PerfSize.off.rawValue
     @AppStorage(Preferences.perfCorner) private var perfCorner = PerfCorner.topLeft.rawValue
 
+    /// The session bar over the picture or beside it.
+    @AppStorage(Preferences.barPlacement) private var barPlacement = ""
+    @State private var bar = SessionBarState()
+    /// The phone's safe area without the keyboard: where the bar beside the picture goes.
+    @State private var insets = EdgeInsets()
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// The iPad's bar has room for the tabs and every action.
+    @State private var padWide = true
+
+    private var placement: BarPlacement { .resolve(barPlacement, pad: UIDevice.current.userInterfaceIdiom == .pad) }
+    private var strip: BarStrip { .of(insets) }
+
     /// The phone's full screen.
     private var phone: Bool { onLibrary != nil }
 
@@ -128,75 +140,86 @@ struct SessionScreen: View {
 
     private var phoneBody: some View {
         ZStack(alignment: .top) {
-            // the keyboard never shrinks the picture (the input view knows what it covers); the rest of the safe area as chosen
+            // the keyboard never shrinks the picture (the input view knows what it covers); the rest of the safe area as chosen – never the side
+            // the bar beside the picture sits at
             screen
+                .padding(.top, placement == .beside && strip == .line ? BarStrip.lineHeight : 0)
                 .ignoresSafeArea(.keyboard)
-                .ignoresSafeArea(.container, edges: safeArea ? [] : .all)
-            // the numbers always inside the safe area, below the toolbar while it shows
+                .ignoresSafeArea(.container, edges: safeArea ? [] : placement == .beside ? strip.free : .all)
+            // the numbers always inside the safe area, below the bar
             if let overlay = perfOverlay {
                 overlay
                     .padding(8)
-                    .padding(.top, PerfCorner(rawValue: perfCorner)?.top == true && model.controlsShown ? 92 : 0)
+                    .padding(.top, perfTop)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: (PerfCorner(rawValue: perfCorner) ?? .topLeft).alignment)
                     .animation(.easeInOut(duration: 0.2), value: model.controlsShown)
             }
-            // the session bar: never hidden, only smaller (above the keyboard while it is up - lifted by itself, see below)
-            SessionBarHost(model: model, phone: true)
+            if placement == .beside {
+                SessionBarStrip(model: model, bar: bar, strip: strip, used: scheduleHide)
+            }
+            // the one bar: never hidden, only folded (above the keyboard while it is up - lifted by itself, see below)
+            SessionBarHost(model: model, bar: bar, placement: placement, strip: strip, topInset: barTop, used: scheduleHide) { tools }
                 .modifier(KeyboardLift(top: model.keyboardTop))
                 .ignoresSafeArea(.container, edges: safeArea ? [] : [.horizontal])
-            if model.controlsShown {
-                VStack(spacing: 6) {
-                    phoneToolbar
-                    statusLine
-                }
-                .padding(.horizontal, 10)
-                .padding(.top, 4)
-                .transition(.move(edge: .top).combined(with: .opacity))
-            } else {
-                Button {
-                    withAnimation { model.controlsShown = true }
-                } label: {
-                    Capsule()
-                        .fill(.white.opacity(0.55))
-                        .frame(width: 44, height: 5)
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, 20)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel(Text("Show the toolbar"))
-                .accessibilityIdentifier("showToolbar")
-            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets = $0 }
         .background(Color.black)
         // SwiftUI's keyboard area is left out on the whole page: after the keyboard went it kept its height, the bar stayed half way up and
         // the picture short by the keyboard (an "auto" desktop resized to it; 21.12.2026). The bar lifts itself (`KeyboardLift`).
         .ignoresSafeArea(.keyboard)
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
+        .defersSystemGestures(on: crowdedTop ? .top : [])
         .preferredColorScheme(.dark)
-        .animation(.easeInOut(duration: 0.2), value: model.controlsShown)
     }
 
-    private var phoneToolbar: some View {
-        HStack(spacing: 4) {
+    /// An iPhone with a home button held upright: the bar at the top lies where the notification centre is pulled down. A drag of it from 27 points
+    /// below the edge opened that instead (22.12.2026) – from 39 on it is the bar's, also without `defersSystemGestures`; across, and below an
+    /// island, there is no such trouble.
+    private var crowdedTop: Bool {
+        placement == .over && bar.layout.edge == .top && insets.top == 0 && verticalSizeClass == .regular
+    }
+
+    private var barTop: CGFloat { crowdedTop ? 18 : 6 }
+
+    /// How far the numbers in an upper corner keep below the bar.
+    private var perfTop: CGFloat {
+        guard PerfCorner(rawValue: perfCorner)?.top == true else { return 0 }
+        let line = placement == .beside && phone && strip == .line ? BarStrip.lineHeight : 0
+        if model.controlsShown && (phone || placement == .over) { return line + (bar.layout.edge == .bottom && placement == .over ? 0 : 100) }
+        return placement == .over && bar.layout.edge == .top ? 44 + barTop : line
+    }
+
+    /// The upper line of the unfolded bar: what the toolbar had.
+    private var tools: some View {
+        HStack(spacing: 2) {
             if let onLibrary {
                 toolButton("To the library", systemImage: "chevron.backward", id: "toLibrary") {
                     model.keyboardShown = false
                     onLibrary()
                 }
             }
-            if manager.sessions.count > 1 {
+            if !inWindow && manager.sessions.count > 1 {
                 switchMenu
             }
+            statusLine
             Spacer(minLength: 0)
-            inputButtons
             displayMenu
+            if !phone { newWindowButton }
             toolButton("Disconnect", systemImage: "xmark", id: "disconnect", tint: .red) {
                 manager.close(model.id)
             }
         }
-        .padding(6)
-        .background(.ultraThinMaterial, in: Capsule())
+    }
+
+    @ViewBuilder
+    private var newWindowButton: some View {
+        if multipleWindows && !inWindow && UIDevice.current.userInterfaceIdiom == .pad {
+            toolButton("Open in new window", systemImage: "macwindow.badge.plus", id: "newWindow") {
+                openWindow(id: "session", value: model.id)
+            }
+        }
     }
 
     private var switchMenu: some View {
@@ -224,35 +247,16 @@ struct SessionScreen: View {
 
     private var padBody: some View {
         VStack(spacing: 0) {
-            if !inWindow && !manager.sessions.isEmpty {
-                tabStrip
-            }
-            HStack(spacing: 6) {
-                statusLine
-                Spacer(minLength: 0)
-                inputButtons
-                displayMenu
-                if multipleWindows && !inWindow && UIDevice.current.userInterfaceIdiom == .pad {
-                    toolButton("Open in new window", systemImage: "macwindow.badge.plus", id: "newWindow") {
-                        openWindow(id: "session", value: model.id)
-                    }
-                }
-                toolButton("Disconnect", systemImage: "xmark.circle", id: "disconnect", tint: .red) {
-                    manager.close(model.id)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Color(uiColor: .secondarySystemBackground))
+            if placement == .beside { padBar }
             // the keyboard does not shrink the picture by its height (it resized an "auto" desktop each time it came; 20 points still go –
             // docs/MATGATE.md › 8). The split view's detail reaches the bottom edge already: the safe area setting is the phone's.
             ZStack {
                 screen
                     .ignoresSafeArea(.keyboard)
                     .overlay(alignment: (PerfCorner(rawValue: perfCorner) ?? .topLeft).alignment) {
-                        perfOverlay?.padding(8)
+                        perfOverlay?.padding(8).padding(.top, perfTop)
                     }
-                SessionBarHost(model: model, phone: false)
+                SessionBarHost(model: model, bar: bar, placement: placement, strip: nil, used: scheduleHide) { tools }
                     .modifier(KeyboardLift(top: model.keyboardTop))
             }
         }
@@ -263,52 +267,43 @@ struct SessionScreen: View {
         .ignoresSafeArea(.keyboard)
     }
 
-    private var tabStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(manager.sessions) { session in
-                    let selected = session.id == model.id
-                    HStack(spacing: 6) {
-                        Button {
-                            manager.presented = session.id
-                        } label: {
-                            Label {
-                                Text(verbatim: session.target.name)
-                                    .lineLimit(1)
-                            } icon: {
-                                Image(systemName: session.target.protocolKind.symbol)
-                            }
-                            .font(.subheadline.weight(selected ? .semibold : .regular))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("sessionTab")
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        Button {
-                            manager.close(session.id)
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text("Disconnect"))
-                        .accessibilityIdentifier("closeTab")
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(selected ? AnyShapeStyle(MatTheme.gate.opacity(0.18)) : AnyShapeStyle(.quaternary), in: Capsule())
-                    .overlay {
-                        if selected {
-                            Capsule().strokeBorder(MatTheme.gateText.opacity(0.6), lineWidth: 1)
-                        }
-                    }
+    /// The iPad's one line above the picture – the only thing that takes space from it (owner 21.12.2026: "nur die obere Leiste verkleinert das Bild … nur
+    /// eine Leiste, die sich halt verändert"): wide enough, the tabs and every action; else it changes – folded the tabs, the keyboard and paste,
+    /// unfolded the actions in their place. Its height never changes, so the picture does not either.
+    private var padBar: some View {
+        let actions = padWide || model.controlsShown
+        return HStack(spacing: 4) {
+            if !actions || padWide {
+                if inWindow { Spacer(minLength: 0) } else { SessionTabStrip(manager: manager, selected: model.id) }
+            }
+            statusLine
+                .layoutPriority(1)
+            if actions && !padWide { Spacer(minLength: 0) }
+            DeskModeLabel(model: model)
+            BarFoldedButtons(model: model, bar: bar, width: 38, narrow: true, used: scheduleHide)
+            if actions {
+                BarMoreButtons(model: model, bar: bar, width: 38, used: scheduleHide)
+                Divider().frame(height: 22)
+                displayMenu
+                newWindowButton
+                toolButton("Disconnect", systemImage: "xmark", id: "disconnect", tint: .red) {
+                    manager.close(model.id)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            if !padWide {
+                BarUnfoldButton(model: model, symbols: ("chevron.left", "chevron.right"))
+            }
         }
+        .padding(.horizontal, 10)
+        .frame(height: BarStrip.lineHeight)
+        .frame(maxWidth: .infinity)
         .background(Color(uiColor: .secondarySystemBackground))
-        .accessibilityIdentifier("sessionTabs")
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 860 } action: { padWide = $0 }
+        // turned upright the line has to change: unfolded it was only because there was room for everything
+        .onChange(of: padWide) { _, _ in scheduleHide() }
+        .animation(.spring(duration: 0.3), value: model.controlsShown)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sessionBar")
     }
 
     // MARK: - the parts
@@ -399,32 +394,6 @@ struct SessionScreen: View {
             .padding(24)
     }
 
-    /// Ctrl+Alt+Del – the keyboard, the pointer and the clipboard are the session bar's (`SessionBar`). A desk session shows its mode.
-    @ViewBuilder
-    private var inputButtons: some View {
-        if model.target.kind == .desk, let mode = model.deskMode {
-            Label(mode == "view" ? "View only" : "Control", systemImage: mode == "view" ? "eye" : "cursorarrow.click.2")
-                .font(.footnote.weight(.semibold))
-                .labelStyle(.titleAndIcon)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(mode == "view" ? AnyShapeStyle(.orange.opacity(0.25)) : AnyShapeStyle(MatTheme.gate.opacity(0.3)), in: Capsule())
-                .accessibilityIdentifier("deskMode")
-        }
-        if !model.isWatchOnly {
-            if model.capabilities.contains(.secureAttention) || model.target.protocolKind == .rdp {
-                toolButton("Ctrl+Alt+Del", systemImage: "command", id: "secureAttention") {
-                    model.secureAttention()
-                }
-            }
-        } else if model.target.kind != .desk {
-            Label("Watch only", systemImage: "eye")
-                .font(.footnote)
-                .labelStyle(.titleAndIcon)
-                .foregroundStyle(.secondary)
-        }
-    }
-
     /// The display: a small panel (as the dialog of Matgate's page) – quality, resolution and, fitting the window, the scale in steps and on a
     /// slider; the numbers in the picture and their corner; the safe area (the phone); "the whole picture". A panel, not a menu: the bar stays while it is open (hiding the bar closed a menu under the finger).
     private var displayMenu: some View {
@@ -438,7 +407,7 @@ struct SessionScreen: View {
         .accessibilityLabel(Text("Display"))
         .accessibilityIdentifier("display")
         .popover(isPresented: $showDisplay) {
-            DisplayPanel(model: model, phone: phone, safeArea: $safeArea, perfSize: $perfSize, perfCorner: $perfCorner) { showDisplay = false }
+            DisplayPanel(model: model, phone: phone, barPlacement: $barPlacement, safeArea: $safeArea, perfSize: $perfSize, perfCorner: $perfCorner) { showDisplay = false }
                 .presentationCompactAdaptation(.popover)
         }
         .onChange(of: showDisplay) { _, open in
@@ -481,9 +450,11 @@ struct SessionScreen: View {
                 .fill(Self.statusColor(model.phase, latency: model.meter.latest?.latency))
                 .frame(width: 8, height: 8)
             if model.phase == .live, let sample = model.meter.latest {
-                Text("Connected")
-                    .font(.footnote)
-                    .lineLimit(1)
+                if !phone {
+                    Text("Connected")
+                        .font(.footnote)
+                        .lineLimit(1)
+                }
                 chip(Text(verbatim: "\(Int((sample.sent ?? sample.shown).rounded())) fps"))
                 if let latency = SessionMeter.latency(sample) {
                     chip(Text(verbatim: latency), tone: SessionMeter.tone(sample.latency))
@@ -501,9 +472,7 @@ struct SessionScreen: View {
                     .font(.footnote.weight(.semibold))
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(.ultraThinMaterial, in: Capsule())
+        .padding(.horizontal, 6)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("sessionStatus")
     }
@@ -518,15 +487,15 @@ struct SessionScreen: View {
             .background(.quaternary, in: Capsule())
     }
 
-    /// The toolbar of the phone hides 5 s after the last touch of it while the session is live.
+    /// The bar folds itself 5 s after the last touch of it while the session is live (the iPad's line with room for everything never folds).
     private func scheduleHide() {
         hideTask?.cancel()
-        guard phone else { return }
+        guard phone || placement == .over || !padWide else { return }
         hideTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             guard !Task.isCancelled, model.phase == .live, model.credentialPrompt == nil, model.certificatePrompt == nil else { return }
             if showDisplay { return }
-            withAnimation { model.controlsShown = false }
+            withAnimation(.spring(duration: 0.3)) { model.controlsShown = false }
         }
     }
 
@@ -682,13 +651,25 @@ struct SessionCanvasView: UIViewRepresentable {
 struct DisplayPanel: View {
     let model: SessionModel
     let phone: Bool
+    @Binding var barPlacement: String
     @Binding var safeArea: Bool
     @Binding var perfSize: String
     @Binding var perfCorner: String
     let done: () -> Void
     @State private var slider: Double = 100
 
+    /// A phone held across is lower than the panel: there it scrolls (it was cut off at the top and the bottom, "Whole picture" out of reach).
     var body: some View {
+        ViewThatFits(in: .vertical) {
+            rows
+            ScrollView { rows }
+        }
+        .frame(width: 340)
+        .onAppear { slider = Double(model.scale) }
+        .onChange(of: model.scale) { _, scale in slider = Double(scale) }
+    }
+
+    private var rows: some View {
         VStack(alignment: .leading, spacing: 14) {
             row("Quality", systemImage: "speedometer", id: "quality") {
                 Picker(selection: Binding(get: { model.quality }, set: { model.setQuality($0) })) {
@@ -763,6 +744,11 @@ struct DisplayPanel: View {
                     } label: { EmptyView() }
                 }
             }
+            row("Bar", systemImage: "menubar.rectangle", id: "barPlacement") {
+                Picker(selection: BarPlacement.binding($barPlacement)) {
+                    ForEach(BarPlacement.allCases, id: \.self) { Text($0.title).tag($0) }
+                } label: { EmptyView() }
+            }
             if phone {
                 Toggle(isOn: $safeArea) {
                     Label("Safe area", systemImage: "rectangle.inset.filled")
@@ -778,9 +764,6 @@ struct DisplayPanel: View {
             .accessibilityIdentifier("wholePicture")
         }
         .padding(20)
-        .frame(width: 340)
-        .onAppear { slider = Double(model.scale) }
-        .onChange(of: model.scale) { _, scale in slider = Double(scale) }
     }
 
     private func row<Content: View>(_ title: LocalizedStringKey, systemImage: String, id: String, @ViewBuilder _ content: () -> Content) -> some View {
@@ -796,5 +779,19 @@ struct DisplayPanel: View {
     private var resolutions: [String] {
         let all = ConnectionForm.resolutions
         return all.contains(model.resolution) ? all : all + [model.resolution]
+    }
+}
+
+extension BarPlacement {
+    var title: LocalizedStringKey {
+        switch self {
+        case .over: return "Over the picture"
+        case .beside: return "Beside the picture"
+        }
+    }
+
+    @MainActor
+    static func binding(_ raw: Binding<String>) -> Binding<BarPlacement> {
+        Binding(get: { resolve(raw.wrappedValue, pad: UIDevice.current.userInterfaceIdiom == .pad) }, set: { raw.wrappedValue = $0.rawValue })
     }
 }
