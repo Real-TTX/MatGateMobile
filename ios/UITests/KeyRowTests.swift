@@ -22,27 +22,29 @@ final class KeyRowTests: XCTestCase {
         XCTAssertFalse(item("keyRow.esc").exists, "switched off: the keyboard alone")
     }
 
-    /// The page stays where it is when the keyboard comes, also when the phone is turned with the keyboard up (the bar's first button is the measure).
+    /// The picture stays where it is when the keyboard comes, also when the phone is turned with the keyboard up: held across a bar higher than what the
+    /// keyboard leaves pushed the whole page up (22.12.2026).
     func testThePageStaysPut() throws { try stays([]) }
     func testThePageStaysPutWithoutTheKeys() throws { try stays(["-keyboard.keysAtKeyboard", "NO"]) }
 
     private func stays(_ arguments: [String]) throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "the phone's bar")
         open(["-sessionBar.placement", "beside"] + arguments, appearance: "dark")
-        let unfold = item("bar.menu"), keyboard = app.keyboards.firstMatch
-        let upright = unfold.frame
+        let screen = item("sessionScreen"), unfold = item("bar.menu"), keyboard = app.keyboards.firstMatch
+        let upright = screen.frame
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(3)
-        let across = unfold.frame
+        let across = screen.frame
         XCUIDevice.shared.orientation = .portrait
         sleep(3)
         item("bar.keyboard").tap()
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "the keyboard")
         sleep(1)
-        let uprightTyping = unfold.frame
+        let uprightTyping = screen.frame
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(3)
-        let acrossTyping = unfold.frame
+        let acrossTyping = screen.frame
+        XCTAssertGreaterThanOrEqual(unfold.frame.minY, 0, "the bar's first button is whole")
         XCTAssertEqual(uprightTyping, upright, "upright")
         XCTAssertEqual(acrossTyping, across, "across")
     }
@@ -59,8 +61,7 @@ final class KeyRowTests: XCTestCase {
         for (orientation, suffix) in [(UIDeviceOrientation.portrait, ""), (.landscapeLeft, "-across"), (.portrait, "-back")] {
             XCUIDevice.shared.orientation = orientation
             sleep(3)
-            // a phone held across with the bar beside the picture: the keyboard covers its lower buttons – the row has its own to send it away
-            for id in ["keyRow.esc", "keyRow.tab", "keyRow.ctrl", "keyRow.alt", "keyRow.hideKeyboard", pad ? "bar.keyboard" : "bar.menu"] {
+            for id in ["keyRow.esc", "keyRow.tab", "keyRow.ctrl", "keyRow.alt", "keyRow.hideKeyboard", "bar.keyboard"] {
                 XCTAssertTrue(item(id).isHittable, "\(id) \(suffix)")
             }
             // the row lies right on the keyboard, it covers none of its keys
