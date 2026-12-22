@@ -256,6 +256,8 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
         let pictures = renderView.pictures
         renderView.draw(interpreter.transform)
         if renderView.pictures != pictures { model.meter.pictures &+= 1 }
+        let zoomed = interpreter.transform.zoom > 1.001
+        if model.zoomed != zoomed { model.zoomed = zoomed }
         updateCursor()
     }
 
@@ -703,6 +705,8 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
             }
             return String(format: "phase=%@ size=%dx%d frames=%llu variety=%.2f drawn=%d render=%@ view=%dx%d", phase, size.width, size.height, frames,
                           variety, renderView.drawn, renderView.usesMetal ? "metal" : "cg", Int(bounds.width), Int(bounds.height))
+                + String(format: " pointer=%@ zoom=%.2f attention=%d history=%d keys=%d sticky=%d", model.pointerMode.rawValue,
+                         interpreter.transform.zoom, model.probedAttention, model.clipboardHistory.count, model.probedKeys, model.sticky.count)
         }
         set {}
     }

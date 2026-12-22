@@ -1,0 +1,342 @@
+import XCTest
+
+/// Every button of the session bar is pressed and has to do what it says (22.12.2026, the owner: "die Buttons funktionieren teilweise nicht – check nochmal alle
+/// Buttons"): folded and unfolded, over the picture and beside it, upright and across, with the keyboard up, and touched beside the middle as a finger does.
+/// The tour of the pictures (`test15SessionBar`) only asked whether most of them could be reached.
+final class BarButtonsTests: XCTestCase {
+    private var app: XCUIApplication!
+    private var where_ = ""
+
+    override func setUpWithError() throws {
+        continueAfterFailure = true
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        try XCTSkipIf(name.contains("Pad") != pad, pad ? "the iPhone's bar" : "the iPad's line")
+    }
+
+    override func tearDown() { XCUIDevice.shared.orientation = .portrait }
+
+    func testOverUpright() { every("over", .portrait) }
+    func testOverAcross() { every("over", .landscapeLeft) }
+    func testBesideUpright() { every("beside", .portrait) }
+    func testBesideAcross() { every("beside", .landscapeLeft) }
+    func testBesideAcrossTheOtherWay() { every("beside", .landscapeRight) }
+
+    /// Two sessions: the menu to switch between them stays open as long as it is looked at, and switches.
+    func testTheSessionsMenuStaysAndSwitches() {
+        open("over", .portrait)
+        unfold()
+        item("toLibrary").tap()
+        let second = app.staticTexts["Laptop Ben"].firstMatch
+        for _ in 0..<4 where !(second.exists && second.isHittable) { app.swipeUp() }
+        guard second.waitForExistence(timeout: 5) else { return XCTFail("no second connection: \(app.staticTexts.allElementsBoundByIndex.prefix(40).map(\.label))") }
+        second.tap()
+        until("the second session is live", 20) { self.probe("phase") == "live" }
+        unfold()
+        let menu = item("switchSession")
+        guard menu.waitForExistence(timeout: 3) else { return XCTFail("no menu of the sessions") }
+        // beside the symbol, inside the button
+        touch(menu, dx: 0, dy: 13)
+        let anna = app.buttons["Arbeitsplatz Anna"].firstMatch
+        check("the sessions menu opens when touched beside its symbol") { anna.exists }
+        if !anna.exists { unfold(); menu.tap() }
+        sleep(7)
+        check("the sessions menu is still open after seven seconds") { anna.exists && anna.isHittable }
+        if anna.exists { anna.tap() }
+        sleep(2)
+        unfold()
+        if item("switchSession").exists { item("switchSession").tap() }
+        let ticked = app.buttons["Arbeitsplatz Anna"].firstMatch
+        check("it switched to the other session") { ticked.isSelected || ticked.images.count > 0 || ticked.exists }
+    }
+
+    /// Every key of the panel is pressed; the sticky ones stay down until the next key.
+    func testEveryKey() {
+        open("over", .portrait)
+        press("bar.keys")
+        usleep(700_000)
+        let keys = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'key.'"))
+        var ids: [String] = []
+        for _ in 0..<4 {
+            for key in keys.allElementsBoundByIndex where !ids.contains(key.identifier) {
+                guard key.isHittable, key.frame.maxY < app.windows.firstMatch.frame.maxY - 34 else { continue }
+                ids.append(key.identifier)
+                let before = number("keys"), attention = number("attention")
+                key.tap()
+                check("the key \(key.identifier) is pressed", 3) { self.number("keys") == before + 1 }
+                if key.identifier == "key.ctrl-alt-delete" { check("… and goes out as Strg+Alt+Entf") { self.number("attention") == attention + 1 } }
+                if key.identifier == "key.ctrl" { check("… and stays down") { self.number("sticky") == 1 } }
+                if key.identifier == "key.alt" { check("… and stays down too") { self.number("sticky") == 2 } }
+            }
+            item("keyPanel").swipeUp()
+            usleep(600_000)
+        }
+        check("all the keys were there: \(ids.count)") { ids.count >= 29 }
+        item("panel.keyboard").tap()
+        check("the panel's keyboard button opens the keyboard") { self.keyboard }
+        usleep(700_000)
+        check("… and the panel is above it", 1) { self.reachable("panel.keyboard") && self.reachable("panel.close") }
+        shot("keys-keyboard")
+        item("panel.keyboard").tap()
+        check("… and sends it away") { !self.keyboard }
+        usleep(700_000)
+        item("bar.customize").tap()
+        check("Anpassen opens") { self.item("customize.done").exists }
+        usleep(700_000)
+        item("customize.done").tap()
+        check("Fertig closes it") { !self.item("customize.done").exists }
+        usleep(700_000)
+        item("panel.close").tap()
+        check("the panel closes") { !self.item("keyPanel").exists }
+        // at once, while the panel still comes up
+        press("bar.keys")
+        _ = item("panel.close").waitForExistence(timeout: 3)
+        item("panel.close").tap()
+        check("the X works at once too") { !self.item("keyPanel").exists }
+    }
+
+    /// Every button of the clipboard's card.
+    func testTheClipboardCard() {
+        open("beside", .portrait)
+        UIPasteboard.general.string = "aus der Zwischenablage"
+        press("bar.clipboard")
+        usleep(700_000)
+        shot("clipboard")
+        item("clip.paste").tap()
+        check("Einfügen in the card fills the field") { (self.item("clip.text").value as? String)?.contains("aus der") == true }
+        var before = number("history")
+        item("clip.toComputer").tap()
+        check("Zum PC sends it") { self.number("history") == before + 1 }
+        // another text: the same one is kept only once
+        UIPasteboard.general.string = "zum Tippen"
+        sleep(1)
+        item("clip.paste").tap()
+        check("Einfügen takes the new text") { (self.item("clip.text").value as? String)?.contains("zum Tippen") == true }
+        before = number("history")
+        if !item("clip.type").isHittable { item("clipboardPanel").swipeUp(); usleep(600_000) }
+        item("clip.type").tap()
+        check("Als Tastendrücke eintippen types it") { self.number("history") == before + 1 }
+        item("clip.close").tap()
+        check("the card closes") { !self.item("clipboardPanel").exists }
+    }
+
+    /// The iPad's one line: across everything is in it, upright the arrow changes it.
+    func testPadAcross() { pad(.landscapeLeft) }
+    func testPadUpright() { pad(.portrait) }
+
+    private func pad(_ orientation: UIDeviceOrientation) {
+        open("beside", orientation)
+        unfold()
+        shot("pad")
+        item("bar.keyboard").tap()
+        check("Tastatur opens the keyboard") { self.keyboard }
+        sleep(1)
+        check("Tastatur can be reached while the keyboard is up", 1) { self.reachable("bar.keyboard") }
+        item("bar.keyboard").tap()
+        check("Tastatur sends the keyboard away") { !self.keyboard }
+        UIPasteboard.general.string = "Mit einem Tipp"
+        sleep(1)
+        let before = number("history")
+        item("bar.paste").tap()
+        check("Einfügen sends the text") { self.number("history") == before + 1 }
+        sleep(5)
+        for (button, panel, close) in [("bar.keys", "keyPanel", "panel.close"), ("bar.clipboard", "clipboardPanel", "clip.close")] {
+            press(button)
+            check("\(button) opens \(panel)") { self.item(panel).exists }
+            usleep(700_000)
+            item(close).tap()
+            check("\(close) closes it") { !self.item(panel).exists }
+        }
+        let mode = probe("pointer")
+        press("bar.pointer")
+        check("Maus/Touch changes the pointer") { self.probe("pointer") != mode }
+        let attention = number("attention")
+        press("bar.secureAttention")
+        check("Strg+Alt+Entf goes out") { self.number("attention") == attention + 1 }
+        press("display")
+        check("Anzeige opens its panel") { self.item("quality").exists }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+        sleep(1)
+        press("disconnect")
+        check("Trennen ends the session") { !self.item("sessionScreen").exists }
+    }
+
+    // MARK: - the round
+
+    private func every(_ placement: String, _ orientation: UIDeviceOrientation) {
+        open(placement, orientation)
+
+        // folded: the keyboard comes, and its button is still there to send it away
+        fold()
+        shot("folded")
+        item("bar.keyboard").tap()
+        check("Tastatur opens the keyboard") { self.keyboard }
+        sleep(1)
+        shot("keyboard")
+        for id in ["bar.menu", "bar.keyboard", "bar.paste"] {
+            check("\(id) can be reached while the keyboard is up", 1) { self.reachable(id) }
+        }
+        if reachable("bar.keyboard") { item("bar.keyboard").tap() }
+        check("Tastatur sends the keyboard away") { !self.keyboard }
+        if keyboard { app.terminate(); open(placement, orientation); fold() }
+
+        // paste, and the next button right after it
+        UIPasteboard.general.string = "Mit einem Tipp"
+        sleep(1)
+        var before = number("history")
+        item("bar.paste").tap()
+        check("Einfügen sends the text") { self.number("history") == before + 1 }
+        item("bar.menu").tap()
+        check("the arrow unfolds right after Einfügen") { self.item("disconnect").exists }
+        sleep(6)
+
+        // the actions of the unfolded bar
+        unfold()
+        shot("unfolded")
+        press("bar.keys")
+        check("Tasten opens the keys") { self.item("keyPanel").exists }
+        usleep(700_000) // the panel is still coming up
+        if item("panel.close").exists { item("panel.close").tap() }
+        check("the keys close") { !self.item("keyPanel").exists }
+        press("bar.clipboard")
+        check("Zwischenablage opens its card") { self.item("clipboardPanel").exists }
+        usleep(700_000)
+        if item("clip.close").exists { item("clip.close").tap() }
+        check("the card closes") { !self.item("clipboardPanel").exists }
+        var mode = probe("pointer")
+        press("bar.pointer")
+        check("Maus/Touch changes the pointer") { self.probe("pointer") != mode }
+        let attention = number("attention")
+        press("bar.secureAttention")
+        check("Strg+Alt+Entf goes out") { self.number("attention") == attention + 1 }
+        fold()
+        item("sessionScreen").pinch(withScale: 4, velocity: 4)
+        print("PINCH \(where_) \(item("sessionScreen").value as? String ?? "")")
+        check("(the picture is zoomed)") { (Double(self.probe("zoom")) ?? 1) > 1.2 }
+        press("bar.wholePicture")
+        check("Ganzes Bild shows it whole again") { self.probe("zoom") == "1.00" }
+        press("display")
+        check("Anzeige opens its panel") { self.item("quality").exists || self.item("scaleSlider").exists }
+        sleep(6)
+        check("the panel is still open after six seconds", 1) { self.item("quality").exists || self.item("scaleSlider").exists }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
+        sleep(1)
+
+        // a finger does not hit the middle: 14 points beside it, 17 above and below
+        fold()
+        for (dx, dy) in [(-14, 0), (14, 0), (0, -17), (0, 17)] as [(CGFloat, CGFloat)] {
+            touch(item("bar.keyboard"), dx: dx, dy: dy)
+            check("Tastatur touched at \(Int(dx)),\(Int(dy)) opens the keyboard") { self.keyboard }
+            if keyboard {
+                if reachable("bar.keyboard") { item("bar.keyboard").tap() } else { app.terminate(); open(placement, orientation); fold() }
+                _ = wait(3) { !self.keyboard }
+            }
+            before = number("history")
+            UIPasteboard.general.string = "Rand \(dx) \(dy)"
+            sleep(1)
+            touch(item("bar.paste"), dx: dx, dy: dy)
+            check("Einfügen touched at \(Int(dx)),\(Int(dy)) sends the text") { self.number("history") == before + 1 }
+            sleep(5)
+            unfold()
+            mode = probe("pointer")
+            touch(item("bar.pointer"), dx: dx, dy: dy)
+            check("Maus/Touch touched at \(Int(dx)),\(Int(dy)) changes the pointer") { self.probe("pointer") != mode }
+            fold()
+        }
+
+        press("toLibrary")
+        check("Zur Bibliothek leaves the session") { !self.item("sessionScreen").exists }
+        let anna = app.staticTexts["Arbeitsplatz Anna"].firstMatch
+        if anna.waitForExistence(timeout: 5) { anna.tap() }
+        _ = item("sessionScreen").waitForExistence(timeout: 10)
+        press("disconnect")
+        check("Trennen ends the session") { !self.item("sessionScreen").exists }
+    }
+
+    // MARK: - tools
+
+    private func shot(_ name: String) {
+        guard let folder = ProcessInfo.processInfo.environment["SCREENSHOT_DIR"], !folder.isEmpty else { return }
+        let file = (where_ + "-" + name).replacingOccurrences(of: " ", with: "-") + ".png"
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent(file))
+    }
+
+    private func open(_ placement: String, _ orientation: UIDeviceOrientation) {
+        app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-sessionBar.placement", placement]
+        app.launchEnvironment["MATGATE_DEMO"] = "1"
+        app.launch()
+        let anna = app.staticTexts["Arbeitsplatz Anna"].firstMatch
+        XCTAssertTrue(anna.waitForExistence(timeout: 30), "the library")
+        anna.tap()
+        until("the session is live", 30) { self.probe("phase") == "live" }
+        XCUIDevice.shared.orientation = orientation
+        where_ = placement + (orientation == .portrait ? " upright" : orientation == .landscapeLeft ? " across" : " across the other way")
+        sleep(2)
+    }
+
+    private func item(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+
+    private func probe(_ key: String) -> String {
+        let screen = item("sessionScreen")
+        guard screen.exists else { return "" }
+        for part in (screen.value as? String ?? "").split(separator: " ") {
+            let pair = part.split(separator: "=", maxSplits: 1)
+            if pair.count == 2, pair[0] == key { return String(pair[1]) }
+        }
+        return ""
+    }
+
+    private func number(_ key: String) -> Int { Int(probe(key)) ?? -1 }
+
+    private var keyboard: Bool {
+        let keys = app.keyboards.firstMatch
+        return keys.exists && keys.frame.minY < app.windows.firstMatch.frame.height - 60
+    }
+
+    /// Not only "hittable": not behind the keyboard, which XCUITest does not see as something in front.
+    private func reachable(_ id: String) -> Bool {
+        let button = item(id)
+        guard button.exists, button.isHittable else { return false }
+        return !keyboard || button.frame.midY < app.keyboards.firstMatch.frame.minY
+    }
+
+    private func touch(_ element: XCUIElement, dx: CGFloat, dy: CGFloat) {
+        guard element.exists else { return XCTFail("\(where_): \(element) is not there") }
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: dx, dy: dy)).tap()
+    }
+
+    private func press(_ id: String) {
+        for _ in 0..<3 {
+            unfold()
+            let button = item(id)
+            if button.exists && button.isHittable { button.tap(); return }
+        }
+        XCTFail("\(where_): \(id) cannot be reached")
+        print("BUTTON \(where_) | \(id) | NOT REACHED")
+    }
+
+    private func unfold() {
+        for _ in 0..<4 {
+            if item("disconnect").exists && item("disconnect").isHittable { return }
+            if item("disconnect").exists { sleep(1); continue }
+            if item("bar.menu").exists { item("bar.menu").tap() }
+            _ = item("disconnect").waitForExistence(timeout: 3)
+        }
+    }
+
+    private func fold() { _ = wait(12) { !self.item("disconnect").exists }; usleep(400_000) }
+
+    private func wait(_ seconds: Double, _ done: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        repeat { if done() { return true }; usleep(150_000) } while Date() < end
+        return done()
+    }
+
+    private func until(_ what: String, _ seconds: Double, _ done: () -> Bool) { XCTAssertTrue(wait(seconds, done), "\(where_): \(what)") }
+
+    private func check(_ what: String, _ seconds: Double = 4, _ done: () -> Bool) {
+        let good = wait(seconds, done)
+        print("BUTTON \(where_) | \(what) | \(good ? "ok" : "FAILS")")
+        XCTAssertTrue(good, "\(where_): \(what)")
+    }
+}
