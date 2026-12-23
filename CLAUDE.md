@@ -100,9 +100,9 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   `AppModel.refreshAll`: at the start, on returning (at most once a minute), pull to refresh, every 5 min. Matgate's library JSON is camelCase;
   ThixGate's `library.json` PascalCase.
 - **Views** (`App/`): `WelcomeView` ("Auf diesem Gerät loslegen" first, "Mit Matgate anmelden"), `SignInView` (address → `/health` → the code; the code
-  step never shows the address; `SFSafariViewController` unless `MATGATE_NO_BROWSER`), phone: `PhoneRootView` tabs Verbindungen · Sitzungen · Einstellungen
+  step never shows the address; `SFSafariViewController` unless `MATGATE_NO_BROWSER`), phone: `PhoneRootView` tabs Home (`HomeView`: open sessions, favourites, used last) · Verbindungen · Sitzungen · Einstellungen
   (`LibraryHome`: Favoriten, Auf diesem Gerät, one section per Matgate, a search over all; `ScopeView` = a level; the session full screen), wide
-  (`@WideLayout`): `LibrarySplitView` – sidebar Offene Sitzungen, Favoriten, Auf diesem Gerät (folder tree, `OutlineGroup`), one section per Matgate, the
+  (`@WideLayout`): `LibrarySplitView` – sidebar Home, Offene Sitzungen, Favoriten, Auf diesem Gerät (folder tree, `OutlineGroup`), one section per Matgate, the
   settings as a sheet; detail = a `ScopeView` or the session. `ConnectionRow` (tap = connect; context menu Verbinden, In neuem Fenster öffnen (iPad),
   Bearbeiten, Favorit, Löschen; swipes; badges Unverschlüsselt (VNC), Zertifikat nicht geprüft, Nur ansehen, In MatGate noch nicht). `LibraryEditor` +
   `libraryEditing()` (the form, folder names, the questions before deleting – presented at the root of the window). `ConnectionForm` (name, RDP/VNC,

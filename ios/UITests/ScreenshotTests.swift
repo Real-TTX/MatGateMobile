@@ -34,6 +34,11 @@ final class ScreenshotTests: XCTestCase {
         // a test that failed while held across leaves the device that way
         XCUIDevice.shared.orientation = .portrait
         app.launch()
+        // MatGate starts with Home; these tours begin in the library
+        if demo || live {
+            let library = app.tabBars.buttons["Verbindungen"].exists ? app.tabBars.buttons["Verbindungen"] : app.tabBars.buttons["Connections"]
+            if library.waitForExistence(timeout: 30) { library.tap() }
+        }
         return app
     }
 

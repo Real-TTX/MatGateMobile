@@ -27,6 +27,9 @@
 "Sessions" = "Sitzungen";
 "Settings" = "Einstellungen";
 "Favorites" = "Favoriten";
+"Recently used" = "Zuletzt verwendet";
+"Show as a list" = "Als Liste zeigen";
+"Show as tiles" = "Als Kacheln zeigen";
 "Favorite" = "Favorit";
 "On this device" = "Auf diesem Gerät";
 "All connections" = "Alle Verbindungen";

@@ -3,13 +3,20 @@ import SwiftUI
 
 // MARK: - the phone
 
-/// The phone (and a narrow window): Verbindungen · Sitzungen · Einstellungen; a session opens full screen over them.
+/// The phone (and a narrow window): Home · Verbindungen · Sitzungen · Einstellungen; a session opens full screen over them.
 struct PhoneRootView: View {
     @Environment(AppModel.self) private var model
-    @State private var tab = "library"
+    @State private var tab = "home"
 
     var body: some View {
         TabView(selection: $tab) {
+            NavigationStack {
+                HomeView()
+            }
+            .browsing()
+            .tabItem { Label { Text(verbatim: "Home") } icon: { Image(systemName: "house") } }
+            .tag("home")
+
             NavigationStack {
                 LibraryHome()
             }
@@ -42,6 +49,7 @@ struct PhoneRootView: View {
 struct LibraryHome: View {
     @Environment(AppModel.self) private var model
     @Environment(LibraryEditor.self) private var editor
+    @AppStorage(ConnectionsAs.library) private var tiles = false
     @State private var search = ""
 
     var body: some View {
@@ -52,7 +60,7 @@ struct LibraryHome: View {
             } else {
                 if !tree.favorites.isEmpty {
                     Section("Favorites") {
-                        ForEach(tree.favorites) { ConnectionRow(entry: $0, showsFolder: true) }
+                        Connections(entries: tree.favorites, tiles: tiles, showsFolder: true)
                     }
                 }
 
@@ -64,6 +72,7 @@ struct LibraryHome: View {
                 } header: {
                     Text("On this device")
                 }
+                TilesBelowFolders(folders: tree.own.folders, connections: tree.own.connections)
 
                 ForEach(tree.sections.dropFirst()) { section in
                     MatgateSection(section: section)
@@ -83,6 +92,9 @@ struct LibraryHome: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 AddMenu(folderID: nil)
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                ViewSwitch(tiles: $tiles)
             }
         }
     }
@@ -115,6 +127,7 @@ struct MatgateSection: View {
                 Image(systemName: "server.rack")
             }
         }
+        TilesBelowFolders(folders: section.folders, connections: section.connections)
     }
 }
 
@@ -122,6 +135,7 @@ struct MatgateSection: View {
 struct ScopeRows: View {
     let folders: [TreeFolder]
     let connections: [ConnectionEntry]
+    @AppStorage(ConnectionsAs.library) private var tiles = false
 
     var body: some View {
         ForEach(folders) { folder in
@@ -129,7 +143,25 @@ struct ScopeRows: View {
                 FolderRow(folder: folder)
             }
         }
-        ForEach(connections) { ConnectionRow(entry: $0) }
+        if !(tiles && !folders.isEmpty) {
+            Connections(entries: connections, tiles: tiles)
+        }
+    }
+}
+
+/// The tiles of a level that has folders too: a section of their own below the folders' (`ScopeRows` leaves them out).
+struct TilesBelowFolders: View {
+    let folders: [TreeFolder]
+    let connections: [ConnectionEntry]
+    @AppStorage(ConnectionsAs.library) private var tiles = false
+
+    var body: some View {
+        if tiles && !folders.isEmpty && !connections.isEmpty {
+            Section {
+                Connections(entries: connections, tiles: true)
+            }
+            .listSectionSpacing(12)
+        }
     }
 }
 
@@ -138,6 +170,7 @@ struct ScopeView: View {
     @Environment(AppModel.self) private var model
     @Environment(LibraryEditor.self) private var editor
     let scope: LibraryScope
+    @AppStorage(ConnectionsAs.library) private var tiles = false
     @State private var search = ""
 
     var body: some View {
@@ -154,7 +187,10 @@ struct ScopeView: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
-                ScopeRows(folders: contents.folders, connections: contents.connections)
+                Section {
+                    ScopeRows(folders: contents.folders, connections: contents.connections)
+                }
+                TilesBelowFolders(folders: contents.folders, connections: contents.connections)
             }
         }
         .matReadableWidth()
@@ -162,6 +198,9 @@ struct ScopeView: View {
         .searchable(text: $search, prompt: Text("Name, address, user"))
         .refreshable { await model.refreshAll(force: true) }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                ViewSwitch(tiles: $tiles)
+            }
             if case .own(let folderID) = scope {
                 ToolbarItem(placement: .primaryAction) {
                     AddMenu(folderID: folderID)
@@ -301,8 +340,6 @@ struct FolderRow: View {
 struct ConnectionRow: View {
     @Environment(AppModel.self) private var model
     @Environment(LibraryEditor.self) private var editor
-    @Environment(\.openWindow) private var openWindow
-    @Environment(\.supportsMultipleWindows) private var multipleWindows
     let entry: ConnectionEntry
     var showsFolder = false
     var folderPath = ""
@@ -312,11 +349,7 @@ struct ConnectionRow: View {
             model.open(entry)
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: entry.protocolKind.symbol)
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(entry.isSupported ? Color.white : Color.secondary)
-                    .frame(width: 36, height: 36)
-                    .background(entry.isSupported ? MatTheme.gate : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                ConnectionIcon(entry: entry)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(verbatim: entry.name)
@@ -333,29 +366,7 @@ struct ConnectionRow: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                    if !entry.isSupported {
-                        Text("Not yet in MatGate")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else if entry.opensInApp {
-                        if entry.isWatchOnly && entry.protocolKind.isDatabase {
-                            Text("Read only")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    } else if entry.isWatchOnly {
-                        Text("Watch only")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else if entry.protocolKind == .vnc && entry.local != nil {
-                        Text("Unencrypted")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    } else if let local = entry.local, local.protocolKind == .rdp, local.ignoreCertificate {
-                        Text("Certificate not checked")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
+                    ConnectionNote(entry: entry)
                 }
                 Spacer(minLength: 0)
                 if model.sessions.session(entry.id) != nil {
@@ -372,7 +383,7 @@ struct ConnectionRow: View {
         .accessibilityHint(entry.opensInApp ? (entry.protocolKind.isDatabase ? Text("Opens the database") : Text("Opens the website"))
                            : entry.isSupported ? Text("Opens the session") : Text("Not yet in MatGate"))
         .accessibilityIdentifier("connection")
-        .contextMenu { menu }
+        .contextMenu { ConnectionMenu(entry: entry) }
         .swipeActions(edge: .trailing) {
             if let connection = entry.local {
                 // a red button without the destructive role: the list would take the row away before the question
@@ -416,8 +427,63 @@ struct ConnectionRow: View {
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    @ViewBuilder
-    private var menu: some View {
+}
+
+/// The symbol of a connection on the colour of MatGate; dimmed for what MatGate does not open.
+struct ConnectionIcon: View {
+    let entry: ConnectionEntry
+
+    var body: some View {
+        Image(systemName: entry.protocolKind.symbol)
+            .font(.system(size: 17, weight: .medium))
+            .foregroundStyle(entry.isSupported ? Color.white : Color.secondary)
+            .frame(width: 36, height: 36)
+            .background(entry.isSupported ? MatTheme.gate : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+/// What to know before opening a connection (a row and a tile say it alike), or nothing.
+struct ConnectionNote: View {
+    let entry: ConnectionEntry
+
+    var body: some View {
+        Group {
+            if !entry.isSupported {
+                Text("Not yet in MatGate")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if entry.opensInApp {
+                if entry.isWatchOnly && entry.protocolKind.isDatabase {
+                    Text("Read only")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else if entry.isWatchOnly {
+                Text("Watch only")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if entry.protocolKind == .vnc && entry.local != nil {
+                Text("Unencrypted")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            } else if let local = entry.local, local.protocolKind == .rdp, local.ignoreCertificate {
+                Text("Certificate not checked")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+        }
+    }
+}
+
+/// What a long press on a connection offers.
+struct ConnectionMenu: View {
+    @Environment(AppModel.self) private var model
+    @Environment(LibraryEditor.self) private var editor
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.supportsMultipleWindows) private var multipleWindows
+    let entry: ConnectionEntry
+
+    var body: some View {
         if entry.opensInApp {
             Button("Open in the app", systemImage: "arrow.up.forward.app") { model.open(entry) }
         } else if entry.isSupported {

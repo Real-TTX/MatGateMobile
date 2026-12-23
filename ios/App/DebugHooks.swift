@@ -181,9 +181,9 @@ enum DemoLibrary {
         data.connections = [
             connection("Arbeitsplatz Anna", .rdp, "192.168.10.21", folder: office, user: "anna", favorite: true, notes: "Der Rechner am Fenster", used: 3600),
             connection("Buchhaltung", .rdp, "buchhaltung.local", folder: office, user: "anna"),
-            connection("Terminalserver", .rdp, "ts01.buero.local", folder: office, user: "anna", port: 3390),
+            connection("Terminalserver", .rdp, "ts01.buero.local", folder: office, user: "anna", port: 3390, used: 7200),
             connection("Mediacenter", .vnc, "192.168.1.40", folder: home, favorite: true, used: 86_400),
-            connection("Raspberry Pi", .vnc, "raspberrypi.local", folder: lab, port: 5901),
+            connection("Raspberry Pi", .vnc, "raspberrypi.local", folder: lab, port: 5901, used: 172_800),
             connection("3D-Drucker", .vnc, "192.168.1.77", folder: lab),
             connection("Laptop Ben", .rdp, "laptop-ben.local", folder: nil, user: "ben"),
             connection("NAS-Konsole", .ssh, "nas.local", folder: nil, user: "admin"),

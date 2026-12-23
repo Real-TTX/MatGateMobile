@@ -26,6 +26,8 @@ final class BarButtonsTests: XCTestCase {
         open("over", .portrait)
         unfold()
         item("toLibrary").tap()
+        // back on Home, where the session was opened; the second connection is in the library
+        if app.tabBars.buttons["Verbindungen"].waitForExistence(timeout: 5) { app.tabBars.buttons["Verbindungen"].tap() }
         let second = app.staticTexts["Laptop Ben"].firstMatch
         for _ in 0..<4 where !(second.exists && second.isHittable) { app.swipeUp() }
         guard second.waitForExistence(timeout: 5) else { return XCTFail("no second connection: \(app.staticTexts.allElementsBoundByIndex.prefix(40).map(\.label))") }
