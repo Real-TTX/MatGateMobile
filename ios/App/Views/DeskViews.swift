@@ -387,10 +387,13 @@ struct DeskComputersView: View {
     @State private var list = DeskComputerList()
     @State private var loaded = false
     @State private var problem: String?
+    @State private var deleting: DeskSavedComputer?
 
     var body: some View {
         List {
-            if loaded && list.computers.isEmpty {
+            if !loaded {
+                HStack { Spacer(); ProgressView(); Spacer() }
+            } else if problem == nil && list.computers.isEmpty {
                 Text("No saved computers yet. “New connection” can keep one here.")
                     .foregroundStyle(.secondary)
             }
@@ -413,8 +416,11 @@ struct DeskComputersView: View {
                             }
                             .tint(.primary)
                             .accessibilityIdentifier("desk.computer")
-                            .swipeActions {
-                                Button("Delete", role: .destructive) { delete(computer) }
+                            .swipeActions(allowsFullSwipe: false) {
+                                Button("Delete") { deleting = computer }.tint(.red)
+                            }
+                            .contextMenu {
+                                Button("Delete", systemImage: "trash", role: .destructive) { deleting = computer }.tint(.red)
                             }
                         }
                     } header: {
@@ -423,11 +429,18 @@ struct DeskComputersView: View {
                 }
             }
             if let problem {
-                Section { Text(verbatim: problem).foregroundStyle(.red) }
+                Section {
+                    Text(verbatim: problem).foregroundStyle(.red)
+                    Button("Try again") { Task { await load() } }
+                }
             }
         }
         .matReadableWidth()
         .navigationTitle("My computers")
+        .alert(Text("Delete “\(deleting?.name ?? "")”?"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+            Button("Delete", role: .destructive) { if let deleting { delete(deleting) } }
+            Button("Cancel", role: .cancel) {}
+        }
         .refreshable { await load() }
         .task(id: account.id) { await load() }
     }
@@ -458,7 +471,12 @@ struct DeskComputersView: View {
         list.computers.removeAll { $0.id == computer.id }
         Task {
             guard let api = await model.deskAPI(account.id) else { return }
-            do { try await api.deleteComputer(computer.id) } catch { problem = error.localizedDescription }
+            do {
+                try await api.deleteComputer(computer.id)
+            } catch {
+                await load() // the server kept it: so does the list
+                problem = error.localizedDescription
+            }
         }
     }
 }
@@ -473,6 +491,7 @@ struct DeskInvitesView: View {
     @State private var invites: [DeskInvite] = []
     @State private var busy = false
     @State private var problem: String?
+    @State private var withdrawing: DeskInvite?
 
     var body: some View {
         List {
@@ -504,8 +523,11 @@ struct DeskInvitesView: View {
                     }
                     ForEach(invites) { invite in
                         inviteRow(invite, highlighted: false)
-                            .swipeActions {
-                                Button("Withdraw", role: .destructive) { withdraw(invite) }
+                            .swipeActions(allowsFullSwipe: false) {
+                                Button("Withdraw") { withdrawing = invite }.tint(.red)
+                            }
+                            .contextMenu {
+                                Button("Withdraw", systemImage: "trash", role: .destructive) { withdrawing = invite }.tint(.red)
                             }
                     }
                 }
@@ -516,6 +538,10 @@ struct DeskInvitesView: View {
         }
         .matReadableWidth()
         .navigationTitle("Invitations")
+        .alert(Text("Withdraw the invitation “\(withdrawing?.code ?? "")”?"), isPresented: Binding(get: { withdrawing != nil }, set: { if !$0 { withdrawing = nil } })) {
+            Button("Withdraw", role: .destructive) { if let withdrawing { withdraw(withdrawing) } }
+            Button("Cancel", role: .cancel) {}
+        }
         .refreshable { await load() }
         .task(id: account.id) { await load() }
     }
@@ -595,7 +621,12 @@ struct DeskInvitesView: View {
         invites.removeAll { $0.code == invite.code }
         Task {
             guard let api = await model.deskAPI(account.id) else { return }
-            do { try await api.deleteInvite(invite.code) } catch { problem = error.localizedDescription }
+            do {
+                try await api.deleteInvite(invite.code)
+            } catch {
+                await load()
+                problem = error.localizedDescription
+            }
         }
     }
 }

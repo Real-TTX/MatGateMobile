@@ -45,6 +45,9 @@
 "Delete the folder “%@”?" = "Den Ordner „%@“ löschen?";
 "Its connections and folders move to the folder above it – nothing is lost." = "Seine Verbindungen und Ordner kommen in den Ordner darüber – nichts geht verloren.";
 "Delete “%@”?" = "„%@“ löschen?";
+"Disconnect “%@”?" = "„%@“ trennen?";
+"Running commands are ended." = "Laufende Befehle werden beendet.";
+"Withdraw the invitation “%@”?" = "Die Einladung „%@“ zurückziehen?";
 "Delete connection" = "Verbindung löschen";
 "Its saved password goes too." = "Ihr gespeichertes Passwort wird ebenfalls gelöscht.";
 "Not saved" = "Nicht gesichert";

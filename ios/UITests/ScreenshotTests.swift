@@ -746,6 +746,9 @@ final class ScreenshotTests: XCTestCase {
         reconnect.tap()
         waitForTerminal(app, terminal, containing: "Neue Verbindung", "45-reconnected")
         item(app, "disconnect").tap()
+        // a running shell is asked about
+        shot(app, "45b-disconnect-question")
+        app.alerts.buttons["Trennen"].tap()
 
         // the form of an SSH connection: the key section
         let row = app.staticTexts["NAS-Konsole"].firstMatch
