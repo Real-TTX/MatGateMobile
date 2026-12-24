@@ -101,10 +101,9 @@ struct SessionScreen: View {
                 Text(verbatim: deskToast)
                     .font(.subheadline.weight(.medium))
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(.white)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
-                    .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .padding(30)
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -157,23 +156,23 @@ struct SessionScreen: View {
                     .animation(.easeInOut(duration: 0.2), value: model.controlsShown)
             }
             if placement == .beside {
-                SessionBarStrip(model: model, bar: bar, strip: strip, used: scheduleHide)
+                SessionBarStrip(model: model, bar: bar, strip: strip, used: scheduleHide) { card(withFolded: false) }
             }
             // the one bar: never hidden, only folded (above the keyboard while it is up - lifted by itself, see below)
-            SessionBarHost(model: model, bar: bar, placement: placement, strip: strip, topInset: barTop, used: scheduleHide) { tools }
+            SessionBarHost(model: model, bar: bar, placement: placement, topInset: barTop, used: scheduleHide) { card(withFolded: true) }
                 .modifier(KeyboardLift(top: model.keyboardTop))
                 .ignoresSafeArea(.container, edges: safeArea ? [] : [.horizontal])
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets = $0 }
-        .background(Color.black)
+        // beside the picture the page is the bar's surface: the edge below (or across at the other side) belongs to it, not to the picture
+        .background(placement == .beside ? Color(BarStyle.surface) : Color.black)
         // SwiftUI's keyboard area is left out on the whole page: after the keyboard went it kept its height, the bar stayed half way up and
         // the picture short by the keyboard (an "auto" desktop resized to it; 21.12.2026). The bar lifts itself (`KeyboardLift`).
         .ignoresSafeArea(.keyboard)
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .defersSystemGestures(on: barEdges)
-        .preferredColorScheme(.dark)
     }
 
     /// An iPhone with a home button held upright: the bar at the top lies where the notification centre is pulled down. A drag of it from 27 points
@@ -208,24 +207,35 @@ struct SessionScreen: View {
         return placement == .over && bar.layout.edge == .top ? 44 + barTop : line
     }
 
-    /// The upper line of the unfolded bar: what the toolbar had.
-    private var tools: some View {
-        HStack(spacing: 2) {
-            if let onLibrary {
-                toolButton("To the library", systemImage: "chevron.backward", id: "toLibrary") {
-                    model.keyboardShown = false
-                    onLibrary()
+    /// What the unfolded bar holds in both places: the session – back to the library, its name and state, the others –, below it every action over the whole
+    /// width, the end of the session last and red. Over the picture the folded bar's own buttons are in its first line (beside it they stay where they are).
+    private func card(withFolded: Bool) -> some View {
+        VStack(spacing: 2) {
+            HStack(spacing: 0) {
+                if let onLibrary {
+                    toolButton("To the library", systemImage: "chevron.backward", id: "toLibrary") {
+                        model.keyboardShown = false
+                        onLibrary()
+                    }
+                }
+                SessionNameLine(model: model)
+                    .padding(.leading, onLibrary == nil ? 10 : 2)
+                DeskModeLabel(model: model)
+                if !inWindow && manager.sessions.count > 1 {
+                    switchMenu
+                }
+                if withFolded {
+                    BarFoldedButtons(model: model, bar: bar, narrow: true, used: scheduleHide)
+                    BarUnfoldButton(model: model, upwards: bar.layout.edge == .bottom)
                 }
             }
-            if !inWindow && manager.sessions.count > 1 {
-                switchMenu
-            }
-            statusLine
-            Spacer(minLength: 0)
-            displayMenu
-            if !phone { newWindowButton }
-            toolButton("Disconnect", systemImage: "xmark", id: "disconnect", tint: .red) {
-                manager.close(model.id)
+            HStack(spacing: 0) {
+                BarMoreButtons(model: model, bar: bar, used: scheduleHide)
+                displayMenu(width: .infinity)
+                if !phone { newWindowButton }
+                toolButton("Disconnect", systemImage: "xmark", id: "disconnect", kind: .ends, width: .infinity) {
+                    manager.close(model.id)
+                }
             }
         }
     }
@@ -246,10 +256,10 @@ struct SessionScreen: View {
             showSessions = true
         } label: {
             Image(systemName: "rectangle.on.rectangle")
-                .font(.body.weight(.medium))
+                .font(BarStyle.symbol)
                 .modifier(BarCell())
         }
-        .foregroundStyle(.primary)
+        .buttonStyle(BarButtonStyle())
         .accessibilityLabel(Text("Switch session"))
         .accessibilityIdentifier("switchSession")
         .popover(isPresented: $showSessions) {
@@ -295,7 +305,7 @@ struct SessionScreen: View {
                     .overlay(alignment: (PerfCorner(rawValue: perfCorner) ?? .topLeft).alignment) {
                         perfOverlay?.padding(8).padding(.top, perfTop)
                     }
-                SessionBarHost(model: model, bar: bar, placement: placement, strip: nil, used: scheduleHide) { tools }
+                SessionBarHost(model: model, bar: bar, placement: placement, used: scheduleHide) { card(withFolded: true) }
                     .modifier(KeyboardLift(top: model.keyboardTop))
             }
         }
@@ -323,9 +333,9 @@ struct SessionScreen: View {
             if actions {
                 BarMoreButtons(model: model, bar: bar, width: 38, used: scheduleHide)
                 Divider().frame(height: 22)
-                displayMenu
+                displayMenu()
                 newWindowButton
-                toolButton("Disconnect", systemImage: "xmark", id: "disconnect", tint: .red) {
+                toolButton("Disconnect", systemImage: "xmark", id: "disconnect", kind: .ends) {
                     manager.close(model.id)
                 }
             }
@@ -336,7 +346,7 @@ struct SessionScreen: View {
         .padding(.horizontal, 10)
         .frame(height: BarStrip.lineHeight)
         .frame(maxWidth: .infinity)
-        .background(Color(uiColor: .secondarySystemBackground))
+        .background(Color(BarStyle.line))
         .onGeometryChange(for: Bool.self) { $0.size.width >= 860 } action: { padWide = $0 }
         // turned upright the line has to change: unfolded it was only because there was room for everything
         .onChange(of: padWide) { _, _ in scheduleHide() }
@@ -361,6 +371,7 @@ struct SessionScreen: View {
                         .multilineTextAlignment(.center)
                     Button("Show it here") { model.claim(token) }
                         .buttonStyle(.borderedProminent)
+                        .tint(MatTheme.gate)
                         .accessibilityIdentifier("showHere")
                 }
                 .foregroundStyle(.white)
@@ -378,19 +389,17 @@ struct SessionScreen: View {
             if model.backend?.framebuffer.size.isEmpty ?? true {
                 card {
                     ProgressView()
-                        .tint(.white)
                     Text(Self.status(of: model))
                 }
             }
         case .reconnecting:
             card {
                 ProgressView()
-                    .tint(.white)
                 Text("Reconnecting…")
                     .font(.headline)
                 Text(Self.status(of: model))
                     .font(.footnote)
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(.secondary)
             }
             .accessibilityIdentifier("reconnecting")
         case .suspended:
@@ -401,6 +410,7 @@ struct SessionScreen: View {
                     .multilineTextAlignment(.center)
                 Button("Reconnect") { model.reconnect() }
                     .buttonStyle(.borderedProminent)
+                    .tint(MatTheme.gate)
                     .accessibilityIdentifier("reconnect")
             }
         case .ended:
@@ -413,10 +423,10 @@ struct SessionScreen: View {
                 HStack {
                     Button("Reconnect") { model.reconnect() }
                         .buttonStyle(.borderedProminent)
+                        .tint(MatTheme.gate)
                         .accessibilityIdentifier("reconnect")
                     Button("Close") { manager.close(model.id) }
                         .buttonStyle(.bordered)
-                        .tint(.white)
                 }
             }
         case .live:
@@ -426,28 +436,30 @@ struct SessionScreen: View {
 
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(spacing: 12, content: content)
-            .foregroundStyle(.white)
             .padding(24)
             .frame(maxWidth: 360)
-            .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(Color(BarStyle.surface), in: RoundedRectangle(cornerRadius: BarStyle.radius, style: .continuous))
             .padding(24)
     }
 
     /// The display: a small panel (as the dialog of Matgate's page) – quality, resolution and, fitting the window, the scale in steps and on a
     /// slider; the numbers in the picture and their corner; the safe area (the phone); "the whole picture". A panel, not a menu: the bar stays while it is open (hiding the bar closed a menu under the finger).
-    private var displayMenu: some View {
+    private func displayMenu(width: CGFloat = BarCell.size) -> some View {
         Button {
             showDisplay = true
         } label: {
             Image(systemName: "slider.horizontal.3")
-                .font(.body.weight(.medium))
-                .modifier(BarCell())
+                .font(BarStyle.symbol)
+                .modifier(BarCell(width: width, shares: true))
         }
+        .buttonStyle(BarButtonStyle())
         .accessibilityLabel(Text("Display"))
         .accessibilityIdentifier("display")
         .popover(isPresented: $showDisplay) {
             DisplayPanel(model: model, phone: phone, barPlacement: $barPlacement, safeArea: $safeArea, perfSize: $perfSize, perfCorner: $perfCorner) { showDisplay = false }
                 .presentationCompactAdaptation(.popover)
+                // on the glass alone the picture shone through the words
+                .presentationBackground(.thickMaterial)
         }
         .onChange(of: showDisplay) { _, open in
             if !open { scheduleHide() }
@@ -459,17 +471,17 @@ struct SessionScreen: View {
         return all.contains(model.resolution) ? all : all + [model.resolution]
     }
 
-    private func toolButton(_ title: LocalizedStringKey, systemImage: String, id: String, tint: Color? = nil,
+    private func toolButton(_ title: LocalizedStringKey, systemImage: String, id: String, kind: BarButtonStyle.Kind = .plain, width: CGFloat = BarCell.size,
                             action: @escaping () -> Void) -> some View {
         Button {
             action()
             scheduleHide()
         } label: {
             Image(systemName: systemImage)
-                .font(.body.weight(.medium))
-                .modifier(BarCell())
+                .font(BarStyle.symbol)
+                .modifier(BarCell(width: width, shares: true))
         }
-        .foregroundStyle(tint ?? Color.primary)
+        .buttonStyle(BarButtonStyle(kind: kind))
         .accessibilityLabel(Text(title))
         .accessibilityIdentifier(id)
     }
@@ -488,11 +500,9 @@ struct SessionScreen: View {
                 .fill(Self.statusColor(model.phase, latency: model.meter.latest?.latency))
                 .frame(width: 8, height: 8)
             if model.phase == .live, let sample = model.meter.latest {
-                if !phone {
-                    Text("Connected")
-                        .font(.footnote)
-                        .lineLimit(1)
-                }
+                Text("Connected")
+                    .font(.footnote)
+                    .lineLimit(1)
                 chip(Text(verbatim: "\(Int((sample.sent ?? sample.shown).rounded())) fps"))
                 if let latency = SessionMeter.latency(sample) {
                     chip(Text(verbatim: latency), tone: SessionMeter.tone(sample.latency))
@@ -705,7 +715,7 @@ struct DisplayPanel: View {
             rows
             ScrollView { rows }
         }
-        .frame(width: 340)
+        .frame(width: 356)
         .onAppear { slider = Double(model.scale) }
         .onChange(of: model.scale) { _, scale in slider = Double(scale) }
     }
@@ -763,7 +773,7 @@ struct DisplayPanel: View {
                         if !editing { model.setScale(Int(slider)) }
                     }
                     .accessibilityIdentifier("scaleSlider")
-                    Text("100 % = one pixel of the computer per point of this screen; 50 % = a desktop twice as large, shown smaller.")
+                    Text("Smaller: more room on the computer, everything smaller.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -808,12 +818,17 @@ struct DisplayPanel: View {
     }
 
     private func row<Content: View>(_ title: LocalizedStringKey, systemImage: String, id: String, @ViewBuilder _ content: () -> Content) -> some View {
-        LabeledContent {
+        // one line each: a value that wrapped made the panel higher than the popover asked for, cut off above and below
+        HStack(spacing: 4) {
+            Label(title, systemImage: systemImage)
+                .lineLimit(1)
+            Spacer(minLength: 0)
             content()
                 .pickerStyle(.menu)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.trailing, -12)
                 .accessibilityIdentifier(id)
-        } label: {
-            Label(title, systemImage: systemImage)
         }
     }
 

@@ -162,11 +162,18 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   iPad it resized an "auto" desktop each time – the split view still takes the home indicator's 20 points then). "auto" follows the area used (the
   view's bounds → `viewSizeChanged`; the DEBUG probe has `view=WxH`). Tests `test12SafeArea` (iPhone 13 mini – the smallest width – and 18 Pro:
   the desktop grows when it is off, upright and across; the key bar one line high on both pages) and the iPad's `test5SafeArea`.
+- **Light and dark** (24.12.2026, owner: "Dark Bright Theme ist noch nicht gut umgesetzt"; docs/MATGATE.md › 8): `Preferences.appearance` ("" as the device –
+  the default –, `light`, `dark`; Einstellungen › Bildschirm "Erscheinungsbild"), `App/Appearance.swift` gives it to the WINDOW (`overrideUserInterfaceStyle`).
+  Never `preferredColorScheme`, `.environment(\.colorScheme, …)` or a fixed white/black in a view: system colours, materials, `.primary`/`.secondary`, and
+  the bar's own `Session/BarStyle.swift` (`surface`, `BarButtonStyle`). Dark on purpose: the terminal's text, `PerformanceOverlay`, the ground behind the
+  picture with the bar over it. A filled button takes `.tint(MatTheme.gate)` (white on the tint's light green of the dark appearance cannot be read).
+  Test `AppearanceTests` (switches the device's appearance and measures the brightness; a simulator that stays light: shut it down and boot it again).
 - **Session bar** (21.12.2026, owner: "jetzt haben wir zwei Leisten … ich dachte man nimmt die obere", "zwei Optionen: über dem Bild … verkleinert die Leiste das
   Bild bzw. den Platz um die Notch nutzen", "halb transparent"; docs/MATGATE.md › 7): one bar at the top, folded three half transparent buttons;
   `Preferences.barPlacement` over (iPhone) / beside (iPad: `SessionScreen.padBar`, one line of tabs and actions – below 860 points it changes between the two –; iPhone: around the Dynamic Island). It holds the toolbar's actions and the desktop
   session's keys, keyboard, pointer mode and clipboard; the keys also lie on the on-screen keyboard (`KeyboardKeyRow`, the `inputAccessoryView` of `SessionInputView`, 22.12.2026, `Preferences.keysAtKeyboard` default on, `KeyRowTests`; `KeyButtonStyle` keeps the terminal's key look). `Preferences.keyBarAlways` now only concerns the terminal's `TerminalKeyBarView`. The VNC engine
   sends clipboard text unasked when the server's Extended Clipboard caps allow it (the Ctrl+V after a mere "notify" pasted the old text on Windows).
+  Beside the picture it is one surface that grows when it unfolds (24.12.2026, as Matgate's page on a phone).
   Every button is pressed by `BarButtonsTests` (a new button belongs in there: pressed once, its effect asked for, never only "hittable").
   Test `test15SessionBar` (60…67, docs/images/session-bar; turned back upright the desktop is upright again, the keyboard gone the panel is at the
   bottom and the picture full height). DEBUG `MATGATE_DEMO` resets the bar's layout. **The engine's host**: the RDP, VNC and demo engines hold their

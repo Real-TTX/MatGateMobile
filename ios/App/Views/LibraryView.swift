@@ -530,6 +530,7 @@ struct SessionsList: View {
                         } label: {
                             Label {
                                 Text(verbatim: session.target.name)
+                                    .foregroundStyle(Color.primary)
                             } icon: {
                                 Image(systemName: session.target.protocolKind.symbol)
                             }
