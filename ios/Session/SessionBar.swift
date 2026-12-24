@@ -701,9 +701,14 @@ final class BarPasteView: UIView {
     var pasted: @MainActor (String) -> Void = { _ in }
     var surface: UIColor { didSet { if surface != oldValue { build() } } }
     private var control: UIPasteControl?
+    /// Who gets what is pasted: this view (`pasted`), or the terminal itself.
+    private weak var receiver: UIView?
+    private let identifier: String
 
-    init(surface: UIColor) {
+    init(surface: UIColor, receiver: UIView? = nil, identifier: String = "bar.paste") {
         self.surface = surface
+        self.receiver = receiver
+        self.identifier = identifier
         super.init(frame: .zero)
         pasteConfiguration = UIPasteConfiguration(forAccepting: NSString.self)
         // its colours are fixed when it is made: made anew for the other appearance
@@ -722,8 +727,8 @@ final class BarPasteView: UIView {
         configuration.baseForegroundColor = UIColor.label.resolvedColor(with: traitCollection)
         configuration.baseBackgroundColor = surface.resolvedColor(with: traitCollection)
         let control = UIPasteControl(configuration: configuration)
-        control.target = self
-        control.accessibilityIdentifier = "bar.paste"
+        control.target = receiver ?? self
+        control.accessibilityIdentifier = identifier
         addSubview(control)
         self.control = control
         setNeedsLayout()

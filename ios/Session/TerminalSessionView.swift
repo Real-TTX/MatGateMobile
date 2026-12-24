@@ -669,14 +669,8 @@ final class TerminalKeyBarView: UIInputView {
     private let keyboardButton = UIButton(configuration: .plain())
 
     private func pasteControl() -> UIView {
-        let configuration = UIPasteControl.Configuration()
-        configuration.displayMode = .iconOnly
-        configuration.cornerStyle = .capsule
-        configuration.baseForegroundColor = .label
-        configuration.baseBackgroundColor = .tertiarySystemFill
-        let paste = UIPasteControl(configuration: configuration)
-        paste.target = terminal
-        paste.accessibilityIdentifier = "key.paste"
+        // opaque: a translucent colour came out dark grey under the light keyboard
+        let paste = BarPasteView(surface: .systemGray5, receiver: terminal, identifier: "key.paste")
         paste.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             paste.widthAnchor.constraint(equalToConstant: 40),
