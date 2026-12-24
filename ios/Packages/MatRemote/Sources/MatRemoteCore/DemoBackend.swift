@@ -74,7 +74,7 @@ public final class DemoBackend: ScreenBackend, @unchecked Sendable {
             if time.timeIntervalSince(lastTick) >= tickInterval || time < lastTick {
                 lastTick = time
                 drawClock()
-                lock.withLock { host }?.event(.stats(SessionStats(fps: 1 / max(tickInterval, 0.001), kbps: 0, rttMs: 0)))
+                lock.withLock { host }?.event(.stats(SessionStats(fps: 1 / max(tickInterval, 0.001), kbps: 0, rttMs: 12)))
             }
             try? await Task.sleep(nanoseconds: UInt64(min(tickInterval, 0.1) * 1_000_000_000))
         }

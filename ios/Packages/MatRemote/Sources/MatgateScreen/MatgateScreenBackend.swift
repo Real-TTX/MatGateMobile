@@ -121,12 +121,13 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
                 finish(Self.endReason(for: failure), failure)
                 throw failure
             }
+            // the hello before the first look at what the other side says: a question already there was answered before it (24.12.2026)
+            if desk != nil { startDesk() }
             let task = Task { [weak self] in
                 guard let self else { return }
                 await self.read()
             }
             lock.withLock { reading = task }
-            if desk != nil { startDesk() }
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 let settled: Result<Void, Error>? = lock.withLock {
                     if ready { return .success(()) }

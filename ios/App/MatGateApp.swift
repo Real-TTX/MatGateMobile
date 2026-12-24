@@ -13,7 +13,7 @@ struct MatGateApp: App {
                 .environment(model)
                 .environment(editor)
                 .tint(MatTheme.gateText)
-                .modifier(DebugAppearance())
+                .modifier(AppearanceModifier())
                 .task { await model.load() }
         }
         .onChange(of: phase) { _, phase in
@@ -30,7 +30,7 @@ struct MatGateApp: App {
             SessionWindow(id: id)
                 .environment(model)
                 .tint(MatTheme.gateText)
-                .modifier(DebugAppearance())
+                .modifier(AppearanceModifier())
         }
     }
 }
@@ -94,20 +94,5 @@ struct SessionWindow: View {
         } else {
             ContentUnavailableView("The session has ended", systemImage: "rectangle.slash")
         }
-    }
-}
-
-/// `MATGATE_APPEARANCE=dark|light` (DEBUG, the screenshots): the appearance whatever the simulator is set to.
-struct DebugAppearance: ViewModifier {
-    func body(content: Content) -> some View {
-        #if DEBUG
-        switch ProcessInfo.processInfo.environment["MATGATE_APPEARANCE"] {
-        case "dark": content.preferredColorScheme(.dark)
-        case "light": content.preferredColorScheme(.light)
-        default: content
-        }
-        #else
-        content
-        #endif
     }
 }
