@@ -500,7 +500,7 @@ final class MatgateScreenTests: XCTestCase {
         channel.push("screen.clip", ["kind": "text"], payload: Array("von drüben".utf8))
         channel.push("screen.clip", ["kind": "image", "format": "bmp"], payload: [1, 2])
         channel.push("screen.unknown", ["x": 1])
-        _ = try await host.waitFor("clipboard") { if case .clipboardText = $0 { return true } else { return false } }
+        _ = try await host.waitFor("clipboard") { if case .clipboardPicture = $0 { return true } else { return false } }
         let events = host.events.filter {
             switch $0 {
             case .resized, .capabilities: return false
@@ -516,8 +516,64 @@ final class MatgateScreenTests: XCTestCase {
             .status("clipfailed", message: "Kein Zugriff"),
             .stats(SessionStats(fps: 19.5, kbps: 1200, rttMs: 12, hostRttMs: 1.5, agentMs: 3.5, encoder: "zlib", fpsLimit: 30)),
             .clipboardText("von drüben"),
+            .clipboardPicture([1, 2]),
         ])
         XCTAssertTrue(channel.messages.isEmpty, "nothing answered: \(channel.messages)")
+        backend.close()
+    }
+
+    /// Files copied over there: named, and fetched over HTTP with the session's name and the device token.
+    func testFilesCopiedThereAreFetched() async throws {
+        final class Asked: @unchecked Sendable { var request: URLRequest?; var status = 200 }
+        let asked = Asked()
+        let channel = FakeChannel()
+        let host = RecordingHost(answer: nil)
+        let backend = MatgateScreenBackend(url: URL(string: "wss://gate.test/base/app/api/screen/c1?quality=auto")!, channel: channel, token: "mgd_x") { request in
+            asked.request = request
+            let place = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try Data("Inhalt".utf8).write(to: place)
+            return (place, HTTPURLResponse(url: request.url!, statusCode: asked.status, httpVersion: nil, headerFields: nil)!)
+        }
+        channel.push("screen.ready", ["width": 4, "height": 2, "colours": 32, "session": "s1", "clipFetch": true])
+        try await backend.connect(host: host)
+        channel.push("screen.clip", ["kind": "files", "token": "t+1", "files": .array([
+            .object(["name": "Fotos", "size": 0, "folder": true]), .object(["name": "Fotos/a b.jpg", "size": 6, "folder": false]),
+        ])])
+        _ = try await host.waitFor("files") { if case .clipboardFiles = $0 { return true } else { return false } }
+        let files = [RemoteClipFile(token: "t+1", index: 0, name: "Fotos", size: 0, isDirectory: true), RemoteClipFile(token: "t+1", index: 1, name: "Fotos/a b.jpg", size: 6)]
+        XCTAssertTrue(host.events.contains(.clipboardFiles(files)))
+        XCTAssertEqual(files[1].fileName, "a b.jpg")
+
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: target) }
+        try await backend.fetchFile(files[1], to: target)
+        XCTAssertEqual(try Data(contentsOf: target), Data("Inhalt".utf8))
+        let address = try XCTUnwrap(asked.request?.url)
+        XCTAssertEqual(address.scheme, "https")
+        XCTAssertEqual(address.path, "/base/app/api/screen/c1/clip")
+        let query = URLComponents(url: address, resolvingAgainstBaseURL: false)?.queryItems
+        XCTAssertEqual(query, [URLQueryItem(name: "session", value: "s1"), URLQueryItem(name: "token", value: "t+1"), URLQueryItem(name: "index", value: "1")])
+        XCTAssertEqual(asked.request?.value(forHTTPHeaderField: "Authorization"), "Bearer mgd_x")
+
+        asked.status = 404
+        for file in files {
+            do {
+                try await backend.fetchFile(file, to: target)
+                XCTFail("gone, or a folder")
+            } catch {
+                XCTAssertEqual(error as? ScreenError, .fileGone)
+            }
+        }
+        backend.close()
+    }
+
+    /// A Matgate before 0.100.0 has no way to fetch a file: none is offered.
+    func testWithoutAWayToFetchThemNoFilesAreOffered() async throws {
+        let (backend, channel, host) = try await connectedBackend()
+        channel.push("screen.clip", ["kind": "files", "token": "t", "files": .array([.object(["name": "a", "size": 1])])])
+        channel.push("screen.clip", ["kind": "text"], payload: Array("x".utf8))
+        _ = try await host.waitFor("clipboard") { if case .clipboardText = $0 { return true } else { return false } }
+        XCTAssertFalse(host.events.contains { if case .clipboardFiles = $0 { return true } else { return false } })
         backend.close()
     }
 

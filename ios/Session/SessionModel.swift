@@ -86,6 +86,12 @@ final class SessionModel: Identifiable, ScreenHost {
     /// The clipboard of this session (docs/MATGATE.md › 7): what went to the computer and came from it, newest first, in memory only – it ends
     /// with the session.
     private(set) var clipboardHistory: [ClipboardItem] = []
+    /// What was copied on the computer besides text: its last picture, and files – those only while nothing else was copied since, there or here.
+    private(set) var remotePicture: RemotePicture?
+    private(set) var remoteFiles: [RemoteClipFile] = []
+    @ObservationIgnored private var remoteCopies = 0
+    /// Where fetched files lie until the session closes.
+    @ObservationIgnored private var fetchedFolders: [URL] = []
     private(set) var credentialPrompt: CredentialPrompt?
     private(set) var certificatePrompt: CertificatePrompt?
 
@@ -351,6 +357,8 @@ final class SessionModel: Identifiable, ScreenHost {
         answerCertificate(.cancel)
         backend?.close()
         speaker?.stop()
+        for folder in fetchedFolders { try? FileManager.default.removeItem(at: folder) }
+        fetchedFolders = []
         if phase != .ended {
             endReason = .userClosed
             phase = .ended
@@ -435,6 +443,7 @@ final class SessionModel: Identifiable, ScreenHost {
         // a runner cancelled meanwhile (suspended, then back: `reconnect` started a new one) must not make a second backend
         if closing || suspending || Task.isCancelled { throw CancellationError() }
         let backend = context.makeBackend(request)
+        remoteFiles = []
         self.backend?.close()
         self.backend = backend
         backendGeneration += 1
@@ -641,6 +650,7 @@ final class SessionModel: Identifiable, ScreenHost {
     /// "Zum PC": text of this device onto the remote clipboard; `paste`: and Ctrl+V there.
     func sendClipboard(_ text: String, paste: Bool) {
         guard !isWatchOnly, phase == .live, !text.isEmpty else { return }
+        remoteFiles = []
         backend?.setClipboard(text, paste: paste)
         remember(ClipboardItem(text: text, toComputer: true))
     }
@@ -651,11 +661,13 @@ final class SessionModel: Identifiable, ScreenHost {
 
     func sendClipboard(files: [ClipboardFile], paste: Bool) {
         guard canSendFiles, phase == .live, !files.isEmpty else { return }
+        remoteFiles = []
         backend?.setClipboard(files: files, paste: paste)
     }
 
     func sendClipboard(picture: ClipboardPicture, paste: Bool) {
         guard canSendPictures, phase == .live else { return }
+        remoteFiles = []
         backend?.setClipboard(picture: picture, paste: paste)
     }
 
@@ -786,6 +798,51 @@ final class SessionModel: Identifiable, ScreenHost {
     func copyRemoteToDevice(_ text: String? = nil) {
         guard let text = text ?? lastRemoteText, !text.isEmpty else { return }
         context.copyToDevice(text, context.defaults.bool(forKey: Preferences.universalClipboard))
+    }
+
+    func copyRemoteToDevice(_ picture: RemotePicture) {
+        context.copyPictureToDevice(picture.png, context.defaults.bool(forKey: Preferences.universalClipboard))
+    }
+
+    /// What "Aufs iPhone" brings: what was copied on the computer last. Several files, or a folder, are fetched one by one from the card's list.
+    enum Newest: Equatable {
+        case text(String)
+        case picture(RemotePicture)
+        case file(RemoteClipFile)
+    }
+
+    var newestFromComputer: Newest? {
+        if let file = remoteFiles.first { return remoteFiles.count == 1 && !file.isDirectory ? .file(file) : nil }
+        let text = clipboardHistory.first { !$0.toComputer }
+        if let picture = remotePicture, picture.date >= text?.date ?? .distantPast { return .picture(picture) }
+        return text.map { .text($0.text) }
+    }
+
+    /// Brings a file from the computer's clipboard to this device, into a folder of its own that goes with the session.
+    func fetch(_ file: RemoteClipFile) async throws -> URL {
+        guard let backend, phase == .live else { throw ScreenError.fileGone }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("from-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        fetchedFolders.append(folder)
+        let url = folder.appendingPathComponent(file.fileName)
+        do {
+            try await backend.fetchFile(file, to: url)
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
+        return url
+    }
+
+    /// A picture was copied there: decoded beside the picture of the session, then onto this device's clipboard as text goes – unless something newer came.
+    private func receive(picture data: [UInt8]) {
+        let copy = remoteCopies
+        Task { [weak self] in
+            let picture = await Task.detached(priority: .userInitiated) { ClipboardSource.picture(from: Data(data)) }.value
+            guard let self, let picture, self.remoteCopies == copy, !self.closing else { return }
+            self.remotePicture = picture
+            self.copyRemoteToDevice(picture)
+        }
     }
 
     private func remember(_ item: ClipboardItem) {
@@ -968,8 +1025,17 @@ final class SessionModel: Identifiable, ScreenHost {
             onPointerMoved?(x, y)
         case .clipboardText(let text):
             guard !text.isEmpty else { return }
+            remoteCopies += 1
+            remoteFiles = []
             context.copyToDevice(text, context.defaults.bool(forKey: Preferences.universalClipboard))
             remember(ClipboardItem(text: text, toComputer: false))
+        case .clipboardPicture(let data):
+            remoteCopies += 1
+            remoteFiles = []
+            receive(picture: data)
+        case .clipboardFiles(let files):
+            remoteCopies += 1
+            remoteFiles = files
         case .capabilities(let value):
             capabilities = value
             applyAutoSize()

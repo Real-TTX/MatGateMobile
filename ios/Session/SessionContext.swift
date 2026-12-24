@@ -63,7 +63,11 @@ enum SessionBackends {
             return MatgateScreenBackend(deskServer: request.server ?? URL(string: "https://invalid")!, deskId: request.deskId, token: request.token,
                                         options: DeskOptions(wantedMode: request.deskMode, modeAware: request.deskModeAware), fit: request.size)
         case .demo:
+            #if DEBUG
+            return DemoBackend(size: request.size, copies: DebugHooks.demoCopies())
+            #else
             return DemoBackend(size: request.size)
+            #endif
         }
     }
 }
@@ -82,6 +86,10 @@ struct SessionContext {
     var makeBackend: @MainActor (BackendRequest) -> ScreenBackend
     /// Text of the remote clipboard onto this device (`universal`: Universal Clipboard allowed).
     var copyToDevice: @MainActor (_ text: String, _ universal: Bool) -> Void
+    /// The same with a picture (a PNG file).
+    var copyPictureToDevice: @MainActor (_ png: Data, _ universal: Bool) -> Void = { png, universal in
+        UIPasteboard.general.setItems([[UTType.png.identifier: png]], options: universal ? [:] : [.localOnly: true])
+    }
     /// Whether a target opens the invented desktop (DEBUG `MATGATE_DEMO`).
     var isDemo: @MainActor (SessionTarget) -> Bool
     /// Keeps the pointer mode of a connection.

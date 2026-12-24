@@ -2,6 +2,7 @@ import MatKit
 import MatRemoteCore
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// The session bar (docs/MATGATE.md › 7; owner 21.12.2026: "jetzt haben wir zwei Leisten … ich dachte man nimmt die obere"): the ONE bar of a desktop
 /// session. Folded it has three buttons – unfold, and by default the keyboard and paste – half transparent; unfolded it has what the toolbar had
@@ -463,6 +464,8 @@ struct SessionBarHost<Card: View>: View {
     /// Reset by itself, also when the system takes the touch away: the bar never stays where the finger was lost.
     @GestureState(resetTransaction: Transaction(animation: .spring(duration: 0.3))) private var drag: CGPoint?
     @State private var barSize = CGSize(width: 188, height: 46)
+    /// What the clipboard's card needs to show everything it holds.
+    @State private var clipHeight: CGFloat?
 
     private var german: Bool { (Bundle.main.preferredLocalizations.first ?? "en").hasPrefix("de") }
     private var edge: BarEdge { bar.layout.edge }
@@ -486,7 +489,7 @@ struct SessionBarHost<Card: View>: View {
                 case .keys:
                     panel(height: size.height, width: size.width) { keyPanel }
                 case .clipboard:
-                    panel(height: size.height, width: size.width) { ClipboardPanel(model: model, say: bar.say) { close() } }
+                    panel(height: size.height, width: size.width, wanted: clipHeight) { ClipboardPanel(model: model, height: $clipHeight, say: bar.say) { close() } }
                 case nil:
                     EmptyView()
                 }
@@ -568,9 +571,11 @@ struct SessionBarHost<Card: View>: View {
     // MARK: - the panels
 
     /// A panel from the bottom: about half of what the keyboard leaves (the picture stays in sight above it); its grabber pulled up makes it tall.
-    private func panel<Content: View>(height: CGFloat, width: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
-        let medium = min(max(height * 0.52, 240), 420, height)
-        let large = max(medium, height * 0.88)
+    /// With `wanted` it is as high as what it holds, as the web app's cards.
+    private func panel<Content: View>(height: CGFloat, width: CGFloat, wanted: CGFloat? = nil, @ViewBuilder _ content: () -> Content) -> some View {
+        let half = min(max(height * 0.52, 240), 420, height)
+        let large = max(half, height * 0.88)
+        let medium = wanted.map { min(max($0 + 15, 240), large) } ?? half
         return VStack(spacing: 0) {
             Capsule()
                 .fill(.secondary.opacity(0.6))
@@ -836,18 +841,26 @@ struct DeskModeLabel: View {
 
 /// The clipboard of a session as a card, the same as Matgate's page on a phone (docs/MATGATE.md › 7; its HtmlViews.PhoneCards.cs): the text – or the
 /// picture – of this device for the computer (pasted in with iOS's own paste button, no question, or typed), "Zum PC" (onto the computer's clipboard, then
-/// Strg+V there if wanted), "Aufs iPhone" (the computer's last text onto this device's clipboard), "Als Tastendrücke eintippen" (where pasting does not
+/// Strg+V there if wanted), "Aufs iPhone" (what was copied on the computer last: text and pictures onto this device's clipboard, a file by way of the share sheet), "Als Tastendrücke eintippen" (where pasting does not
 /// work: a sign-in screen), as a file or a file of this device, and the last texts both ways – kept for this session only. What was sent closes the card.
 struct ClipboardPanel: View {
     @Bindable var model: SessionModel
+    /// Told what its lines need, so the card grows with them (a picture, the last texts).
+    @Binding var height: CGFloat?
     /// A word over the picture for what it does not show itself.
     let say: (String) -> Void
     let done: () -> Void
     @State private var text = ""
     @State private var picture: UIImage?
     @State private var picking = false
+    /// The file on its way here, and the one that arrived (for iOS's own share sheet).
+    @State private var fetching: String?
+    @State private var fetch: Task<Void, Never>?
+    @State private var fetched: FetchedFile?
     @AppStorage(Preferences.pasteAfter) private var pasteAfter = true
     @FocusState private var editing: Bool
+    @State private var head: CGFloat = 46
+    @State private var lines: CGFloat = 0
 
     private var hasContent: Bool { picture != nil || !text.isEmpty }
 
@@ -872,6 +885,7 @@ struct ClipboardPanel: View {
             .padding(.leading, 18)
             .padding(.trailing, 6)
             .padding(.bottom, 2)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { head = $0; height = head + lines }
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -919,10 +933,7 @@ struct ClipboardPanel: View {
                             sent(pasteAfter ? nil : String(localized: "On the computer’s clipboard"))
                         }
                         tile(UIDevice.current.userInterfaceIdiom == .pad ? "To the iPad" : "To the iPhone", systemImage: "iphone.and.arrow.forward", id: "clip.toDevice",
-                             enabled: model.lastRemoteText != nil) {
-                            model.copyRemoteToDevice()
-                            sent(String(localized: "Copied"))
-                        }
+                             enabled: model.newestFromComputer != nil && fetching == nil, working: fetching != nil) { bringNewest() }
                     }
                     Toggle("Then paste (Ctrl+V)", isOn: $pasteAfter)
                         .accessibilityIdentifier("clip.pasteAfter")
@@ -944,6 +955,39 @@ struct ClipboardPanel: View {
                         }
                     }
 
+                    if !model.remoteFiles.isEmpty || model.remotePicture != nil {
+                        Text("Copied on the computer")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.top, 4)
+                        // a folder can hold thousands of files
+                        if model.remoteFiles.count <= 30 {
+                            ForEach(model.remoteFiles) { fileLine($0) }
+                        } else {
+                            LazyVStack(spacing: 12) { ForEach(model.remoteFiles) { fileLine($0) } }
+                        }
+                        if let copied = model.remotePicture {
+                            Button {
+                                model.copyRemoteToDevice(copied)
+                                sent(String(localized: "Copied"))
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(uiImage: copied.thumbnail)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 74, height: 42)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    Text("Picture")
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    Text(copied.date, style: .time)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("clip.remotePicture")
+                        }
+                    }
                     if !model.clipboardHistory.isEmpty {
                         Text("Recent")
                             .font(.subheadline.weight(.semibold))
@@ -979,7 +1023,9 @@ struct ClipboardPanel: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lines = $0; height = head + lines }
             }
+            .scrollBounceBehavior(.basedOnSize)
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result, !urls.isEmpty else { return }
@@ -993,8 +1039,80 @@ struct ClipboardPanel: View {
                 }
             }
         }
+        .sheet(item: $fetched, onDismiss: done) { file in
+            ShareSheet(url: file.url) { fetched = nil }
+                .presentationDetents([.medium, .large])
+        }
+        .onDisappear { fetch?.cancel() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("clipboardPanel")
+    }
+
+    private func fileLine(_ file: RemoteClipFile) -> some View {
+        Button {
+            bring(file, asPicture: false)
+        } label: {
+            HStack(spacing: 10) {
+                Group {
+                    if fetching == file.id {
+                        ProgressView()
+                    } else {
+                        Image(systemName: file.isDirectory ? "folder" : "arrow.down.backward")
+                            .foregroundStyle(file.isDirectory ? Color.secondary : .orange)
+                    }
+                }
+                .frame(width: 20)
+                Text(verbatim: file.name)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !file.isDirectory, file.size >= 0 {
+                    Text(file.size, format: .byteCount(style: .memory))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(!file.isDirectory && fetching == nil)
+        .accessibilityIdentifier("clip.remoteFile")
+    }
+
+    private func bringNewest() {
+        switch model.newestFromComputer {
+        case .text(let text):
+            model.copyRemoteToDevice(text)
+            sent(String(localized: "Copied"))
+        case .picture(let picture):
+            model.copyRemoteToDevice(picture)
+            sent(String(localized: "Copied"))
+        case .file(let file):
+            bring(file, asPicture: UTType(filenameExtension: (file.fileName as NSString).pathExtension)?.conforms(to: .image) == true)
+        case nil:
+            break
+        }
+    }
+
+    /// Fetches a file and hands it over to iOS (save, send, open in …); a photo asked for as a picture goes onto this device's clipboard.
+    private func bring(_ file: RemoteClipFile, asPicture: Bool) {
+        fetching = file.id
+        fetch = Task { @MainActor in
+            defer { fetching = nil }
+            do {
+                let url = try await model.fetch(file)
+                if asPicture, let picture = await Task.detached(operation: { (try? Data(contentsOf: url)).flatMap { ClipboardSource.picture(from: $0) } }).value {
+                    guard !Task.isCancelled else { return }
+                    model.copyRemoteToDevice(picture)
+                    sent(String(localized: "Copied"))
+                } else if !Task.isCancelled {
+                    fetched = FetchedFile(url: url)
+                }
+            } catch {
+                if !Task.isCancelled { say(String(localized: "The file is no longer on the computer’s clipboard.")) }
+            }
+        }
     }
 
     private func send(_ files: [ClipboardFile]) {
@@ -1049,11 +1167,13 @@ struct ClipboardPanel: View {
         .accessibilityIdentifier(id)
     }
 
-    private func tile(_ title: LocalizedStringKey, systemImage: String, id: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+    private func tile(_ title: LocalizedStringKey, systemImage: String, id: String, enabled: Bool, working: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 6) {
                 Image(systemName: systemImage)
                     .font(.title2)
+                    .opacity(working ? 0 : 1)
+                    .overlay { if working { ProgressView() } }
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
@@ -1068,6 +1188,26 @@ struct ClipboardPanel: View {
         .disabled(!enabled)
         .accessibilityIdentifier(id)
     }
+}
+
+/// A file that came from the computer.
+private struct FetchedFile: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+/// iOS's own sheet for a file: save it in "Dateien", send it, open it in another app.
+private struct ShareSheet: UIViewControllerRepresentable {
+    let url: URL
+    let done: () -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        sheet.completionWithItemsHandler = { _, _, _, _ in done() }
+        return sheet
+    }
+
+    func updateUIViewController(_ sheet: UIActivityViewController, context: Context) {}
 }
 
 // MARK: - "Anpassen"

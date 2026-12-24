@@ -4,7 +4,14 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// What this device puts on the computer's clipboard besides text: files from "Dateien", a picture that was copied (docs/MATGATE.md › 7).
+/// A picture copied on the computer, in memory for this session only.
+struct RemotePicture: Equatable {
+    let png: Data
+    let thumbnail: UIImage
+    let date = Date()
+}
+
+/// What this device puts on the computer's clipboard besides text, and what a picture from there becomes: files from "Dateien", a picture that was copied (docs/MATGATE.md › 7).
 enum ClipboardSource {
     /// A file picked in "Dateien": copied to a place of the app and read from there piece by piece, however large it is. The copy has no name any more
     /// once it is opened – it goes with the last reader.
@@ -57,6 +64,14 @@ enum ClipboardSource {
         }
         guard let drawn, let png = UIImage(cgImage: drawn).pngData() else { return nil }
         return ClipboardPicture(width: width, height: height, rgba: rgba, png: png)
+    }
+
+    /// A picture copied on the computer (.bmp or .png) for this device's clipboard: a PNG, and a small one for the card.
+    static func picture(from data: Data) -> RemotePicture? {
+        guard let image = UIImage(data: data), let picture = picture(image, longest: 8192), let whole = UIImage(data: picture.png) else { return nil }
+        let factor = min(1, 264 / max(whole.size.width, whole.size.height))
+        let small = CGSize(width: max(1, whole.size.width * factor), height: max(1, whole.size.height * factor))
+        return RemotePicture(png: picture.png, thumbnail: whole.preparingThumbnail(of: small) ?? whole)
     }
 
     /// What the paste button brought: the picture when there is one and `pictures` go there, else the text.

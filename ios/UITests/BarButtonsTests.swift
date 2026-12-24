@@ -275,6 +275,7 @@ final class BarButtonsTests: XCTestCase {
         usleep(700_000)
         item("clip.paste").tap()
         check("a copied picture is shown") { self.item("clip.picture").exists && !self.item("clip.text").exists }
+        check("… and the card grew with it: the last texts are in sight") { self.item("clip.item").isHittable }
         check("… cannot be typed") { !self.item("clip.type").isEnabled }
         shot("clipboard-picture")
         item("clip.dropPicture").tap()
@@ -296,6 +297,61 @@ final class BarButtonsTests: XCTestCase {
         sleep(1)
         if item("clip.close").exists { item("clip.close").tap() }
         check("the card closes") { !self.item("clipboardPanel").exists }
+    }
+
+    /// The way back: a picture, a photo as a file, documents – what the invented desktop copies after each text it gets.
+    func testWhatWasCopiedOnTheComputer() {
+        open("beside", .portrait, more: ["MATGATE_DEMO_COPIES": "1"])
+        func next(_ text: String) {
+            UIPasteboard.general.string = text
+            press("bar.clipboard")
+            usleep(700_000)
+            item("clip.paste").tap()
+            check("\(text) is in the field") { (self.item("clip.text").value as? String)?.contains(text) == true }
+            item("clip.toComputer").tap()
+            check("… and went") { !self.item("clipboardPanel").exists }
+            sleep(1)
+        }
+        /// The card's own paste button says what lies on this device's clipboard (the tests may not read it).
+        func aPictureLiesHere(_ how: String) {
+            press("bar.clipboard")
+            usleep(700_000)
+            item("clip.paste").tap()
+            check(how) { self.item("clip.picture").exists }
+            item("clip.dropPicture").tap()
+        }
+        next("eins")
+        aPictureLiesHere("a copied picture is on this device's clipboard")
+        check("… and in the list") { self.item("clip.remotePicture").exists }
+        shot("from-pc-picture")
+        UIPasteboard.general.string = "x"
+        item("clip.remotePicture").tap()
+        check("a touch on it closes the card") { !self.item("clipboardPanel").exists }
+        aPictureLiesHere("… and it is on the clipboard again")
+        item("clip.close").tap()
+
+        next("zwei")
+        UIPasteboard.general.string = "x"
+        press("bar.clipboard")
+        usleep(700_000)
+        check("a photo as a file is in the list") { self.item("clip.remoteFile").exists }
+        item("clip.toDevice").tap()
+        check("Aufs iPhone brings it", 8) { !self.item("clipboardPanel").exists }
+        aPictureLiesHere("… as a picture")
+        item("clip.close").tap()
+
+        next("drei")
+        press("bar.clipboard")
+        usleep(700_000)
+        check("several files: one by one") { self.app.descendants(matching: .any).matching(identifier: "clip.remoteFile").count >= 3 && !self.item("clip.toDevice").isEnabled }
+        shot("from-pc-files")
+        item("clip.remoteFile").tap()
+        let sheet = app.otherElements["ActivityListView"]
+        check("a touch opens iOS's own sheet", 15) { sheet.exists }
+        sleep(1)
+        shot("from-pc-share")
+        for close in [app.buttons["header.closeButton"], app.navigationBars.buttons["Schließen"], app.buttons["Schließen"], app.buttons["Close"]] where close.exists { close.firstMatch.tap(); break }
+        check("… and both are gone after it", 8) { !sheet.exists && !self.item("clipboardPanel").exists }
     }
 
     /// Every line of the display's panel, in the order of Matgate's page.
@@ -478,10 +534,11 @@ final class BarButtonsTests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent(file))
     }
 
-    private func open(_ placement: String, _ orientation: UIDeviceOrientation) {
+    private func open(_ placement: String, _ orientation: UIDeviceOrientation, more: [String: String] = [:]) {
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-sessionBar.placement", placement]
         app.launchEnvironment["MATGATE_DEMO"] = "1"
+        app.launchEnvironment.merge(more) { $1 }
         app.launch(for: self)
         let anna = app.staticTexts["Arbeitsplatz Anna"].firstMatch
         XCTAssertTrue(anna.waitForExistence(timeout: 30), "the library")

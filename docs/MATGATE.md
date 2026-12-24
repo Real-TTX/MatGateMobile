@@ -80,7 +80,7 @@ scripts/mac-package.sh          swift build/test of a package on the Mac (MAC_PK
 
 **The contract** is `ios/Packages/MatRemote/Sources/MatRemoteCore/ScreenBackend.swift` (Matgate's `IScreenHost`/`IScreenBackend` in Swift):
 `ScreenBackend` (`connect(host:)`, `run() -> EndReason`, `send(RemoteInput)`, `resize(to:)`, `setClipboard(_:paste:)`,
-`setClipboard(files:paste:)`, `setClipboard(picture:paste:)`, `setSound(_:)` (false: only a new connection brings it), `secureAttention()`,
+`setClipboard(files:paste:)`, `setClipboard(picture:paste:)`, `fetchFile(_:to:)`, `setSound(_:)` (false: only a new connection brings it), `secureAttention()`,
 `requestFullUpdate()`, `setQuality(_:)`, `close()`, a `Framebuffer`), `ScreenHost` (`credentials(_:)`, `trust(_:)`, `event(_:)`), `RemoteInput` (the
 browser's `t` = m/b/w/k/u/r: pointer in desktop pixels, one button event, wheel in Windows units, key = set-1 scancode + E0 + X11 keysym + AltGr,
 text, release all), `BackendEvent`, `EndReason`, `ScreenError`. The `Framebuffer` is BGRX top-down; engines write under its lock and mark dirty
@@ -379,7 +379,12 @@ transparent"). It took over the phone's toolbar and the small bar of 20.12.2026 
   it on), Sicherer Bereich, An Tastatur anpassen (`Preferences.keyboardFit`, off: the picture ends where the keyboard begins), Ganzes Bild. The web page has
   Bildschirm (one of several) and Vollbild besides. `ClipboardPanel`: the paste button takes a picture too (shown in place of the text), "Als Datei",
   "Datei wählen" (`ClipboardSource`: a copy, read piece by piece) – RDP and sessions on Matgate, not VNC. What was sent or fetched closes the card; a word
-  over the picture says what it does not show itself. Files and pictures copied on the computer reach only the web app so far.
+  over the picture says what it does not show itself.
+- **From the computer** (24.12.2026): a picture copied there comes at once, as text does (`BackendEvent.clipboardPicture`, a .bmp or .png; onto the
+  pasteboard as a PNG), files are listed (`.clipboardFiles`) and fetched when asked for (`ScreenBackend.fetchFile`: RDP asks piece by piece, a session on
+  Matgate over `GET /app/api/screen/{id}/clip`, from Matgate 0.100.0 on – `clipFetch` in `screen.ready`). "Aufs iPhone" brings what was copied last: text and
+  pictures, a photo file as a picture, any other file through iOS's share sheet. A photo copied in Explorer is a file, not a picture. The files are there only
+  while nothing else was copied since. UI tests: `MATGATE_DEMO_COPIES=1`, the invented desktop copies the next thing after each text it gets.
 - Why copy and paste "worked badly or not at all" (20.12.2026): the paste control was a small icon in a bar that went with the keyboard, the toolbar's
   paste button hid with the toolbar, and a copy on the computer reached the device without a sign of it. And a real fault of the VNC engine: a server with
   the Extended Clipboard got only "notify" and asked for the text later – the Ctrl+V sent right after it reached a Windows server first, which pasted the

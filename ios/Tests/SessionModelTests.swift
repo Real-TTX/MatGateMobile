@@ -53,6 +53,13 @@ final class SessionModelTests: XCTestCase {
             host.event(.resized(PixelSize(width: 64, height: 48)))
         }
 
+        /// The files that can be fetched, by name.
+        var lying: [String: Data] = [:]
+        func fetchFile(_ file: RemoteClipFile, to url: URL) async throws {
+            guard let data = lying[file.name] else { throw ScreenError.fileGone }
+            try data.write(to: url)
+        }
+
         func remember(_ credentials: Credentials?) { lock.withLock { asked = credentials } }
         func remember(_ decision: TrustDecision) { lock.withLock { self.decision = decision } }
 
@@ -866,6 +873,71 @@ final class SessionModelTests: XCTestCase {
         s.made.backends[0].host?.event(.capabilities([.clipboardText, .clipboardFiles, .watchOnly]))
         await eventually("watches only") { !model.canSendFiles }
         model.close()
+    }
+
+    /// What was copied on the computer: a picture goes onto this device's clipboard at once, files are fetched when asked for – while they lie there.
+    func testPicturesAndFilesComeFromTheComputer() async throws {
+        let c = connection(.rdp)
+        let s = setup(connections: [c])
+        final class Pictures { var copied: [Data] = [] }
+        let pictures = Pictures()
+        var context = s.context
+        context.copyPictureToDevice = { png, _ in pictures.copied.append(png) }
+        let model = SessionModel(target: target(c), context: context)
+        model.start()
+        await eventually("live") { model.phase == .live }
+        XCTAssertNil(model.newestFromComputer)
+        let there = s.made.backends[0]
+        there.host?.event(.clipboardText("Rechnung"))
+        await eventually("the text") { model.newestFromComputer == .text("Rechnung") }
+
+        there.host?.event(.clipboardPicture(Self.bitmap(alpha: 0)))
+        await eventually("the picture") { model.remotePicture != nil }
+        let picture = try XCTUnwrap(model.remotePicture)
+        XCTAssertEqual(model.newestFromComputer, .picture(picture))
+        XCTAssertEqual(pictures.copied, [picture.png])
+        XCTAssertEqual(UIImage(data: picture.png)?.size, CGSize(width: 2, height: 1))
+        there.host?.event(.clipboardPicture([1, 2, 3]))
+
+        let photo = RemoteClipFile(token: "1", index: 0, name: "Fotos/IMG 1.png", size: 4)
+        there.lying = [photo.name: Data("Foto".utf8)]
+        there.host?.event(.clipboardFiles([photo]))
+        await eventually("a file") { model.newestFromComputer == .file(photo) }
+        let url = try await model.fetch(photo)
+        XCTAssertEqual(url.lastPathComponent, "IMG 1.png")
+        XCTAssertEqual(try Data(contentsOf: url), Data("Foto".utf8))
+        there.lying = [:]
+        do {
+            _ = try await model.fetch(photo)
+            XCTFail("no longer there")
+        } catch {
+            XCTAssertEqual(error as? ScreenError, .fileGone)
+        }
+        there.host?.event(.clipboardFiles([photo, RemoteClipFile(token: "1", index: 1, name: "b", size: 1)]))
+        await eventually("several: from the list") { model.newestFromComputer == nil && model.remoteFiles.count == 2 }
+        model.sendClipboard("von hier", paste: false)
+        XCTAssertEqual(model.remoteFiles, [], "this device's text lies there now")
+        XCTAssertEqual(model.newestFromComputer, .picture(picture))
+        XCTAssertEqual(pictures.copied.count, 1)
+        model.close()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    /// A bitmap as Windows' clipboard has it: a red and a blue point, 32 bits, the fourth byte unused (0) or 255.
+    private static func bitmap(alpha: UInt8) -> [UInt8] {
+        func four(_ value: Int) -> [UInt8] { (0..<4).map { UInt8(truncatingIfNeeded: value >> (8 * $0)) } }
+        let head = four(40) + four(2) + four(1) + [1, 0, 32, 0] + four(0) + four(8) + four(0) + four(0) + four(0) + four(0)
+        return [0x42, 0x4D] + four(14 + 40 + 8) + four(0) + four(54) + head + [0, 0, 255, alpha, 255, 0, 0, alpha]
+    }
+
+    /// Windows leaves the fourth byte of a pixel empty: the picture is opaque all the same.
+    func testABitmapOfWindowsIsOpaque() throws {
+        for alpha in [UInt8(0), 255] {
+            let picture = try XCTUnwrap(ClipboardSource.picture(from: Data(Self.bitmap(alpha: alpha))))
+            let pixels = try XCTUnwrap(ClipboardSource.picture(try XCTUnwrap(UIImage(data: picture.png))))
+            XCTAssertEqual(pixels.rgba, [255, 0, 0, 255, 0, 0, 255, 255], "alpha \(alpha)")
+        }
+        XCTAssertNil(ClipboardSource.picture(from: Data([1, 2, 3])))
     }
 
     /// A copied picture: upright, on white, never larger than the longest side allowed.

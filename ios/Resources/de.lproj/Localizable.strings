@@ -393,6 +393,9 @@
 "Remove the picture" = "Bild entfernen";
 "The file could not be read." = "Die Datei ließ sich nicht lesen.";
 "Recent" = "Zuletzt";
+"Copied on the computer" = "Am PC kopiert";
+"Picture" = "Bild";
+"The file is no longer on the computer’s clipboard." = "Die Datei ist nicht mehr in der Zwischenablage des PCs.";
 "The clipboard of a desk session comes later. Typing works." = "Die Zwischenablage einer Desk-Sitzung kommt später. Eintippen geht.";
 "This session has no clipboard. Typing works." = "Diese Sitzung hat keine Zwischenablage. Eintippen geht.";
 "Keys above the keyboard" = "Tasten über der Tastatur";

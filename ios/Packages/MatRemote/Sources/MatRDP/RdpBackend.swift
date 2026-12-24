@@ -96,6 +96,13 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
     }
 
     private var local = Local.nothing
+
+    // What was copied over there: the format its file list goes by, which copying it was, and the pieces of files that are on their way here.
+    private var fileListFormat: UInt32 = 0
+    private var remoteToken = ""
+    private var pieces: [UInt32: CheckedContinuation<[UInt8]?, Never>] = [:]
+    private var lastStream: UInt32 = 0
+    private var ended = false
     private var pastePending = false
     private var requestedFormat: UInt32 = 0
 
@@ -303,6 +310,7 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
             outcome = lock.withLock({ userClosed }) ? .userClosed : .error("\(error)")
         }
         following.cancel()
+        dropPieces()
         await client.dispose()
         return outcome
     }
@@ -313,6 +321,7 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
             return (self.client, self.connecting)
         }
         connecting?.abort()
+        dropPieces()
         if let client {
             client.disconnect()
             Task { await client.dispose() }
@@ -542,6 +551,7 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
         clipboard.onDataRequested = { [weak self] format in self?.remotePastes(format) }
         clipboard.onDataReceived = { [weak self] data in self?.remoteData(data) }
         clipboard.onFileContentsRequested = { [weak self] request in try self?.remoteReads(request) }
+        clipboard.onFileContentsReceived = { [weak self] stream, data in self?.arrived(stream, data) }
     }
 
     /// Tells the remote desktop what this side has on its clipboard.
@@ -556,22 +566,26 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
         }
     }
 
-    /// Something was copied on the remote desktop: fetch the text right away, so the viewer has it when pasting. (C#: a picture or a file list
-    /// too – those reach this device later.)
+    /// Something was copied on the remote desktop: fetch it right away, so the viewer has it when pasting. Text or a picture first: many programs
+    /// (Outlook, browsers, editors) offer a file list next to what was really copied; a file list alone is what Explorer copies.
     private func remoteCopied(_ formats: [ClipFormat]) {
-        let text = formats.contains { $0.id == Self.textFormat }
+        let files = FileGroupDescriptor.findFormat(formats) ?? 0
+        let wanted = formats.contains { $0.id == Self.textFormat } ? Self.textFormat
+            : formats.contains { $0.id == ClipboardFormats.dib } ? ClipboardFormats.dib : files
         if RdpClient.tracing {
             lock.withLock({ host })?.event(.log("trace: cliprdr: the remote side copied " + formats.map { "\($0.id) \($0.name ?? "")" }.joined(separator: ", ")))
         }
         let clipboard: ClipboardChannel? = lock.withLock {
             // The remote side owns the clipboard now.
             local = .nothing
-            requestedFormat = text ? Self.textFormat : 0
+            fileListFormat = files
+            remoteToken = ""
+            requestedFormat = wanted
             return self.clipboard
         }
 
-        if text {
-            clipboard?.requestData(Self.textFormat)
+        if wanted != 0 {
+            clipboard?.requestData(wanted)
         }
     }
 
@@ -634,14 +648,96 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
     }
 
     private func remoteData(_ data: [UInt8]?) {
-        let (format, host) = lock.withLock { (requestedFormat, self.host) }
+        let (format, files, host) = lock.withLock { (requestedFormat, fileListFormat, self.host) }
         if RdpClient.tracing {
             host?.event(.log("trace: cliprdr: data for format \(format): \(data.map { "\($0.count) bytes" } ?? "none")"))
         }
         guard let data else { return }
         if format == Self.textFormat {
             host?.event(.clipboardText(ClipboardText.decode(data)))
+        } else if format == ClipboardFormats.dib {
+            if let picture = DeviceIndependentBitmap.toBmp(data) { host?.event(.clipboardPicture(picture)) }
+        } else if files != 0, format == files, let list = FileGroupDescriptor.decode(data), !list.isEmpty, list.count <= Self.maxRemoteFiles {
+            let token = UUID().uuidString
+            lock.withLock { remoteToken = token }
+            host?.event(.clipboardFiles(list.enumerated().map {
+                RemoteClipFile(token: token, index: $0.offset, name: $0.element.name, size: $0.element.size, isDirectory: $0.element.isDirectory)
+            }))
         }
+    }
+
+    static let maxRemoteFiles = 10_000
+    /// How much of a file is asked for at once (C#: ReadChunk), and how long one piece may take.
+    static let fetchPiece = 256 * 1024
+    static let fetchTimeout: Duration = .seconds(60)
+
+    /// A file copied over there, piece by piece. Something else copied meanwhile: the remote desktop refuses the next piece.
+    public func fetchFile(_ file: RemoteClipFile, to url: URL) async throws {
+        let clipboard: ClipboardChannel? = lock.withLock { client != nil && !remoteToken.isEmpty && remoteToken == file.token ? self.clipboard : nil }
+        guard let clipboard, !file.isDirectory else { throw ScreenError.fileGone }
+        guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw ScreenError(.other, "The file could not be written.") }
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        var offset: Int64 = 0
+        while file.size < 0 || offset < file.size {
+            try Task.checkCancellation()
+            let count = file.size < 0 ? Self.fetchPiece : Int(min(Int64(Self.fetchPiece), file.size - offset))
+            guard let data = await remotePiece(clipboard, index: file.index, offset: offset, count: count) else {
+                try Task.checkCancellation()
+                throw ScreenError.fileGone
+            }
+            try handle.write(contentsOf: data)
+            offset += Int64(data.count)
+            // Shorter than asked for: the file ends here. One whose size was said and that ends before it is not whole.
+            if data.count < count {
+                if file.size >= 0 { throw ScreenError.fileGone }
+                break
+            }
+        }
+    }
+
+    /// nil: refused, too late, or the session is over.
+    private func remotePiece(_ clipboard: ClipboardChannel, index: Int, offset: Int64, count: Int) async -> [UInt8]? {
+        let stream: UInt32 = lock.withLock {
+            lastStream &+= 1
+            return lastStream
+        }
+        let late = Task { [weak self] in
+            try? await Task.sleep(for: Self.fetchTimeout)
+            if !Task.isCancelled { self?.arrived(stream, nil) }
+        }
+        defer { late.cancel() }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<[UInt8]?, Never>) in
+                let waits: Bool = lock.withLock {
+                    guard !ended, !Task.isCancelled else { return false }
+                    pieces[stream] = continuation
+                    return true
+                }
+                guard waits else { return continuation.resume(returning: nil) }
+                do {
+                    try clipboard.requestFileRange(stream, index: index, offset: offset, count: count)
+                } catch {
+                    arrived(stream, nil)
+                }
+            }
+        } onCancel: {
+            arrived(stream, nil)
+        }
+    }
+
+    private func arrived(_ stream: UInt32, _ data: [UInt8]?) {
+        lock.withLock { pieces.removeValue(forKey: stream) }?.resume(returning: data)
+    }
+
+    /// The session is over: nothing arrives any more.
+    private func dropPieces() {
+        let waiting = lock.withLock {
+            defer { pieces.removeAll() }
+            ended = true
+            return Array(pieces.values)
+        }
+        for piece in waiting { piece.resume(returning: nil) }
     }
 
     /// What the viewer pasted, to the remote clipboard (and Ctrl+V there once the remote side has it).

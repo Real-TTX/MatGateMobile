@@ -17,6 +17,18 @@ final class ClipboardFilesTests: XCTestCase {
         XCTAssertEqual(RdpBackend.piece(of: Data(count: RdpBackend.maxFilePiece + 5), offset: 0, count: .max).count, RdpBackend.maxFilePiece)
     }
 
+    func testAFileOfASessionThatIsNotThereIsGone() async {
+        let backend = RdpBackend(target: RdpBackend.Target(host: "192.0.2.1"), initialSize: PixelSize(width: 800, height: 600))
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        do {
+            try await backend.fetchFile(RemoteClipFile(token: "", index: 0, name: "a", size: 1), to: target)
+            XCTFail("nothing to fetch")
+        } catch {
+            XCTAssertEqual(error as? ScreenError, .fileGone)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+    }
+
     func testWithoutAConnectionThatAskedForSoundItNeedsANewOne() {
         let backend = RdpBackend(target: RdpBackend.Target(host: "192.0.2.1"), initialSize: PixelSize(width: 800, height: 600))
         XCTAssertTrue(backend.capabilities.isSuperset(of: [.sound, .clipboardFiles, .clipboardPictures]))

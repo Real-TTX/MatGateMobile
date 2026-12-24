@@ -326,6 +326,74 @@ final class LiveRdpTests: XCTestCase {
         _ = await Self.within(5) { await running.value }
     }
 
+    /// cliprdr: a picture and files copied on the remote desktop arrive here byte for byte.
+    func testAPictureAndFilesComeFromThere() async throws {
+        let (address, port) = try Self.target("MATGATE_LIVE_RDP_TLS")
+        let host = Host()
+        let backend = Self.backend(address, port)
+        try await backend.connect(host: host)
+        let running = Task { await backend.run() }
+        defer { backend.close() }
+        _ = await Self.wait(15) { backend.framebuffer.varietyShare() > 0.05 }
+        try await Task.sleep(for: .seconds(2))
+        Self.click(backend, 200, 150)
+        func types(_ line: String) async throws {
+            try await Task.sleep(for: .seconds(1))
+            backend.send(.text(line))
+            Self.tap(backend, 0x1C)
+        }
+
+        // a small bitmap that goes there and is copied there again
+        let rgba: [UInt8] = (0..<(120 * 80)).flatMap { (at: Int) -> [UInt8] in [UInt8(at & 255), UInt8(at >> 8 & 255), 77, 255] }
+        let picture = try XCTUnwrap(ClipboardPicture(width: 120, height: 80, rgba: rgba, png: Data()))
+        backend.setClipboard(picture: picture, paste: false)
+        try await types("xclip -o -selection clipboard -t image/bmp > /tmp/p.bmp; xclip -i -selection clipboard -t image/bmp /tmp/p.bmp")
+        var came: [UInt8] = []
+        let pictured = await Self.wait(30) {
+            for case .clipboardPicture(let bytes) in host.events { came = bytes }
+            return !came.isEmpty
+        }
+        Self.shot(backend.framebuffer, "clipboard-picture-back")
+        XCTAssertTrue(pictured, "the picture came")
+        XCTAssertEqual(came.suffix(120 * 80 * 4), picture.dib().suffix(120 * 80 * 4))
+
+        try await types("clear; mkdir -p /tmp/c && cd /tmp/c && printf 'im Zug' > 'a Zug.txt' && head -c 3000321 /dev/urandom > b.bin && printf 'copy\\nfile:///tmp/c/a%%20Zug.txt\\nfile:///tmp/c/b.bin' | xclip -i -selection clipboard -t x-special/gnome-copied-files")
+        var files: [RemoteClipFile] = []
+        let listed = await Self.wait(30) {
+            for case .clipboardFiles(let list) in host.events { files = list }
+            return files.count == 2
+        }
+        Self.shot(backend.framebuffer, "clipboard-files-back")
+        XCTAssertTrue(listed, "the files are listed: \(files)")
+        guard listed else { return }
+        XCTAssertEqual(files.map(\.fileName), ["a Zug.txt", "b.bin"])
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("live-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // both at once
+        let (small, big) = (files[0], files[1])
+        async let first: Void = backend.fetchFile(small, to: folder.appendingPathComponent("a"))
+        async let second: Void = backend.fetchFile(big, to: folder.appendingPathComponent("b"))
+        _ = try await (first, second)
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("a")), Data("im Zug".utf8))
+        let large = try Data(contentsOf: folder.appendingPathComponent("b"))
+        XCTAssertEqual(large.count, 3_000_321)
+        let sum = Insecure.MD5.hash(data: large).map { String(format: "%02x", $0) }.joined()
+        try await types("clear; md5sum b.bin | cut -c1-32 | tr -d '\\n' | xclip -i -selection clipboard")
+        let same = await Self.wait(15) { host.events.contains(.clipboardText(sum)) }
+        XCTAssertTrue(same, "the large file arrived whole")
+
+        // something else lies there now
+        do {
+            try await backend.fetchFile(files[0], to: folder.appendingPathComponent("c"))
+            XCTFail("the files are no longer there")
+        } catch {
+            XCTAssertEqual(error as? ScreenError, .fileGone)
+        }
+        backend.close()
+        _ = await Self.within(5) { await running.value }
+    }
+
     /// cliprdr, both ways: text put on the remote clipboard is read there by xclip, turned round and copied again – it comes back as
     /// BackendEvent.clipboardText.
     func testTheClipboardGoesBothWays() async throws {

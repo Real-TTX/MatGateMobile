@@ -7,10 +7,16 @@ public struct ClipboardFile: Sendable, Equatable {
 
     /// Only the last part of a name counts: a path of this device says nothing over there. A name longer than Windows takes keeps its ending.
     public init(name: String, data: Data) {
+        self.name = Self.cleaned(name)
+        self.data = data
+    }
+
+    /// The last part of a path as a name both sides take: never a way up, nothing Windows refuses.
+    static func cleaned(_ name: String) -> String {
         let last = name.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
         let clean = String(String.UnicodeScalarView(last.unicodeScalars.filter { $0.value >= 32 && !"<>:\"|?*".unicodeScalars.contains($0) }))
-        self.name = Self.shortened(clean.trimmingCharacters(in: .whitespaces))
-        self.data = data
+            .trimmingCharacters(in: .whitespaces)
+        return shortened(clean == "." || clean == ".." ? "" : clean)
     }
 
     private static func shortened(_ name: String) -> String {
@@ -22,6 +28,28 @@ public struct ClipboardFile: Sendable, Equatable {
         while stem.utf16.count + end.utf16.count > 200 { stem.removeLast() }
         return stem + end
     }
+}
+
+/// A file lying on the other computer's clipboard: `ScreenBackend.fetchFile` brings it here, as long as nothing else is copied there.
+public struct RemoteClipFile: Sendable, Equatable, Identifiable {
+    /// Which copying it belongs to, and its place in that list.
+    public var token: String
+    public var index: Int
+    /// As the other computer calls it, a path inside a copied folder with "/".
+    public var name: String
+    /// -1: not said.
+    public var size: Int64
+    public var isDirectory: Bool
+
+    public init(token: String, index: Int, name: String, size: Int64, isDirectory: Bool = false) {
+        self.token = token; self.index = index
+        self.name = name.replacingOccurrences(of: "\\", with: "/")
+        self.size = size; self.isDirectory = isDirectory
+    }
+
+    public var id: String { token + "/" + String(index) }
+    /// The name to keep it under on this device.
+    public var fileName: String { ClipboardFile.cleaned(name) }
 }
 
 /// A picture of this device for the other computer's clipboard: the pixels (R first, opaque, top row first) and the same picture as a PNG file.

@@ -27,4 +27,13 @@ final class ClipboardContentTests: XCTestCase {
         XCTAssertNil(ClipboardPicture(width: 2, height: 2, rgba: [1, 2, 3], png: Data()))
         XCTAssertNil(ClipboardPicture(width: 0, height: 2, rgba: [], png: Data()))
     }
+
+    /// What the other computer calls a file never leads out of the folder it is put in.
+    func testAFileFromThereGetsAPlainName() {
+        func name(_ name: String) -> String { RemoteClipFile(token: "t", index: 0, name: name, size: 1).fileName }
+        XCTAssertEqual(name("Fotos\\Urlaub\\a.jpg"), "a.jpg")
+        XCTAssertEqual(name("../../etc/passwd"), "passwd")
+        XCTAssertEqual([name(".."), name("a/.."), name("."), name("")], ["Datei", "Datei", "Datei", "Datei"])
+        XCTAssertEqual(RemoteClipFile(token: "t", index: 3, name: "Fotos\\a.jpg", size: 1).name, "Fotos/a.jpg")
+    }
 }
