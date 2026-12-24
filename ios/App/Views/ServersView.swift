@@ -119,7 +119,7 @@ struct ServerView: View {
                 }
             }
         }
-        .matReadableWidth()
+        .gatePage()
         .navigationTitle(Text(verbatim: server?.name ?? ""))
         .onAppear { name = server?.name ?? "" }
         .onDisappear(perform: rename)

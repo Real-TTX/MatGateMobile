@@ -452,7 +452,7 @@ final class TerminalModel: Identifiable {
         let answer: Credentials? = await withCheckedContinuation { continuation in
             credentialWaiter?.resume(returning: nil)
             credentialWaiter = continuation
-            credentialPrompt = SessionModel.CredentialPrompt(request: request, canRemember: target.kind == .local)
+            credentialPrompt = SessionModel.CredentialPrompt(request: request, canRemember: target.kind == .local && target.quick != true)
         }
         if phase == .authenticating { phase = before == .authenticating ? .connecting : before }
         return answer

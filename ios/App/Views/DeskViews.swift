@@ -219,7 +219,7 @@ struct DeskConnectView: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("desk.mode")
                 } footer: {
-                    Text("View only: you watch, the person at the computer keeps the mouse and keyboard. You can ask for control later.")
+                    Text("You only watch. You can ask for control later.")
                 }
             }
             if account.hasComputers {
@@ -247,7 +247,7 @@ struct DeskConnectView: View {
                 .accessibilityIdentifier("desk.go")
             }
         }
-        .matReadableWidth()
+        .gatePage()
         .navigationTitle("New connection")
         .onAppear { focused = true }
     }
@@ -302,7 +302,7 @@ struct DeskQueueView: View {
                 }
             }
         }
-        .matReadableWidth()
+        .gatePage()
         .navigationTitle("Queue")
         .refreshable { await model.refreshDesk(account.id) }
         .task(id: account.id) {
@@ -436,7 +436,7 @@ struct DeskComputersView: View {
                 }
             }
         }
-        .matReadableWidth()
+        .gatePage()
         .navigationTitle("My computers")
         .alert(Text("Delete “\(deleting?.name ?? "")”?"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button("Delete", role: .destructive) { if let deleting { delete(deleting) } }
@@ -510,7 +510,7 @@ struct DeskInvitesView: View {
                 .disabled(busy)
                 .accessibilityIdentifier("desk.invite.create")
             } footer: {
-                Text("The person opens the link, starts QuickDesk and appears in your queue – without a password.")
+                Text("The person opens the link and appears in your queue.")
             }
             if let created {
                 Section("New invitation") {
@@ -537,7 +537,7 @@ struct DeskInvitesView: View {
                 Section { Text(verbatim: problem).foregroundStyle(.red) }
             }
         }
-        .matReadableWidth()
+        .gatePage()
         .navigationTitle("Invitations")
         .alert(Text("Withdraw the invitation “\(withdrawing?.code ?? "")”?"), isPresented: Binding(get: { withdrawing != nil }, set: { if !$0 { withdrawing = nil } })) {
             Button("Withdraw", role: .destructive) { if let withdrawing { withdraw(withdrawing) } }

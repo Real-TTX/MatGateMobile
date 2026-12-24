@@ -1047,6 +1047,7 @@ struct BarCustomizeView: View {
                 }
             }
             .environment(\.editMode, .constant(.active))
+            .gatePage()
             .navigationTitle("Customize")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

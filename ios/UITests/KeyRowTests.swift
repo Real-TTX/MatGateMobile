@@ -97,7 +97,7 @@ final class KeyRowTests: XCTestCase {
         app.launchEnvironment["MATGATE_APPEARANCE"] = appearance
         app.launchEnvironment["MATGATE_NO_BROWSER"] = "1"
         XCUIDevice.shared.orientation = .portrait
-        app.launch()
+        app.launch(for: self)
         let anna = app.staticTexts["Arbeitsplatz Anna"].firstMatch
         XCTAssertTrue(anna.waitForExistence(timeout: 20), "the library")
         anna.tap()

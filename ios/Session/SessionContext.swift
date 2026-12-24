@@ -101,7 +101,7 @@ struct SessionContext {
     @MainActor
     static func live(_ model: AppModel) -> SessionContext {
         SessionContext(
-            connection: { [weak model] id in model?.data.connection(id) },
+            connection: { [weak model] id in model?.connection(id) },
             matgate: { [accounts = model.accountStore] id in
                 guard let account = await accounts.account(id), let server = account.server, let token = await accounts.token(id) else { return nil }
                 return (server, token)

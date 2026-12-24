@@ -847,7 +847,7 @@ final class SessionModel: Identifiable, ScreenHost {
         let answer: Credentials? = await withCheckedContinuation { continuation in
             credentialWaiter?.resume(returning: nil)
             credentialWaiter = continuation
-            credentialPrompt = CredentialPrompt(request: request, canRemember: target.kind == .local, isDesk: target.kind == .desk)
+            credentialPrompt = CredentialPrompt(request: request, canRemember: target.kind == .local && target.quick != true, isDesk: target.kind == .desk)
         }
         if phase == .authenticating {
             phase = before == .authenticating ? .connecting : before
