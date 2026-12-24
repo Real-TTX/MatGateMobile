@@ -37,10 +37,34 @@ struct PhoneRootView: View {
             .tabItem { Label("Settings", systemImage: "gearshape") }
             .tag("settings")
         }
-        .fullScreenCover(item: Binding(get: { model.sessions.presented.flatMap(model.sessions.session) },
-                                       set: { if $0 == nil { model.sessions.presented = nil } })) { session in
-            SessionView(session: session, manager: model.sessions) { model.sessions.presented = nil }
+        // shown while one is chosen, not one cover per session: another one takes the place of the first without a cover going and coming
+        .fullScreenCover(isPresented: Binding(get: { model.sessions.presented.flatMap(model.sessions.session) != nil },
+                                              set: { if !$0 { model.sessions.presented = nil } })) {
+            PhoneSession()
                 .environment(model)
+                .environment(\.goToNewConnection) {
+                    tab = "home"
+                    model.sessions.presented = nil
+                }
+        }
+    }
+}
+
+/// The session chosen, over the phone's pages; the last one while the cover goes.
+private struct PhoneSession: View {
+    @Environment(AppModel.self) private var model
+    @State private var last: SessionManager.Session?
+
+    private var chosen: SessionManager.Session? { model.sessions.presented.flatMap(model.sessions.session) }
+
+    var body: some View {
+        ZStack {
+            if let session = chosen ?? last {
+                SessionView(session: session, manager: model.sessions) { model.sessions.presented = nil }
+            }
+        }
+        .onChange(of: chosen, initial: true) { _, session in
+            if let session { last = session }
         }
     }
 }
@@ -74,12 +98,14 @@ struct LibraryHome: View {
                 }
                 TilesBelowFolders(folders: tree.own.folders, connections: tree.own.connections)
 
-                ForEach(tree.sections.dropFirst()) { section in
-                    MatgateSection(section: section)
-                }
-
-                ForEach(model.deskAccounts) { account in
-                    DeskSection(account: account)
+                // server by server: its connections, then its remote support
+                ForEach(model.servers) { server in
+                    if let section = tree.sections.first(where: { $0.account?.id == server.matgate?.id && $0.account != nil }) {
+                        MatgateSection(section: section)
+                    }
+                    if let account = server.desk {
+                        DeskSection(account: account)
+                    }
                 }
             }
         }
@@ -289,9 +315,7 @@ struct EmptyLibraryRow: View {
 /// "+": a connection or a folder (in the folder shown).
 struct AddMenu: View {
     @Environment(LibraryEditor.self) private var editor
-    @Environment(AppModel.self) private var model
     let folderID: UUID?
-    @State private var addDesk = false
 
     var body: some View {
         Menu {
@@ -299,18 +323,10 @@ struct AddMenu: View {
                 .accessibilityIdentifier("newConnection")
             Button("New folder", systemImage: "folder.badge.plus") { editor.newFolder(in: folderID) }
                 .accessibilityIdentifier("newFolder")
-            if folderID == nil {
-                Button("Add desk server", systemImage: "display.2") { addDesk = true }
-                    .accessibilityIdentifier("addDeskServer")
-            }
         } label: {
             Label("Add", systemImage: "plus")
         }
         .accessibilityIdentifier("add")
-        .sheet(isPresented: $addDesk) {
-            DeskServerForm()
-                .environment(model)
-        }
     }
 }
 
@@ -429,16 +445,12 @@ struct ConnectionRow: View {
 
 }
 
-/// The symbol of a connection on the colour of MatGate; dimmed for what MatGate does not open.
+/// The sign of a connection; dimmed for what MatGate does not open.
 struct ConnectionIcon: View {
     let entry: ConnectionEntry
 
     var body: some View {
-        Image(systemName: entry.protocolKind.symbol)
-            .font(.system(size: 17, weight: .medium))
-            .foregroundStyle(entry.isSupported ? Color.white : Color.secondary)
-            .frame(width: 36, height: 36)
-            .background(entry.isSupported ? MatTheme.gate : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        ProtocolSign(kind: entry.protocolKind, dimmed: !entry.isSupported)
     }
 }
 
@@ -523,29 +535,12 @@ struct SessionsList: View {
                     Text("Tap a connection to open it. Its session keeps running while you look at the library.")
                 }
             } else {
-                List {
-                    ForEach(model.sessions.sessions) { session in
-                        Button {
-                            model.sessions.presented = session.id
-                        } label: {
-                            Label {
-                                Text(verbatim: session.target.name)
-                                    .foregroundStyle(Color.primary)
-                            } icon: {
-                                Image(systemName: session.target.protocolKind.symbol)
-                            }
-                        }
-                        .accessibilityIdentifier("session")
-                        .swipeActions {
-                            Button {
-                                model.sessions.close(session.id)
-                            } label: {
-                                Label("Disconnect", systemImage: "xmark.circle")
-                            }
-                            .tint(.red)
-                        }
-                    }
+                ScrollView {
+                    SessionCards(manager: model.sessions) { model.sessions.presented = $0.id }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
                 }
+                .background(Color(.systemGroupedBackground))
             }
         }
         .navigationTitle("Sessions")

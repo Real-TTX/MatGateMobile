@@ -99,8 +99,8 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   `lastVersion`; 304 keeps the copy; 401 deletes token and copy, the account stays signed out), `signOut` (`POST logout`, best effort).
   `AppModel.refreshAll`: at the start, on returning (at most once a minute), pull to refresh, every 5 min. Matgate's library JSON is camelCase;
   ThixGate's `library.json` PascalCase.
-- **Views** (`App/`): `WelcomeView` ("Auf diesem Gerät loslegen" first, "Mit Matgate anmelden"), `SignInView` (address → `/health` → the code; the code
-  step never shows the address; `SFSafariViewController` unless `MATGATE_NO_BROWSER`), phone: `PhoneRootView` tabs Home (`HomeView`: open sessions, favourites, used last) · Verbindungen · Sitzungen · Einstellungen
+- **Views** (`App/`): `WelcomeView` ("Auf diesem Gerät loslegen" first, "Mit Matgate anmelden"), `SignInView` ("Server hinzufügen": address → MatGate or MatDesk → the code or the browser; the code
+  step never shows the address; `SFSafariViewController` unless `MATGATE_NO_BROWSER`), phone: `PhoneRootView` tabs Home (`HomeView`: open sessions as cards, favourites, used last; "+" = new connection only) · Verbindungen · Sitzungen · Einstellungen
   (`LibraryHome`: Favoriten, Auf diesem Gerät, one section per Matgate, a search over all; `ScopeView` = a level; the session full screen), wide
   (`@WideLayout`): `LibrarySplitView` – sidebar Home, Offene Sitzungen, Favoriten, Auf diesem Gerät (folder tree, `OutlineGroup`), one section per Matgate, the
   settings as a sheet; detail = a `ScopeView` or the session. `ConnectionRow` (tap = connect; context menu Verbinden, In neuem Fenster öffnen (iPad),
@@ -108,7 +108,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   `libraryEditing()` (the form, folder names, the questions before deleting – presented at the root of the window). `ConnectionForm` (name, RDP/VNC,
   host, port, user, domain (RDP), password + "Im Schlüsselbund speichern" – typing a password switches it on unless it was set by hand (11.12.2026:
   a typed password was thrown away with the switch off and asked for again) –, folder, quality, resolution, keyboard layout and certificate (RDP), notes,
-  favourite). `SettingsView` (`MatAppHeader` – logo, name, version only –, Matgate accounts → `AccountView`, Touch, Tastatur, Zwischenablage – the keys
+  favourite). `SettingsView` (`MatAppHeader` – logo, name, version only –, `ServersSection`: MatGate and MatDesk servers in one list → `ServerView` (`Shared/ServerEntry.swift` joins accounts of one address), Touch, Tastatur, Zwischenablage – the keys
   in `Shared/Preferences.swift` –, Zertifikate → `KnownHostsView`, Lizenzen → `LicencesView`). Every Form/List `.matReadableWidth()`.
 - **Sessions** (`Session/`, docs/MATGATE.md › 6–8): `SessionManager` (one `SessionModel` per target, kept across scenes; `open(_:present:)`,
   `close`, `sessions`, `presented`, `session(_:)`, `model(_:)`; soft caps 4/8 = `capWarning`; the background task and `NWPathMonitor` – a new path
@@ -125,7 +125,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   `TouchInterpreter` with the settings right click, hold ring and `Preferences.holdMs` 400/550/850, iPad mouse/trackpad: hover, `.indirectPointer` buttons, scroll ×1.2, pinch; hardware keys → `KeyTables.hardwareKey` with ⌘ = Ctrl
   or Win and ⌥-characters as text; `UIKeyInput`; paste via the clipboard card's `PasteButton`/⌘V only; the remote cursor layer, the hold ring; a `CADisplayLink`;
   DEBUG `accessibilityValue` "phase=… size=WxH frames=N variety=0.xx … view=WxH" of `sessionScreen`). the session bar (`Session/SessionBar.swift`,
-  docs/MATGATE.md › 7: the ONE bar, never hidden – folded `bar.menu`, `bar.keyboard`, `bar.paste`; unfolded also `toLibrary`/`switchSession`/`display`/
+  docs/MATGATE.md › 7: the ONE bar, never hidden – folded `bar.menu`, `switchSession` (the number → `OpenSessionsSheet`, the cards of `Session/OpenSessions.swift`), `bar.keyboard`, `bar.paste`; unfolded also `toLibrary`/`display`/
   `disconnect` and `bar.keys`/`clipboard`/`pointer`/`wholePicture`/`secureAttention`; `SessionBarHost` over the picture, `SessionBarStrip` beside it around the
   island – a terminal's as well; the SAME bar as Matgate's page on a phone (Matgate `Web/HtmlViews.PhoneBar.cs`, 24.12.2026): change both –; panels `keyPanel` (sticky modifiers in `SessionModel.sticky`) and `ClipboardPanel` – Zum PC / Aufs iPhone / Als Tastendrücke eintippen / the
   session's history –; `BarCustomizeView`); `SessionBarLayout` (`sessionBar.*` defaults). `SessionView` (phone: full screen; iPad: the tabs
@@ -169,7 +169,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   picture with the bar over it. A filled button takes `.tint(MatTheme.gate)` (white on the tint's light green of the dark appearance cannot be read).
   Test `AppearanceTests` (switches the device's appearance and measures the brightness; a simulator that stays light: shut it down and boot it again).
 - **Session bar** (21.12.2026, owner: "jetzt haben wir zwei Leisten … ich dachte man nimmt die obere", "zwei Optionen: über dem Bild … verkleinert die Leiste das
-  Bild bzw. den Platz um die Notch nutzen", "halb transparent"; docs/MATGATE.md › 7): one bar at the top, folded three half transparent buttons;
+  Bild bzw. den Platz um die Notch nutzen", "halb transparent"; docs/MATGATE.md › 7): one bar at the top, folded four half transparent buttons (the number of the open sessions is always there, 24.12.2026);
   `Preferences.barPlacement` over (iPhone) / beside (iPad: `SessionScreen.padBar`, one line of tabs and actions – below 860 points it changes between the two –; iPhone: around the Dynamic Island). It holds the toolbar's actions and the desktop
   session's keys, keyboard, pointer mode and clipboard; the keys also lie on the on-screen keyboard (`KeyboardKeyRow`, the `inputAccessoryView` of `SessionInputView`, 22.12.2026, `Preferences.keysAtKeyboard` default on, `KeyRowTests`; `KeyButtonStyle` keeps the terminal's key look). `Preferences.keyBarAlways` now only concerns the terminal's `TerminalKeyBarView`. The VNC engine
   sends clipboard text unasked when the server's Extended Clipboard caps allow it (the Ctrl+V after a mere "notify" pasted the old text on Windows).

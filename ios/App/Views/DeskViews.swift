@@ -32,7 +32,7 @@ struct DeskHeader: View {
 
     var body: some View {
         Label {
-            Text(verbatim: account.kindName + " · " + account.host)
+            Text(verbatim: account.name + " · " + String(localized: "Remote support"))
         } icon: {
             Image(systemName: "display.2")
         }
@@ -628,133 +628,6 @@ struct DeskInvitesView: View {
                 await load()
                 problem = error.localizedDescription
             }
-        }
-    }
-}
-
-// MARK: - adding a server, its settings
-
-/// "Desk-Server hinzufügen": the address (asked at once: a MatGate server from 0.66 on or a MatDesk), a name; then the sign-in in the browser.
-struct DeskServerForm: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    @State private var address = ""
-    @State private var name = ""
-    @State private var busy = false
-    @State private var problem: String?
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("desk.example.com", text: $address)
-                        .keyboardType(.URL)
-                        .textContentType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("desk.address")
-                    TextField("Name (optional)", text: $name)
-                        .accessibilityIdentifier("desk.serverName")
-                } header: {
-                    Text("Address")
-                } footer: {
-                    Text("A MatGate server from 0.66 on or a MatDesk – for example desk.matcloud.info.")
-                }
-                if let problem {
-                    Section { Text(verbatim: problem).foregroundStyle(.red) }
-                }
-            }
-            .navigationTitle("Add desk server")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if busy {
-                        ProgressView()
-                    } else {
-                        Button("Add") { add() }
-                            .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
-                            .accessibilityIdentifier("desk.add")
-                    }
-                }
-            }
-        }
-    }
-
-    private func add() {
-        busy = true
-        problem = nil
-        Task {
-            defer { busy = false }
-            do {
-                let account = try await model.addDesk(address: address, name: name)
-                guard let server = account.server else { return }
-                #if DEBUG
-                if DebugHooks.flag("NO_BROWSER") {
-                    dismiss()
-                    return
-                }
-                #endif
-                do {
-                    let answer = try await DeskSignIn.run(server: server, deviceName: UIDevice.current.name)
-                    try await model.deskSignedIn(account.id, answer: answer)
-                } catch {
-                    // the server stays; "Anmelden" in its section tries again
-                }
-                dismiss()
-            } catch {
-                problem = error.localizedDescription
-            }
-        }
-    }
-}
-
-/// A desk server in the settings: its name, address, kind and version, who this device is signed in as; Anmelden/Abmelden, Entfernen.
-struct DeskAccountView: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    let account: DeskAccount
-    @State private var name = ""
-    @State private var confirmRemove = false
-
-    var body: some View {
-        Form {
-            Section("Name") {
-                TextField("Name", text: $name)
-                    .onSubmit { Task { await model.renameDesk(account.id, to: name) } }
-            }
-            Section {
-                LabeledContent("Address", value: account.serverUrl)
-                LabeledContent("Server", value: account.kindName + (account.version.isEmpty ? "" : " " + account.version))
-                if account.isSignedIn {
-                    LabeledContent("Signed in as", value: account.displayName.isEmpty ? account.userName : account.displayName)
-                }
-            }
-            Section {
-                if account.isSignedIn {
-                    Button("Sign out", role: .destructive) {
-                        Task { await model.signOutDesk(account.id) }
-                    }
-                } else {
-                    DeskSignInRow(account: account)
-                }
-                Button("Remove desk server", role: .destructive) { confirmRemove = true }
-            }
-        }
-        .matReadableWidth()
-        .navigationTitle(Text(verbatim: account.name))
-        .onAppear { name = account.name }
-        .confirmationDialog("Remove “\(account.name)”?", isPresented: $confirmRemove, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) {
-                Task {
-                    await model.removeDesk(account.id)
-                    dismiss()
-                }
-            }
-        } message: {
-            Text("This device signs out there. Open sessions keep running until they end.")
         }
     }
 }

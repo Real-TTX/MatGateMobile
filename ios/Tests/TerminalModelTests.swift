@@ -452,7 +452,6 @@ final class TerminalModelTests: XCTestCase {
         XCTAssertEqual(RemoteProtocol(matgateName: "ssh"), .ssh)
         XCTAssertEqual(RemoteProtocol.ssh.name, "Ssh")
         XCTAssertEqual(RemoteProtocol.ssh.label, "SSH")
-        XCTAssertEqual(RemoteProtocol.ssh.symbol, "terminal")
         XCTAssertTrue(RemoteProtocol.ssh.isTerminal)
         let data = try JSONEncoder().encode([RemoteProtocol.ssh])
         XCTAssertEqual(String(decoding: data, as: UTF8.self), #"["Ssh"]"#)

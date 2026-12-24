@@ -48,11 +48,11 @@ struct WelcomeView: View {
                     Button {
                         signIn = true
                     } label: {
-                        Label("Sign in with MatGate", systemImage: "server.rack")
+                        Label("Add server", systemImage: "server.rack")
                     }
                     .accessibilityIdentifier("signInMatgate")
                 } footer: {
-                    Text("The connections of your MatGate beside your own. Their sessions run on MatGate – its passwords stay there.")
+                    Text("A MatGate or MatDesk gives you its connections and remote support.")
                 }
             }
             .matReadableWidth()
@@ -63,9 +63,10 @@ struct WelcomeView: View {
     }
 }
 
-/// The sign-in at a Matgate (docs/MATGATE.md › 5): the address is checked (`/health`), the device sign-in starts (client `matgate-ios`), the code is shown
-/// and Matgate's page opens in the app; the app waits until the person allowed it there, then reads `me` and the library. The code step never shows
-/// the address (it is on screenshots a person shares).
+/// "Server hinzufügen", and the sign-in at a server there is already (docs/MATGATE.md › 5): the address is asked what it is. A MatDesk opens its question in the
+/// browser (`DeskSignIn`). A MatGate starts the device sign-in (client `matgate-ios`): the code is shown and Matgate's page opens in the app; the app waits until
+/// the person allowed it there, then reads `me` and the library; a new server that offers remote support as well offers that sign-in last. The code step never
+/// shows the address (it is on screenshots a person shares).
 struct SignInView: View {
     @Environment(AppModel.self) private var model
     var server: URL?
@@ -78,6 +79,8 @@ struct SignInView: View {
     @State private var error: String?
     @State private var showPage = false
     @State private var waiting: Task<Void, Never>?
+    /// The connections are there; the server's remote support has a sign-in of its own.
+    @State private var remote: ServerEntry?
 
     init(server: URL? = nil, onDone: @escaping () -> Void) {
         self.server = server
@@ -87,7 +90,9 @@ struct SignInView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let code {
+                if let remote {
+                    remoteSection(remote)
+                } else if let code {
                     codeSection(code)
                 } else {
                     Section {
@@ -109,9 +114,9 @@ struct SignInView: View {
                         .disabled(busy || MatServer.normalize(address) == nil)
                         .accessibilityIdentifier("connect")
                     } header: {
-                        Text("Address of your MatGate")
+                        Text("Address")
                     } footer: {
-                        Text("You allow this device in MatGate in the browser. The app never sees your password.")
+                        Text("You allow this device in the browser. The app never sees your password.")
                     }
                 }
 
@@ -123,13 +128,20 @@ struct SignInView: View {
                 }
             }
             .matReadableWidth()
-            .navigationTitle(Text("Sign in with MatGate"))
+            .navigationTitle(server == nil ? Text("Add server") : Text("Sign in"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        waiting?.cancel()
-                        onDone()
+                if remote == nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") {
+                            waiting?.cancel()
+                            onDone()
+                        }
+                    }
+                } else {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done", action: onDone)
+                            .accessibilityIdentifier("signInDone")
                     }
                 }
             }
@@ -180,6 +192,52 @@ struct SignInView: View {
         }
     }
 
+    /// The connections are there: the server's other half, for whoever wants it.
+    private func remoteSection(_ server: ServerEntry) -> some View {
+        Section {
+            Label {
+                Text("Your connections are there.")
+            } icon: {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            }
+            Button {
+                signInRemote(server)
+            } label: {
+                HStack {
+                    Text("Sign in for remote support")
+                    Spacer()
+                    if busy { ProgressView() }
+                }
+            }
+            .disabled(busy)
+            .accessibilityIdentifier("signInRemote")
+        } footer: {
+            Text("This server offers remote support as well.")
+        }
+    }
+
+    private func signInRemote(_ server: ServerEntry) {
+        busy = true
+        error = nil
+        waiting = Task {
+            defer { busy = false }
+            do {
+                try await model.signInDesk(server)
+                onDone()
+            } catch is CancellationError {
+            } catch DeskError.signInDeclined {
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+
+    /// What an address is besides a MatGate: nil when no desk server answers there.
+    private static func deskInfo(_ server: URL) async -> DeskInfo? {
+        guard let url = try? DeskAPI.normalize(server.absoluteString) else { return nil }
+        return try? await DeskAPI(server: url).info()
+    }
+
     private func connect() {
         guard let server = MatServer.normalize(address), !busy else { return }
         busy = true
@@ -190,7 +248,18 @@ struct SignInView: View {
             defer { busy = false }
             do {
                 let api = MatgateAPI(server: server, token: nil)
-                let health = try await api.health()
+                async let asked = Self.deskInfo(server)
+                async let answered = api.health()
+                let desk = await asked
+                if desk?.kind == "matdesk" {
+                    // it may answer /health too, but it is no MatGate
+                    _ = try? await answered
+                    let known = model.servers.first { ServerEntry.sameAddress($0.serverUrl, server.absoluteString) }
+                    try await model.signInDesk(known ?? ServerEntry(address: server.absoluteString))
+                    onDone()
+                    return
+                }
+                let health = try await answered
                 let start = try await api.startSignIn(deviceName: deviceName)
                 address = MatServer.display(server)
                 code = start.userCode
@@ -206,8 +275,16 @@ struct SignInView: View {
                 let token = try await api.waitForToken(start)
                 showPage = false
                 try await model.signedIn(server: server, token: token.token, accountName: token.accountName, version: health.version ?? "")
-                onDone()
+                if self.server == nil, desk != nil,
+                   let added = model.servers.first(where: { ServerEntry.sameAddress($0.serverUrl, server.absoluteString) }), added.desk?.isSignedIn != true {
+                    self.code = nil
+                    remote = added
+                } else {
+                    onDone()
+                }
             } catch is CancellationError {
+                return
+            } catch DeskError.signInDeclined {
                 return
             } catch DeviceSignInError.expired {
                 reset(String(localized: "The code expired. Please sign in again."))

@@ -47,6 +47,56 @@ final class HomeTests: XCTestCase {
         XCTAssertTrue(item("sessionScreen").waitForExistence(timeout: 20), "one tap opens")
     }
 
+    /// "+" on Home is a new connection and nothing else; an open session stands on Home as a card with its picture.
+    func test3PlusAndOpenSessions() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "the phone's Home")
+        launch("light")
+        XCTAssertTrue(item("add").waitForExistence(timeout: 30))
+        item("add").tap()
+        XCTAssertTrue(app.textFields["connectionName"].waitForExistence(timeout: 10), "the form at once, no menu")
+        app.buttons["cancelConnection"].tap()
+
+        app.buttons.matching(identifier: "connection").matching(NSPredicate(format: "label CONTAINS 'Arbeitsplatz Anna'")).firstMatch.tap()
+        XCTAssertTrue(item("bar.menu").waitForExistence(timeout: 20))
+        sleep(2)
+        XCTAssertEqual(item("switchSession").value as? String, "1", "the number is there from the first session on, folded")
+        item("switchSession").tap()
+        XCTAssertTrue(item("sessions.new").waitForExistence(timeout: 5))
+        sleep(2)
+        shot("cards-one")
+        item("sessions.new").tap()
+        let card = item("session")
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "back on Home, the session is a card there")
+        sleep(3)
+        shot("home-open")
+        item("closeSession").tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5), "its x ends it")
+    }
+
+    /// The settings: one list of servers, one page for each.
+    func test4Servers() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "the phone's settings")
+        launch("light")
+        XCTAssertTrue(app.tabBars.buttons["Einstellungen"].waitForExistence(timeout: 30))
+        sleep(1)
+        app.tabBars.buttons["Einstellungen"].tap()
+        sleep(1)
+        shot("settings-servers")
+        let rows = app.descendants(matching: .any).matching(identifier: "serverRow")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(rows.count, 2, "the MatGate and the MatDesk in one list")
+        rows.element(boundBy: 0).tap()
+        XCTAssertTrue(item("server.remove").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["server.desk.signIn"].exists, "a MatGate offers its remote support")
+        sleep(1)
+        shot("server-page")
+        app.navigationBars.buttons.firstMatch.tap()
+        item("addServer").tap()
+        XCTAssertTrue(app.textFields["server"].waitForExistence(timeout: 5))
+        sleep(1)
+        shot("server-add")
+    }
+
     /// The library: a list, then tiles, and back.
     func test2Library() {
         launch("dark")

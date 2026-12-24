@@ -301,6 +301,8 @@ struct SessionBarStrip<Folded: View, Card: View>: View {
     /// The state: its colour, and a word beside it where there is room (the latency).
     let dot: Color
     var word: String?
+    /// The open sessions, beside the arrow.
+    let sessions: SessionSwitchButton
     /// The two buttons of the folded bar, as wide as told.
     @ViewBuilder let folded: (_ width: CGFloat) -> Folded
     /// What it holds unfolded, below its own buttons (`SessionScreen.card`).
@@ -315,8 +317,9 @@ struct SessionBarStrip<Folded: View, Card: View>: View {
             case .earsTop(let height):
                 fromAbove {
                     HStack(spacing: 0) {
-                        HStack(spacing: 2) {
+                        HStack(spacing: 0) {
                             BarUnfoldButton(shown: $shown, width: Self.beside)
+                            sessions.wide(Self.beside)
                             state
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -335,8 +338,9 @@ struct SessionBarStrip<Folded: View, Card: View>: View {
                     .ignoresSafeArea(.container, edges: [.leading, .vertical])
             case .line:
                 fromAbove {
-                    HStack(spacing: 2) {
+                    HStack(spacing: 0) {
                         BarUnfoldButton(shown: $shown)
+                        sessions
                         state
                         Spacer(minLength: 0)
                         folded(BarCell.size)
@@ -368,7 +372,10 @@ struct SessionBarStrip<Folded: View, Card: View>: View {
                     .fixedSize()
                 }
                 spot
+                // the wide notch of a small phone leaves no room even for the dot
+                Color.clear.frame(width: 0, height: 0)
             }
+            .padding(.leading, 2)
             .transition(.opacity)
             .accessibilityHidden(true)
         }
@@ -404,7 +411,8 @@ struct SessionBarStrip<Folded: View, Card: View>: View {
             VStack(spacing: 0) {
                 BarUnfoldButton(shown: $shown)
                 if !above {
-                    if !shown { spot.padding(.top, 4).accessibilityHidden(true) }
+                    sessions
+                    if !shown { spot.padding(.top, 2).accessibilityHidden(true) }
                     Spacer(minLength: BarStrip.islandGap)
                 }
                 folded(BarCell.size)
@@ -446,13 +454,15 @@ struct SessionBarHost<Card: View>: View {
     let placement: BarPlacement
     /// How far the folded bar keeps from the upper edge (`SessionScreen.barTop`).
     var topInset: CGFloat = 6
+    /// The open sessions, beside the arrow (nil: a window of its own).
+    var sessions: SessionSwitchButton?
     var used: () -> Void = {}
     /// What the unfolded bar holds (`SessionScreen.card`).
     @ViewBuilder let card: () -> Card
 
     /// Reset by itself, also when the system takes the touch away: the bar never stays where the finger was lost.
     @GestureState(resetTransaction: Transaction(animation: .spring(duration: 0.3))) private var drag: CGPoint?
-    @State private var barSize = CGSize(width: 140, height: 46)
+    @State private var barSize = CGSize(width: 188, height: 46)
 
     private var german: Bool { (Bundle.main.preferredLocalizations.first ?? "en").hasPrefix("de") }
     private var edge: BarEdge { bar.layout.edge }
@@ -509,12 +519,13 @@ struct SessionBarHost<Card: View>: View {
         model.refocusKeyboard()
     }
 
-    /// Three buttons, half transparent; upright at a side edge, dragged to any.
+    /// Its buttons, half transparent; upright at a side edge, dragged to any.
     private func folded(in size: CGSize) -> some View {
         let vertical = drag == nil && edge.vertical
         let stack = vertical ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         return stack {
             BarUnfoldButton(shown: $model.controlsShown, upwards: edge == .bottom)
+            sessions
             BarFoldedButtons(model: model, bar: bar, narrow: vertical, used: used)
         }
         .padding(vertical ? .vertical : .horizontal, 6)

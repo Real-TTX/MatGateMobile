@@ -4,12 +4,8 @@
 "Your computers by RDP and VNC – straight in your network or VPN, or through your MatGate." = "Deine Rechner per RDP und VNC – direkt in deinem Netz oder VPN, oder über dein MatGate.";
 "Start on this device" = "Auf diesem Gerät loslegen";
 "No account and no server: your connections and passwords stay on this device." = "Kein Konto und kein Server: deine Verbindungen und Passwörter bleiben auf diesem Gerät.";
-"Sign in with MatGate" = "Mit MatGate anmelden";
-"The connections of your MatGate beside your own. Their sessions run on MatGate – its passwords stay there." = "Die Verbindungen deines MatGate neben deinen eigenen. Ihre Sitzungen laufen auf dem MatGate – seine Passwörter bleiben dort.";
 "gate.example.com" = "gate.example.com";
 "Continue" = "Weiter";
-"Address of your MatGate" = "Adresse deines MatGate";
-"You allow this device in MatGate in the browser. The app never sees your password." = "Du erlaubst dieses Gerät im Browser in MatGate. Die App sieht dein Passwort nie.";
 "Your code" = "Dein Code";
 "Open MatGate, check that it shows this code and allow the device. The app goes on by itself." = "Öffne MatGate, prüfe, dass es diesen Code zeigt, und erlaube das Gerät. Die App macht dann von selbst weiter.";
 "Open MatGate" = "MatGate öffnen";
@@ -143,10 +139,7 @@
 /* Settings */
 "Version %@ (%@)" = "Version %1$@ (%2$@)";
 "MatGate" = "MatGate";
-"Signed in as %@" = "Angemeldet als %@";
-"Signed in as" = "Angemeldet als";
 "Signed out" = "Abgemeldet";
-"With a MatGate you see its connections beside your own. Their sessions run on MatGate – its passwords stay there." = "Mit einem MatGate siehst du seine Verbindungen neben deinen eigenen. Ihre Sitzungen laufen auf dem MatGate – seine Passwörter bleiben dort.";
 "Screen" = "Bildschirm";
 "Appearance" = "Erscheinungsbild";
 "As the device" = "Wie das Gerät";
@@ -194,17 +187,11 @@
 "Trusted certificates" = "Vertraute Zertifikate";
 "Licences" = "Lizenzen";
 "Address" = "Adresse";
-"Version" = "Version";
 "Library" = "Bibliothek";
 "Read" = "Gelesen";
 "Read the library again" = "Bibliothek neu laden";
 "Sign out" = "Abmelden";
-"Sign in again" = "Wieder anmelden";
-"Remove MatGate" = "MatGate entfernen";
-"Sign out of this MatGate?" = "Von diesem MatGate abmelden?";
 "Its connections disappear from this device until you sign in again." = "Seine Verbindungen verschwinden von diesem Gerät, bis du dich wieder anmeldest.";
-"Remove this MatGate?" = "Dieses MatGate entfernen?";
-"This device signs out and forgets the MatGate." = "Dieses Gerät meldet sich ab und vergisst das MatGate.";
 "Done" = "Fertig";
 "OK" = "OK";
 "No trusted certificates yet" = "Noch keine vertrauten Zertifikate";
@@ -222,7 +209,6 @@
 "Many sessions" = "Viele Sitzungen";
 "%lld sessions are open. Each one costs memory, battery and data – end the ones you no longer need." = "%lld Sitzungen sind offen. Jede kostet Speicher, Akku und Daten – beende die, die du nicht mehr brauchst.";
 "Show the toolbar" = "Werkzeugleiste zeigen";
-"Switch session" = "Sitzung wechseln";
 "This session is shown in another window." = "Diese Sitzung wird in einem anderen Fenster gezeigt.";
 "Show it here" = "Hier zeigen";
 "Reconnecting…" = "Verbinde neu …";
@@ -411,8 +397,6 @@
 
 /* Desk (docs/MATGATE.md › 18) */
 "Desk" = "Desk";
-"Add desk server" = "Desk-Server hinzufügen";
-"Remote support with a Desk ID (MatDesk, QuickDesk): every desk server gets its own section in the connections – new connection, queue, invitations." = "Fernwartung mit Desk-ID (MatDesk, QuickDesk): Jeder Desk-Server bekommt in den Verbindungen einen eigenen Abschnitt – neue Verbindung, Warteschlange, Einladungen.";
 "MatGate server" = "MatGate-Server";
 "Desk server" = "Desk-Server";
 "Queue" = "Warteschlange";
@@ -448,12 +432,8 @@
 "Please open this link and start QuickDesk – code %@" = "Bitte öffne diesen Link und starte QuickDesk – Code %@";
 "Share" = "Teilen";
 "desk.example.com" = "desk.example.com";
-"A MatGate server from 0.66 on or a MatDesk – for example desk.matcloud.info." = "Ein MatGate-Server ab 0.66 oder ein MatDesk – zum Beispiel desk.matcloud.info.";
 "Server" = "Server";
-"Remove desk server" = "Desk-Server entfernen";
-"Remove “%@”?" = "„%@“ entfernen?";
 "Remove" = "Entfernen";
-"This device signs out there. Open sessions keep running until they end." = "Dieses Gerät meldet sich dort ab. Offene Sitzungen laufen weiter, bis sie enden.";
 "“%@” signed this device out. Sign in again to see its computers." = "„%@“ hat dieses Gerät abgemeldet. Melde dich neu an, um seine Computer zu sehen.";
 "Done – you can close this window and go back to MatGate." = "Fertig – du kannst dieses Fenster schließen und zu MatGate zurückkehren.";
 "That is not an address (for example https://desk.example.com)." = "Das ist keine Adresse (zum Beispiel https://desk.example.com).";
@@ -489,3 +469,16 @@
 "Nobody answered the request for control – you are still only watching." = "Auf die Anfrage zur Steuerung hat niemand geantwortet – du siehst weiter nur zu.";
 "This computer cannot be asked for control (an older program)." = "Dieser PC kann nicht nach der Steuerung gefragt werden (ein älteres Programm).";
 "You may only view this computer." = "Du darfst diesen PC nur ansehen.";
+
+/* Settings › Server, and "Server hinzufügen" */
+"Remote support" = "Fernwartung";
+"Add server" = "Server hinzufügen";
+"A MatGate or MatDesk gives you its connections and remote support." = "Verbindungen und Fernwartung über ein MatGate oder MatDesk.";
+"Remove server" = "Server entfernen";
+"Sign out of this server?" = "Von diesem Server abmelden?";
+"Remove this server?" = "Diesen Server entfernen?";
+"This device signs out and forgets the server." = "Das Gerät meldet sich ab und vergisst den Server.";
+"You allow this device in the browser. The app never sees your password." = "Du erlaubst dieses Gerät im Browser. Die App sieht dein Passwort nie.";
+"Your connections are there." = "Deine Verbindungen sind da.";
+"Sign in for remote support" = "Für die Fernwartung anmelden";
+"This server offers remote support as well." = "Dieser Server bietet auch Fernwartung.";

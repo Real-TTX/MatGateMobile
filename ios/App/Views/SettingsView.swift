@@ -4,8 +4,6 @@ import SwiftUI
 /// The settings: the app at the top (logo, name, version – never a server), the Matgates, the screen, touch, keyboard, clipboard, certificates, licences.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
-    @State private var signIn = false
-    @State private var addDesk = false
     @AppStorage(Preferences.appearance) private var appearance = ""
     @AppStorage(Preferences.safeArea) private var safeArea = true
     @AppStorage(Preferences.barPlacement) private var barPlacement = ""
@@ -26,68 +24,7 @@ struct SettingsView: View {
                 MatAppHeader(logo: Image("Logo"), name: "MatGate", lines: [Self.version])
             }
 
-            Section {
-                ForEach(model.accounts) { account in
-                    NavigationLink {
-                        AccountView(accountID: account.id)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: account.name)
-                            if account.isSignedIn {
-                                Text("Signed in as \(account.displayName.isEmpty ? account.userName : account.displayName)")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                Text("Signed out")
-                                    .font(.footnote)
-                                    .foregroundStyle(.orange)
-                            }
-                        }
-                    }
-                    .accessibilityIdentifier("account")
-                }
-                Button {
-                    signIn = true
-                } label: {
-                    Label("Sign in with MatGate", systemImage: "plus")
-                }
-                .accessibilityIdentifier("addMatgate")
-            } header: {
-                Text("MatGate")
-            } footer: {
-                Text("With a MatGate you see its connections beside your own. Their sessions run on MatGate – its passwords stay there.")
-            }
-
-            Section {
-                ForEach(model.deskAccounts) { account in
-                    NavigationLink {
-                        DeskAccountView(account: account)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: account.name)
-                            Text(verbatim: account.kindName + " · " + account.host)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                            if !account.isSignedIn {
-                                Text("Signed out")
-                                    .font(.footnote)
-                                    .foregroundStyle(.orange)
-                            }
-                        }
-                    }
-                    .accessibilityIdentifier("deskAccount")
-                }
-                Button {
-                    addDesk = true
-                } label: {
-                    Label("Add desk server", systemImage: "plus")
-                }
-                .accessibilityIdentifier("addDesk")
-            } header: {
-                Text("Desk")
-            } footer: {
-                Text("Remote support with a Desk ID (MatDesk, QuickDesk): every desk server gets its own section in the connections – new connection, queue, invitations.")
-            }
+            ServersSection()
 
             Section {
                 Picker("Appearance", selection: $appearance) {
@@ -196,14 +133,6 @@ struct SettingsView: View {
         }
         .matReadableWidth()
         .navigationTitle("Settings")
-        .sheet(isPresented: $signIn) {
-            SignInView { signIn = false }
-                .environment(model)
-        }
-        .sheet(isPresented: $addDesk) {
-            DeskServerForm()
-                .environment(model)
-        }
     }
 
     static var version: String {
@@ -211,115 +140,6 @@ struct SettingsView: View {
         let version = info?["CFBundleShortVersionString"] as? String ?? "0"
         let build = info?["CFBundleVersion"] as? String ?? "0"
         return String(localized: "Version \(version) (\(build))")
-    }
-}
-
-/// A Matgate: its name, who is signed in, its library; read again, sign out, remove.
-struct AccountView: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    let accountID: UUID
-    @State private var name = ""
-    @State private var askSignOut = false
-    @State private var askRemove = false
-    @State private var signIn = false
-
-    private var account: MatgateAccount? { model.accounts.first { $0.id == accountID } }
-
-    var body: some View {
-        Form {
-            if let account {
-                Section("Name") {
-                    TextField("Name", text: $name)
-                        .onSubmit { Task { await model.rename(account: accountID, to: name) } }
-                }
-
-                Section {
-                    if account.isSignedIn {
-                        LabeledContent("Signed in as") {
-                            Text(verbatim: account.displayName.isEmpty ? account.userName : account.displayName)
-                        }
-                    } else {
-                        Label("Signed out", systemImage: "person.crop.circle.badge.xmark")
-                            .foregroundStyle(.orange)
-                    }
-                    LabeledContent("Address") {
-                        Text(verbatim: account.server.map(MatServer.display) ?? account.serverUrl)
-                    }
-                    if !account.lastVersion.isEmpty {
-                        LabeledContent("Version") {
-                            Text(verbatim: account.lastVersion)
-                        }
-                    }
-                } header: {
-                    Text("MatGate")
-                }
-
-                if account.isSignedIn {
-                    Section {
-                        LabeledContent("Connections") {
-                            Text(verbatim: "\(model.matgateLibraries[accountID]?.connections.count ?? 0)")
-                        }
-                        if let fetched = account.libraryFetched {
-                            LabeledContent("Read") {
-                                Text(fetched, format: .relative(presentation: .named))
-                            }
-                        }
-                        if let problem = model.problems[accountID] {
-                            Label(problem, systemImage: "exclamationmark.triangle")
-                                .foregroundStyle(.orange)
-                        }
-                        Button {
-                            Task { await model.refresh(accountID) }
-                        } label: {
-                            HStack {
-                                Text("Read the library again")
-                                Spacer()
-                                if model.refreshing.contains(accountID) { ProgressView() }
-                            }
-                        }
-                    } header: {
-                        Text("Library")
-                    }
-                }
-
-                Section {
-                    if account.isSignedIn {
-                        Button("Sign out", role: .destructive) { askSignOut = true }
-                    } else {
-                        Button("Sign in again") { signIn = true }
-                    }
-                    Button("Remove MatGate", role: .destructive) { askRemove = true }
-                }
-            }
-        }
-        .matReadableWidth()
-        .navigationTitle(Text(verbatim: account?.name ?? "MatGate"))
-        .onAppear { name = account?.name ?? "" }
-        .onDisappear {
-            if let account, name != account.name {
-                Task { await model.rename(account: accountID, to: name) }
-            }
-        }
-        .confirmationDialog(Text("Sign out of this MatGate?"), isPresented: $askSignOut, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) { Task { await model.signOut(accountID) } }
-        } message: {
-            Text("Its connections disappear from this device until you sign in again.")
-        }
-        .confirmationDialog(Text("Remove this MatGate?"), isPresented: $askRemove, titleVisibility: .visible) {
-            Button("Remove MatGate", role: .destructive) {
-                Task {
-                    await model.remove(account: accountID)
-                    dismiss()
-                }
-            }
-        } message: {
-            Text("This device signs out and forgets the MatGate.")
-        }
-        .sheet(isPresented: $signIn) {
-            SignInView(server: account?.server) { signIn = false }
-                .environment(model)
-        }
     }
 }
 

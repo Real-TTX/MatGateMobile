@@ -169,6 +169,9 @@ final class TerminalModel: Identifiable {
 
     // MARK: - the terminal view (the model's own)
 
+    /// The view when there is one (the first look at a terminal makes it).
+    var existingTerminalView: MatTerminalView? { _terminalView }
+
     /// SwiftTerm's view: the emulator, the screen and the scrollback, the keyboard; the views of the app only show it.
     var terminalView: MatTerminalView {
         if let view = _terminalView { return view }
@@ -705,6 +708,16 @@ final class MatTerminalView: TerminalView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    /// A touch on the lines brings the keyboard by itself (SwiftTerm): the bar's button has to know, or its next tap does nothing (24.12.2026).
+    @discardableResult
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became, inputView == nil, let model, !model.keyboardShown {
+            DispatchQueue.main.async { model.keyboardShown = true }
+        }
+        return became
+    }
 
     override func paste(itemProviders: [NSItemProvider]) {
         for provider in itemProviders where provider.canLoadObject(ofClass: NSString.self) {
