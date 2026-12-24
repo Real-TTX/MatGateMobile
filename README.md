@@ -17,7 +17,13 @@ Until 13.12.2026 the app lived in MatMobile (archived; history kept).
 ## MatGate for iOS
 
 <p align="center">
-  <img src="docs/images/10-library.png" width="190" alt="The connections: favourites, on this device, a Matgate">
+  <img src="docs/images/05-home.png" width="190" alt="Home: a field for names and addresses, the kinds, the favourites, the last ones">
+  <img src="docs/images/05b-home-dark.png" width="190" alt="Home, dark">
+  <img src="docs/images/10-library.png" width="190" alt="The connections: favourites, the last ones, on this device, a MatGate">
+  <img src="docs/images/17-sessions.png" width="190" alt="The open sessions">
+</p>
+
+<p align="center">
   <img src="docs/images/30-session.png" width="190" alt="A session: the remote desktop with the toolbar">
   <img src="docs/images/31-keyboard.png" width="190" alt="The keyboard with the key bar: Esc, Tab, Strg, Alt, Windows">
   <img src="docs/images/34-session-across.png" width="190" alt="A session held across">
@@ -35,7 +41,6 @@ Until 13.12.2026 the app lived in MatMobile (archived; history kept).
   <img src="docs/images/11-library-matgate.png" width="190" alt="The connections of a Matgate">
   <img src="docs/images/14-form.png" width="190" alt="A connection: RDP or VNC, host, user, password in the keychain">
   <img src="docs/images/33-display.png" width="190" alt="Quality and resolution of a session">
-  <img src="docs/images/17-sessions.png" width="190" alt="The open sessions">
   <img src="docs/images/18-settings.png" width="190" alt="The settings: Matgate, touch, keyboard">
 </p>
 
