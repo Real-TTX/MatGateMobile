@@ -281,6 +281,16 @@ struct BarMoreButtons: View {
 
 // MARK: - beside the picture
 
+/// The bar's own buttons for VoiceOver and the tests. The card unfolded beside them stays outside: a container keeps the size it had before the bar unfolded,
+/// and everything in the card was the remote picture's to VoiceOver (24.12.2026; a finger was not concerned).
+private struct BarContainer: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("sessionBar")
+    }
+}
+
 /// The bar beside the picture on the phone: around the island, or a line of its own – a surface as the app's cards, light and dark. Unfolded the same surface
 /// grows over the picture; it is one piece, not a second bar below the first.
 struct SessionBarStrip<Card: View>: View {
@@ -332,8 +342,6 @@ struct SessionBarStrip<Card: View>: View {
             }
         }
         .environment(\.pasteSurface, BarStyle.surface)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("sessionBar")
     }
 
     /// The state beside the arrow while the bar is folded: the dot, and the latency where there is room for it.
@@ -362,6 +370,7 @@ struct SessionBarStrip<Card: View>: View {
                                            bottomTrailingRadius: model.controlsShown ? BarStyle.radius : 0, style: .continuous)
         return VStack(spacing: 0) {
             buttons()
+                .modifier(BarContainer())
             if model.controlsShown {
                 card()
                     .padding(.horizontal, 8)
@@ -394,6 +403,7 @@ struct SessionBarStrip<Card: View>: View {
             }
             .padding(.vertical, above ? 4 : 14)
             .frame(width: width)
+            .modifier(BarContainer())
             .background(Color(BarStyle.surface))
             .zIndex(1)
             .animation(.easeOut(duration: 0.25), value: above)
