@@ -241,6 +241,7 @@ struct DeskConnectView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(MatTheme.gate)
                 .disabled(parsed == nil)
                 .listRowBackground(Color.clear)
                 .accessibilityIdentifier("desk.go")

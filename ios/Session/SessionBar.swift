@@ -44,8 +44,10 @@ enum BarStrip: Equatable {
     case line
 
     static let lineHeight: CGFloat = 44
-    /// The island (126 points) with air; the wide notch of the first Face ID phones takes what is left.
+    /// The island (126 points) with air.
     static let islandGap: CGFloat = 134
+    /// Upright, what a safe area this high keeps free in its middle: the island, or the wider notch of the older Face ID phones (their area is lower).
+    static func gap(_ height: CGFloat) -> CGFloat { height >= 55 ? islandGap : 200 }
 
     static func of(_ insets: EdgeInsets) -> BarStrip {
         if insets.top >= 44 { return .earsTop(insets.top) }
@@ -91,7 +93,6 @@ struct BarUnfoldButton: View {
     /// The bar sits at the bottom: it unfolds upwards.
     var upwards = false
     var width: CGFloat = BarCell.size
-    var shares = false
     /// Its symbols folded and unfolded, when it does not unfold up or down.
     var symbols: (String, String)?
 
@@ -100,17 +101,19 @@ struct BarUnfoldButton: View {
             withAnimation(.spring(duration: 0.3)) { model.controlsShown.toggle() }
         } label: {
             Image(systemName: symbol)
-                .font(.body.weight(.semibold))
-                .modifier(BarCell(width: width, shares: shares))
+                .font(BarStyle.symbol)
+                // one arrow that turns over, not two that change places
+                .rotationEffect(.degrees(symbols == nil && model.controlsShown ? 180 : 0))
+                .modifier(BarCell(width: width))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BarButtonStyle())
         .accessibilityLabel(model.controlsShown ? Text("Smaller") : Text("Show the toolbar"))
         .accessibilityIdentifier("bar.menu")
     }
 
     private var symbol: String {
         if let symbols { return model.controlsShown ? symbols.1 : symbols.0 }
-        return model.controlsShown != upwards ? "chevron.up" : "chevron.down"
+        return upwards ? "chevron.up" : "chevron.down"
     }
 }
 
@@ -129,7 +132,7 @@ struct BarSlotButton: View {
         case .none:
             EmptyView()
         case .paste:
-            // iOS's own button: it hands over the clipboard without the question "Allow paste?" – so it keeps its own look (opaque)
+            // iOS's own button: it hands over the clipboard without the question "Allow paste?" – in the bar's own colours (`pasteSurface`) it looks like the others
             BarPasteControl { text in
                 model.pasteOrType(text)
                 used()
@@ -141,10 +144,10 @@ struct BarSlotButton: View {
                 used()
             } label: {
                 Image(systemName: symbol)
-                    .font(.body.weight(.medium))
+                    .font(BarStyle.symbol)
                     .modifier(BarCell(width: width, shares: shares))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(BarButtonStyle(kind: slot == .keyboard && model.keyboardShown ? .on : .plain))
             // the picture is whole already: said by its look, not by a button that does nothing
             .disabled(slot == .wholePicture && !model.zoomed)
             .opacity(slot == .wholePicture && !model.zoomed ? 0.35 : 1)
@@ -260,13 +263,12 @@ struct BarFoldedButtons: View {
 struct BarMoreButtons: View {
     @Bindable var model: SessionModel
     let bar: SessionBarState
-    var width: CGFloat = 48
-    var shares = true
+    var width: CGFloat = .infinity
     var used: () -> Void = {}
 
     var body: some View {
         ForEach(slots, id: \.self) { slot in
-            BarSlotButton(slot: slot, model: model, bar: bar, width: width, shares: shares, used: used)
+            BarSlotButton(slot: slot, model: model, bar: bar, width: width, shares: true, used: used)
         }
     }
 
@@ -279,12 +281,25 @@ struct BarMoreButtons: View {
 
 // MARK: - beside the picture
 
-/// The folded bar beside the picture on the phone: around the island, or a line of its own.
-struct SessionBarStrip: View {
+/// The bar's own buttons for VoiceOver and the tests. The card unfolded beside them stays outside: a container keeps the size it had before the bar unfolded,
+/// and everything in the card was the remote picture's to VoiceOver (24.12.2026; a finger was not concerned).
+private struct BarContainer: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("sessionBar")
+    }
+}
+
+/// The bar beside the picture on the phone: around the island, or a line of its own – a surface as the app's cards, light and dark. Unfolded the same surface
+/// grows over the picture; it is one piece, not a second bar below the first.
+struct SessionBarStrip<Card: View>: View {
     @Bindable var model: SessionModel
     let bar: SessionBarState
     let strip: BarStrip
     var used: () -> Void = {}
+    /// What it holds unfolded, below its own buttons (`SessionScreen.card`).
+    @ViewBuilder let card: () -> Card
 
     /// Two buttons beside the island: 44 points each, on a narrower phone (the wide notch) 40.
     private static var beside: CGFloat { min(UIScreen.main.bounds.width, UIScreen.main.bounds.height) >= 400 ? BarCell.size : 40 }
@@ -293,63 +308,138 @@ struct SessionBarStrip: View {
         Group {
             switch strip {
             case .earsTop(let height):
-                HStack(spacing: 0) {
-                    BarUnfoldButton(model: model, width: Self.beside)
-                    Spacer(minLength: 0)
-                    BarFoldedButtons(model: model, bar: bar, width: Self.beside, narrow: true, used: used)
+                fromAbove {
+                    HStack(spacing: 0) {
+                        HStack(spacing: 2) {
+                            BarUnfoldButton(model: model, width: Self.beside)
+                            state
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Color.clear.frame(width: BarStrip.gap(height), height: 1)
+                        HStack(spacing: 0) {
+                            BarFoldedButtons(model: model, bar: bar, width: Self.beside, narrow: true, used: used)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    .padding(.horizontal, Self.beside < BarCell.size ? 0 : 10)
+                    .frame(height: height)
                 }
-                .padding(.horizontal, Self.beside < BarCell.size ? 4 : 10)
-                .frame(height: height)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .ignoresSafeArea(.container, edges: .top)
             case .earsLeading(let width):
-                // the keyboard covers the lower half of a phone held across: all three go above the island then – below it the button that sends the keyboard
-                // away lay behind it (22.12.2026)
-                let above = model.keyboardTop != nil
-                VStack(spacing: 0) {
-                    BarUnfoldButton(model: model)
-                    if !above { Spacer(minLength: BarStrip.islandGap) }
-                    BarFoldedButtons(model: model, bar: bar, narrow: true, used: used)
-                    if above { Spacer(minLength: 0) }
-                }
-                .padding(.vertical, above ? 4 : 14)
-                .frame(width: width)
-                .animation(.easeOut(duration: 0.25), value: above)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .ignoresSafeArea(.container, edges: [.leading, .vertical])
+                fromTheSide(width)
+                    .ignoresSafeArea(.container, edges: [.leading, .vertical])
             case .line:
-                HStack(spacing: 4) {
-                    BarUnfoldButton(model: model)
-                    Spacer(minLength: 0)
-                    BarFoldedButtons(model: model, bar: bar, used: used)
+                fromAbove {
+                    HStack(spacing: 2) {
+                        BarUnfoldButton(model: model)
+                        state
+                        Spacer(minLength: 0)
+                        BarFoldedButtons(model: model, bar: bar, used: used)
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: BarStrip.lineHeight)
                 }
-                .padding(.horizontal, 8)
-                .frame(height: BarStrip.lineHeight)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
-        .foregroundStyle(.white)
-        .environment(\.colorScheme, .dark)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("sessionBar")
+        .environment(\.pasteSurface, BarStyle.surface)
+    }
+
+    /// The state beside the arrow while the bar is folded: the dot, and the latency where there is room for it.
+    @ViewBuilder
+    private var state: some View {
+        if !model.controlsShown {
+            ViewThatFits(in: .horizontal) {
+                if model.phase == .live, let sample = model.meter.latest, let latency = sample.latency {
+                    HStack(spacing: 5) {
+                        SessionDot(model: model)
+                        Text(verbatim: "\(Int(latency.rounded())) ms")
+                            .font(.footnote.weight(.medium).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    .fixedSize()
+                }
+                SessionDot(model: model)
+            }
+            .transition(.opacity)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func fromAbove<Buttons: View>(@ViewBuilder _ buttons: () -> Buttons) -> some View {
+        let shape = UnevenRoundedRectangle(bottomLeadingRadius: model.controlsShown ? BarStyle.radius : 0,
+                                           bottomTrailingRadius: model.controlsShown ? BarStyle.radius : 0, style: .continuous)
+        return VStack(spacing: 0) {
+            buttons()
+                .modifier(BarContainer())
+            if model.controlsShown {
+                card()
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+                    .frame(maxWidth: 560)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .background { ground(shape) }
+        .contentShape(shape)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    /// Held across: a column at the island's side, unfolded a card out of it along the upper edge.
+    private func fromTheSide(_ width: CGFloat) -> some View {
+        // the keyboard covers the lower half of a phone held across: all three go above the island then – below it the button that sends the keyboard
+        // away lay behind it (22.12.2026)
+        let above = model.keyboardTop != nil
+        let shape = UnevenRoundedRectangle(bottomTrailingRadius: BarStyle.radius, style: .continuous)
+        return HStack(alignment: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                BarUnfoldButton(model: model)
+                if !above {
+                    if !model.controlsShown { SessionDot(model: model).padding(.top, 4).accessibilityHidden(true) }
+                    Spacer(minLength: BarStrip.islandGap)
+                }
+                BarFoldedButtons(model: model, bar: bar, narrow: true, used: used)
+                if above { Spacer(minLength: 0) }
+            }
+            .padding(.vertical, above ? 4 : 14)
+            .frame(width: width)
+            .modifier(BarContainer())
+            .background(Color(BarStyle.surface))
+            .zIndex(1)
+            .animation(.easeOut(duration: 0.25), value: above)
+            if model.controlsShown {
+                card()
+                    .padding(.trailing, 8)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: 520)
+                    .background { ground(shape) }
+                    .contentShape(shape)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func ground<S: Shape>(_ shape: S) -> some View {
+        shape
+            .fill(Color(BarStyle.surface))
+            .shadow(color: .black.opacity(model.controlsShown ? 0.28 : 0), radius: 16, y: 6)
     }
 }
 
 // MARK: - over the picture
 
-/// What lies over the picture: the bar itself when it is placed there, the unfolded bar, and the panels from the bottom (keys, clipboard).
-struct SessionBarHost<Tools: View>: View {
+/// What lies over the picture: the bar itself when it is placed there, folded and unfolded, and the panels from the bottom (keys, clipboard).
+struct SessionBarHost<Card: View>: View {
     @Bindable var model: SessionModel
     let bar: SessionBarState
-    /// The bar beside the picture is somebody else's (`SessionBarStrip`, the iPad's header): here only what unfolds.
+    /// The bar beside the picture is somebody else's (`SessionBarStrip`, the iPad's header).
     let placement: BarPlacement
-    /// The phone's strip beside the picture; nil on the iPad, whose header has every action already.
-    let strip: BarStrip?
     /// How far the folded bar keeps from the upper edge (`SessionScreen.barTop`).
     var topInset: CGFloat = 6
     var used: () -> Void = {}
-    /// The upper line of the unfolded bar: library, sessions, the state, display, disconnect.
-    @ViewBuilder let tools: () -> Tools
+    /// What the unfolded bar holds (`SessionScreen.card`).
+    @ViewBuilder let card: () -> Card
 
     /// Reset by itself, also when the system takes the touch away: the bar never stays where the finger was lost.
     @GestureState(resetTransaction: Transaction(animation: .spring(duration: 0.3))) private var drag: CGPoint?
@@ -366,16 +456,12 @@ struct SessionBarHost<Tools: View>: View {
                     // at the bottom the panels take its place
                     if bar.panel == nil || edge != .bottom {
                         if model.controlsShown {
-                            unfolded(withFolded: true)
+                            unfolded
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge == .bottom ? .bottom : .top)
                         } else {
                             folded(in: size)
                         }
                     }
-                } else if let strip, model.controlsShown {
-                    unfolded(withFolded: false)
-                        .padding(.top, strip == .line ? BarStrip.lineHeight : 0)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 switch bar.panel {
                 case .keys:
@@ -388,10 +474,9 @@ struct SessionBarHost<Tools: View>: View {
                 if let said = bar.said {
                     Text(verbatim: said)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
-                        .background(.black.opacity(0.75), in: Capsule())
+                        .background(.thickMaterial, in: Capsule())
                         .allowsHitTesting(false)
                         .transition(.opacity)
                         .accessibilityIdentifier("bar.said")
@@ -426,6 +511,7 @@ struct SessionBarHost<Tools: View>: View {
         .padding(vertical ? .vertical : .horizontal, 6)
         .padding(vertical ? .horizontal : .vertical, 1)
         .modifier(BarGlass(shape: Capsule(), strong: false))
+        .environment(\.pasteSurface, BarStyle.glass)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sessionBar")
         .onGeometryChange(for: CGSize.self) { $0.size } action: { barSize = $0 }
@@ -445,29 +531,18 @@ struct SessionBarHost<Tools: View>: View {
     }
 
     /// The unfolded bar: the session above, its actions below.
-    private func unfolded(withFolded: Bool) -> some View {
-        VStack(spacing: 2) {
-            tools()
-            HStack(spacing: 0) {
-                if withFolded {
-                    BarUnfoldButton(model: model, upwards: edge == .bottom, width: 48, shares: true)
-                    BarFoldedButtons(model: model, bar: bar, width: 48, shares: true, narrow: true, used: used)
-                    Divider().frame(height: 22).padding(.horizontal, 2)
-                }
-                BarMoreButtons(model: model, bar: bar, used: used)
-                Spacer(minLength: 0).layoutPriority(-1)
-                DeskModeLabel(model: model)
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .frame(maxWidth: 520)
-        .modifier(BarGlass(shape: RoundedRectangle(cornerRadius: 22, style: .continuous), strong: true))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("sessionBar")
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .transition(.move(edge: edge == .bottom && withFolded ? .bottom : .top).combined(with: .opacity))
+    private var unfolded: some View {
+        card()
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: 520)
+            .modifier(BarGlass(shape: RoundedRectangle(cornerRadius: BarStyle.radius, style: .continuous), strong: true))
+            .environment(\.pasteSurface, BarStyle.surface)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("sessionBar")
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .transition(.move(edge: edge == .bottom ? .bottom : .top).combined(with: .opacity))
     }
 
     // MARK: - the panels
@@ -500,9 +575,13 @@ struct SessionBarHost<Tools: View>: View {
         }
         .frame(maxWidth: min(width, 640))
         .frame(height: bar.tall ? large : medium)
-        .background(.regularMaterial, in: UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22, style: .continuous))
-        .shadow(color: .black.opacity(0.3), radius: 14, y: -2)
-        .environment(\.colorScheme, .dark)
+        .background {
+            // down to the edge of the glass: a strip of the page below it looked like a gap
+            UnevenRoundedRectangle(topLeadingRadius: BarStyle.radius, topTrailingRadius: BarStyle.radius, style: .continuous)
+                .fill(.thickMaterial)
+                .shadow(color: .black.opacity(0.25), radius: 14, y: -2)
+                .ignoresSafeArea(.container, edges: .bottom)
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .transition(.move(edge: .bottom))
     }
@@ -565,14 +644,18 @@ struct SessionBarHost<Tools: View>: View {
         return Button {
             model.press(key)
         } label: {
-            Text(verbatim: key.label)
-                .font(.system(size: 16, weight: .medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
+            // three keys at once (Strg+Alt+Entf) on two lines: on one they shrank to a third of the others
+            let parts = key.label.split(separator: "+")
+            let long = parts.count > 2
+            Text(verbatim: long ? parts.dropLast().joined(separator: "+") + "+\n" + parts[parts.count - 1] : key.label)
+                .font(.system(size: long ? 12 : 16, weight: .medium))
+                .multilineTextAlignment(.center)
+                .lineLimit(long ? 2 : 1)
+                .minimumScaleFactor(0.6)
                 .padding(.horizontal, 4)
                 .frame(maxWidth: .infinity, minHeight: 42)
                 .foregroundStyle(down ? Color.white : Color.primary)
-                .background(down ? AnyShapeStyle(MatTheme.gate) : AnyShapeStyle(.white.opacity(0.13)),
+                .background(down ? AnyShapeStyle(MatTheme.gate) : AnyShapeStyle(Color(.tertiarySystemFill)),
                             in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
@@ -583,13 +666,31 @@ struct SessionBarHost<Tools: View>: View {
     }
 }
 
+/// The colour below iOS's paste button: the bar's own, so that it is a symbol among the others.
+private struct PasteSurfaceKey: EnvironmentKey {
+    static let defaultValue = BarStyle.line
+}
+
+extension EnvironmentValues {
+    var pasteSurface: UIColor {
+        get { self[PasteSurfaceKey.self] }
+        set { self[PasteSurfaceKey.self] = newValue }
+    }
+}
+
 /// iOS's paste control over the whole place of a bar's button. SwiftUI's `PasteButton` keeps a size of its own, smaller than the place: a finger beside it hit
 /// nothing. Text only; what is no text (a picture) leaves it grey.
 struct BarPasteControl: UIViewRepresentable {
+    @Environment(\.pasteSurface) private var surface
     let pasted: @MainActor (String) -> Void
 
-    func makeUIView(context: Context) -> BarPasteView { BarPasteView() }
-    func updateUIView(_ view: BarPasteView, context: Context) { view.pasted = pasted }
+    init(pasted: @escaping @MainActor (String) -> Void) { self.pasted = pasted }
+
+    func makeUIView(context: Context) -> BarPasteView { BarPasteView(surface: surface) }
+    func updateUIView(_ view: BarPasteView, context: Context) {
+        view.pasted = pasted
+        view.surface = surface
+    }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: BarPasteView, context: Context) -> CGSize? {
         proposal.replacingUnspecifiedDimensions(by: CGSize(width: BarCell.size, height: BarCell.size))
@@ -598,28 +699,44 @@ struct BarPasteControl: UIViewRepresentable {
 
 final class BarPasteView: UIView {
     var pasted: @MainActor (String) -> Void = { _ in }
-    private let control: UIPasteControl
+    var surface: UIColor { didSet { if surface != oldValue { build() } } }
+    private var control: UIPasteControl?
+    /// Who gets what is pasted: this view (`pasted`), or the terminal itself.
+    private weak var receiver: UIView?
+    private let identifier: String
 
-    init() {
-        let configuration = UIPasteControl.Configuration()
-        configuration.displayMode = .iconOnly
-        configuration.cornerStyle = .capsule
-        configuration.baseForegroundColor = .white
-        configuration.baseBackgroundColor = UIColor(white: 0.32, alpha: 1)
-        control = UIPasteControl(configuration: configuration)
+    init(surface: UIColor, receiver: UIView? = nil, identifier: String = "bar.paste") {
+        self.surface = surface
+        self.receiver = receiver
+        self.identifier = identifier
         super.init(frame: .zero)
         pasteConfiguration = UIPasteConfiguration(forAccepting: NSString.self)
-        control.target = self
-        control.accessibilityIdentifier = "bar.paste"
-        addSubview(control)
+        // its colours are fixed when it is made: made anew for the other appearance
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: Self, _) in view.build() }
+        build()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("made in code") }
 
+    private func build() {
+        control?.removeFromSuperview()
+        let configuration = UIPasteControl.Configuration()
+        configuration.displayMode = .iconOnly
+        configuration.cornerStyle = .capsule
+        configuration.baseForegroundColor = UIColor.label.resolvedColor(with: traitCollection)
+        configuration.baseBackgroundColor = surface.resolvedColor(with: traitCollection)
+        let control = UIPasteControl(configuration: configuration)
+        control.target = receiver ?? self
+        control.accessibilityIdentifier = identifier
+        addSubview(control)
+        self.control = control
+        setNeedsLayout()
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
-        control.frame = bounds.insetBy(dx: 1, dy: 2)
+        control?.frame = bounds.insetBy(dx: 1, dy: 2)
     }
 
     override func paste(itemProviders: [NSItemProvider]) {
@@ -641,7 +758,8 @@ final class BarPasteView: UIView {
     }
 }
 
-/// The bar's look over the picture: half transparent, white on a dark tint that keeps the symbols readable over a white window too.
+/// The bar's look over the picture: folded half transparent, unfolded the surface it is beside the picture (a card shining through had iOS's opaque paste
+/// button as a white spot in it); light and dark.
 struct BarGlass<S: InsettableShape>: ViewModifier {
     let shape: S
     /// Unfolded: more in it to read.
@@ -649,14 +767,13 @@ struct BarGlass<S: InsettableShape>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .foregroundStyle(.white)
             .background {
-                shape.fill(.ultraThinMaterial).opacity(strong ? 0.8 : 0.45)
-                shape.fill(.black.opacity(strong ? 0.35 : 0.3))
+                shape.fill(.ultraThinMaterial).opacity(strong ? 1 : 0.8)
+                shape.fill(Color(BarStyle.surface).opacity(strong ? 1 : 0.5))
             }
-            .overlay(shape.strokeBorder(.white.opacity(0.16), lineWidth: 0.5))
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
             .contentShape(shape)
-            .environment(\.colorScheme, .dark)
+            .shadow(color: .black.opacity(strong ? 0.25 : 0), radius: 16, y: 6)
     }
 }
 
@@ -735,7 +852,7 @@ struct ClipboardPanel: View {
                             .lineLimit(2...5)
                             .focused($editing)
                             .padding(10)
-                            .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .accessibilityIdentifier("clip.text")
                         PasteButton(payloadType: String.self) { strings in
                             let pasted = strings.joined(separator: "\n")
@@ -768,7 +885,7 @@ struct ClipboardPanel: View {
                         Label("Type as keystrokes", systemImage: "keyboard.badge.ellipsis")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .disabled(text.isEmpty || model.isWatchOnly)
@@ -829,7 +946,7 @@ struct ClipboardPanel: View {
             }
             .frame(maxWidth: .infinity, minHeight: 74)
             .foregroundStyle(enabled ? Color.white : Color.secondary)
-            .background(enabled ? AnyShapeStyle(MatTheme.gate) : AnyShapeStyle(.white.opacity(0.08)),
+            .background(enabled ? AnyShapeStyle(MatTheme.gate) : AnyShapeStyle(Color(.quaternarySystemFill)),
                         in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)

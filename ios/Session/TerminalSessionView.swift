@@ -27,8 +27,9 @@ struct TerminalScreen: View {
             if phone {
                 VStack(spacing: 0) {
                     toolbar
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
+                        .padding(.horizontal, 8)
+                        .frame(height: BarStrip.lineHeight + 4)
+                        .background(SwiftUI.Color(BarStyle.surface), ignoresSafeAreaEdges: [.top, .horizontal])
                     screen
                 }
                 .background(SwiftUI.Color(white: 0.06))
@@ -45,13 +46,12 @@ struct TerminalScreen: View {
                     }
                     .padding(.horizontal, 10)
                     .frame(height: BarStrip.lineHeight)
-                    .background(SwiftUI.Color(uiColor: .secondarySystemBackground))
+                    .background(SwiftUI.Color(BarStyle.line))
                     screen
                 }
                 .background(SwiftUI.Color(white: 0.06), ignoresSafeAreaEdges: [])
             }
         }
-        .preferredColorScheme(phone ? .dark : nil)
         .onAppear {
             visible = true
             model.claim(token)
@@ -93,7 +93,7 @@ struct TerminalScreen: View {
     }
 
     private var toolbar: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: phone ? 0 : 4) {
             if let onLibrary {
                 toolButton("To the library", systemImage: "chevron.backward", id: "toLibrary") {
                     model.keyboardShown = false
@@ -115,13 +115,9 @@ struct TerminalScreen: View {
                     openWindow(id: "session", value: model.id)
                 }
             }
-            toolButton("Disconnect", systemImage: phone ? "xmark" : "xmark.circle", id: "disconnect", tint: .red) {
+            toolButton("Disconnect", systemImage: "xmark", id: "disconnect", kind: .ends) {
                 disconnect()
             }
-        }
-        .padding(phone ? 6 : 0)
-        .background {
-            if phone { Capsule().fill(.ultraThinMaterial) }
         }
     }
 
@@ -140,8 +136,10 @@ struct TerminalScreen: View {
             }
         } label: {
             Image(systemName: "rectangle.on.rectangle")
-                .frame(width: 36, height: 36)
+                .font(BarStyle.symbol)
+                .modifier(BarCell())
         }
+        .buttonStyle(BarButtonStyle())
         .accessibilityLabel(Text("Switch session"))
         .accessibilityIdentifier("switchSession")
     }
@@ -163,39 +161,46 @@ struct TerminalScreen: View {
             Text("Text size \(Int(model.fontSize)) pt")
         } label: {
             Image(systemName: "textformat.size")
-                .frame(width: 36, height: 36)
-                .contentShape(Rectangle())
+                .font(BarStyle.symbol)
+                .modifier(BarCell())
         }
+        .buttonStyle(BarButtonStyle())
         .accessibilityLabel(Text("Text size"))
         .accessibilityIdentifier("textSize")
     }
 
-    private func toolButton(_ title: LocalizedStringKey, systemImage: String, id: String, tint: SwiftUI.Color? = nil,
+    private func toolButton(_ title: LocalizedStringKey, systemImage: String, id: String, kind: BarButtonStyle.Kind = .plain,
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.body.weight(.medium))
-                .frame(width: 36, height: 36)
-                .contentShape(Rectangle())
+                .font(BarStyle.symbol)
+                .modifier(BarCell())
         }
-        .foregroundStyle(tint ?? SwiftUI.Color.primary)
+        .buttonStyle(BarButtonStyle(kind: kind))
         .accessibilityLabel(Text(title))
         .accessibilityIdentifier(id)
     }
 
+    /// The state; on the phone the name above it, as a desktop's (`SessionNameLine`) – the iPad's tabs say it already.
     private var statusLine: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(Self.statusColor(model.phase))
-                .frame(width: 8, height: 8)
-            Text(model.title.isEmpty || model.phase != .live ? model.status : model.title)
-                .font(.footnote.monospacedDigit())
-                .lineLimit(1)
-                .truncationMode(.middle)
+        VStack(alignment: .leading, spacing: 1) {
+            if phone {
+                Text(verbatim: model.name)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+            }
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(Self.statusColor(model.phase))
+                    .frame(width: 8, height: 8)
+                Text(model.title.isEmpty || model.phase != .live ? model.status : model.title)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(.ultraThinMaterial, in: Capsule())
+        .padding(.leading, onLibrary == nil ? 6 : 2)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("sessionStatus")
     }
@@ -215,6 +220,7 @@ struct TerminalScreen: View {
                         .multilineTextAlignment(.center)
                     Button("Show it here") { model.claim(token) }
                         .buttonStyle(.borderedProminent)
+                        .tint(MatTheme.gate)
                         .accessibilityIdentifier("showHere")
                 }
                 .foregroundStyle(.white)
@@ -231,7 +237,6 @@ struct TerminalScreen: View {
         case .waiting, .connecting, .authenticating, .hostKey:
             card {
                 ProgressView()
-                    .tint(.white)
                 Text(model.status)
             }
         case .suspended:
@@ -242,6 +247,7 @@ struct TerminalScreen: View {
                     .multilineTextAlignment(.center)
                 Button("Reconnect") { model.reconnect() }
                     .buttonStyle(.borderedProminent)
+                    .tint(MatTheme.gate)
                     .accessibilityIdentifier("reconnect")
             }
         case .ended:
@@ -255,14 +261,13 @@ struct TerminalScreen: View {
                     Spacer(minLength: 0)
                     Button("Reconnect") { model.reconnect() }
                         .buttonStyle(.borderedProminent)
+                        .tint(MatTheme.gate)
                         .accessibilityIdentifier("reconnect")
                     Button("Close") { manager.close(model.id) }
                         .buttonStyle(.bordered)
-                        .tint(.white)
                 }
-                .foregroundStyle(.white)
                 .padding(14)
-                .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(SwiftUI.Color(BarStyle.surface), in: RoundedRectangle(cornerRadius: BarStyle.radius, style: .continuous))
                 .padding(12)
             }
         case .live:
@@ -272,10 +277,9 @@ struct TerminalScreen: View {
 
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(spacing: 12, content: content)
-            .foregroundStyle(.white)
             .padding(24)
             .frame(maxWidth: 360)
-            .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(SwiftUI.Color(BarStyle.surface), in: RoundedRectangle(cornerRadius: BarStyle.radius, style: .continuous))
             .padding(24)
     }
 
@@ -665,14 +669,8 @@ final class TerminalKeyBarView: UIInputView {
     private let keyboardButton = UIButton(configuration: .plain())
 
     private func pasteControl() -> UIView {
-        let configuration = UIPasteControl.Configuration()
-        configuration.displayMode = .iconOnly
-        configuration.cornerStyle = .capsule
-        configuration.baseForegroundColor = .label
-        configuration.baseBackgroundColor = .tertiarySystemFill
-        let paste = UIPasteControl(configuration: configuration)
-        paste.target = terminal
-        paste.accessibilityIdentifier = "key.paste"
+        // opaque: a translucent colour came out dark grey under the light keyboard
+        let paste = BarPasteView(surface: .systemGray5, receiver: terminal, identifier: "key.paste")
         paste.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             paste.widthAnchor.constraint(equalToConstant: 40),

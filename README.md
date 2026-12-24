@@ -24,6 +24,13 @@ Until 13.12.2026 the app lived in MatMobile (archived; history kept).
 </p>
 
 <p align="center">
+  <img src="docs/images/session-bar/66-bar-beside.png" width="190" alt="The session bar beside the Dynamic Island">
+  <img src="docs/images/session-bar/66c-bar-beside-unfolded.png" width="190" alt="The session bar unfolded: the session and its actions">
+  <img src="docs/images/session-bar/66e-bar-beside-dark.png" width="190" alt="The session bar beside the Dynamic Island, dark">
+  <img src="docs/images/session-bar/66d-bar-beside-unfolded-dark.png" width="190" alt="The session bar unfolded, dark">
+</p>
+
+<p align="center">
   <img src="docs/images/01-welcome.png" width="190" alt="The first start: start on this device or sign in with Matgate">
   <img src="docs/images/11-library-matgate.png" width="190" alt="The connections of a Matgate">
   <img src="docs/images/14-form.png" width="190" alt="A connection: RDP or VNC, host, user, password in the keychain">

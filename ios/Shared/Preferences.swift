@@ -2,6 +2,8 @@ import Foundation
 
 /// The settings of this device (Settings › Bildschirm, Touch, Tastatur, Zwischenablage), in the standard defaults – the sessions read them by these keys.
 enum Preferences {
+    /// "" (as the device, the default), "light" or "dark" (`AppAppearance`).
+    static let appearance = "screen.appearance"
     /// The remote picture keeps to the safe area (true, the default): clear of the Dynamic Island, the rounded corners and the home indicator; false:
     /// the whole screen. The resolution "auto" (This screen) follows the area used. The phone's full screen (also an iPad's narrow window); the
     /// iPad's split view leaves it alone (its detail reaches the bottom edge already).

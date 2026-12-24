@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var signIn = false
     @State private var addDesk = false
+    @AppStorage(Preferences.appearance) private var appearance = ""
     @AppStorage(Preferences.safeArea) private var safeArea = true
     @AppStorage(Preferences.barPlacement) private var barPlacement = ""
     @AppStorage(Preferences.perfSize) private var perfSize = PerfSize.off.rawValue
@@ -89,6 +90,10 @@ struct SettingsView: View {
             }
 
             Section {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(AppAppearance.allCases, id: \.self) { Text($0.title).tag($0.rawValue) }
+                }
+                .accessibilityIdentifier("appearance")
                 Picker("Session bar", selection: BarPlacement.binding($barPlacement)) {
                     ForEach(BarPlacement.allCases, id: \.self) { Text($0.title).tag($0) }
                 }

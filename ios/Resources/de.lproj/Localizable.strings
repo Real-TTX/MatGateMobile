@@ -148,6 +148,10 @@
 "Signed out" = "Abgemeldet";
 "With a MatGate you see its connections beside your own. Their sessions run on MatGate – its passwords stay there." = "Mit einem MatGate siehst du seine Verbindungen neben deinen eigenen. Ihre Sitzungen laufen auf dem MatGate – seine Passwörter bleiben dort.";
 "Screen" = "Bildschirm";
+"Appearance" = "Erscheinungsbild";
+"As the device" = "Wie das Gerät";
+"Light" = "Hell";
+"Dark" = "Dunkel";
 "Keep to the safe area" = "Sicheren Bereich einhalten";
 "Safe area" = "Sicherer Bereich";
 "On: the remote picture stays clear of the Dynamic Island, the rounded corners and the home indicator. Off: it fills the whole screen. With the resolution “This screen” the remote computer gets the size of the area used. Also in the display menu of a session." = "An: Das Bild des entfernten Rechners bleibt frei von Dynamic Island, abgerundeten Ecken und Home-Balken. Aus: Es füllt den ganzen Bildschirm. Mit der Auflösung „Dieser Bildschirm“ bekommt der entfernte Rechner die Größe der genutzten Fläche. Auch im Anzeige-Menü einer Sitzung.";
@@ -330,7 +334,7 @@
 "Type" = "Typ";
 "Fingerprint" = "Fingerabdruck";
 "Trust the new host key" = "Dem neuen Hostschlüssel vertrauen";
-"100 % = one pixel of the computer per point of this screen; 50 % = a desktop twice as large, shown smaller." = "100 % = ein Pixel des Rechners je Punkt dieses Bildschirms; 50 % = ein doppelt so großer Desktop, verkleinert gezeigt.";
+"Smaller: more room on the computer, everything smaller." = "Kleiner: mehr Platz auf dem PC, alles wird kleiner.";
 
 /* Databases and websites of a MatGate (docs/MATGATE.md › 17) */
 "Read only: MatGate runs no statement that changes something." = "Nur lesen: MatGate führt keine Anweisung aus, die etwas ändert.";
