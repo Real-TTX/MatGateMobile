@@ -54,13 +54,13 @@ struct CredentialSheet: View {
                             Text("The password was wrong. Try again – after three failed tries the other computer locks for 30 seconds.")
                                 .foregroundStyle(.red)
                         } else {
-                            Text("The password of the session that QuickDesk or MatDesk shows at the other computer. It goes only there.")
+                            Text("The password QuickDesk or MatDesk shows at the other computer.")
                         }
                     } else if request.failed {
                         Text("The sign-in was refused. Check the user name and password.")
                             .foregroundStyle(.red)
                     } else if !prompt.canRemember {
-                        Text("MatGate asks for this sign-in. It goes to MatGate and is not kept on this device.")
+                        Text("MatGate asks for this sign-in. This device does not keep it.")
                     }
                 }
                 if prompt.canRemember && request.need.contains(.password) {
@@ -134,12 +134,12 @@ struct CertificateSheet: View {
                                 .foregroundStyle(changed ? .red : .orange)
                         }
                         if changed {
-                            Text("This computer shows another certificate than the one you trusted. Someone could be listening in between. Only go on if you know why it changed (a new certificate, a reinstalled computer).")
+                            Text("This computer’s certificate has changed. Someone could be listening in. Only go on if you know why.")
                                 .foregroundStyle(.red)
                         } else if certificate.systemTrusted {
-                            Text("This device trusts the certificate, but you have not connected to this computer before.")
+                            Text("You are connecting to this computer for the first time.")
                         } else {
-                            Text("This device cannot check who the computer is. Trust it if the fingerprint is the one of your computer.")
+                            Text("Trust this computer only if the fingerprint is right.")
                         }
                     }
                     .padding(.vertical, 4)

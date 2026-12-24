@@ -763,7 +763,7 @@ private struct DatabaseLoginSheet: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(verbatim: request.message)
-                        Text("MatGate has no login stored for this database. What you type is used only while the database is open.")
+                        Text("What you type is used only while the database is open.")
                     }
                 }
             }

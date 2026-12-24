@@ -532,7 +532,7 @@ struct SessionsList: View {
                 ContentUnavailableView {
                     Label("No open sessions", systemImage: "rectangle.on.rectangle")
                 } description: {
-                    Text("Tap a connection to open it. Its session keeps running while you look at the library.")
+                    Text("Tap a connection to open it.")
                 }
             } else {
                 ScrollView {

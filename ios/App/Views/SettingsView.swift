@@ -54,11 +54,7 @@ struct SettingsView: View {
             } header: {
                 Text("Screen")
             } footer: {
-                Text("Session bar: over the picture, half transparent – or beside it, around the Dynamic Island, so it covers nothing. Without an island the picture gets a little smaller.")
-                    + Text(verbatim: "\n\n")
-                    + Text("On: the remote picture stays clear of the Dynamic Island, the rounded corners and the home indicator. Off: it fills the whole screen. With the resolution “This screen” the remote computer gets the size of the area used. Also in the display menu of a session.")
-                    + Text(verbatim: "\n\n")
-                    + Text("Numbers in the picture: the pictures shown a second on this device; a session on MatGate adds the frames sent, the latency and the data rate. Large shows the last minute as a graph.")
+                Text("The safe area keeps the picture clear of the Dynamic Island and the round corners.")
             }
 
             Section {
@@ -81,13 +77,13 @@ struct SettingsView: View {
             } header: {
                 Text("Touch")
             } footer: {
-                Text("Automatic: a trackpad on a phone, tapping directly on a tablet. Each connection can choose its own in the session.")
+                Text("Automatic: trackpad on the phone, tapping directly on the tablet.")
             }
 
             Section {
                 Toggle("Keys above the keyboard", isOn: $keysAtKeyboard)
                     .accessibilityIdentifier("keysAtKeyboard")
-                Toggle("Always show the key bar", isOn: $keyBarAlways)
+                Toggle("Always show the terminal’s key bar", isOn: $keyBarAlways)
                     .accessibilityIdentifier("keyBarAlways")
                 Picker("Command key", selection: $cmdKey) {
                     Text("Ctrl").tag("ctrl")
@@ -96,11 +92,7 @@ struct SettingsView: View {
             } header: {
                 Text("Keyboard")
             } footer: {
-                Text("Keys above the keyboard: Esc, Tab, Ctrl and the others in a desktop session – chosen in the session under Keys › Customize.")
-                    + Text(verbatim: "\n\n")
-                    + Text("Always show the key bar: the terminal's, with the keyboard right above it, without it at the bottom edge.")
-                    + Text(verbatim: "\n\n")
-                    + Text("With a hardware keyboard: ⌘C becomes Ctrl+C on the remote computer.")
+                Text("With a hardware keyboard: ⌘C becomes Ctrl+C on the remote computer.")
             }
 
             Section {
@@ -108,7 +100,7 @@ struct SettingsView: View {
             } header: {
                 Text("Clipboard")
             } footer: {
-                Text("Text copied on the remote computer comes into the clipboard of this device; with Universal Clipboard also onto your other devices. MatGate reads the clipboard only when you paste.")
+                Text("Copied text then also reaches your other Apple devices.")
             }
 
             Section {
@@ -155,7 +147,7 @@ struct KnownHostsView: View {
                 ContentUnavailableView {
                     Label("No trusted certificates yet", systemImage: "checkmark.shield")
                 } description: {
-                    Text("When MatGate meets a certificate for the first time it shows it and asks you.")
+                    Text("MatGate asks you about every new certificate.")
                 }
             } else {
                 List {

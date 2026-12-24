@@ -217,6 +217,8 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   http://10.10.238.204:14850 [--seed]` (signs in as admin@example.com / Start12345, allows a `matgate-ios` device, prints ONLY the token; one device
   per name – a second run revokes the first token; keep it in a scratchpad, never print or commit it).
 - Strings: English keys, `Resources/de.lproj` ("du"); `check-strings.mjs` checks `App`, `Shared` and `Session`. Texts say "device", never "iPhone".
+- Hints are one short sentence, two at most, and only where the label does not say it already: no paragraphs with background, exceptions or menu paths
+  (24.12.2026). A warning (a changed certificate, a changed host key) keeps its three parts: what changed, what it may mean, when to go on.
 - Icon: MatGate's icon, the icon of the Matthix icon system (Matthix.Apps `docs/ICONS.md`, 11.12.2026: one main colour as the tile, the motif in white: a gate with an arrow on #0a7d57) – the same icon on web, desktop and iOS. Source: `Matthix.Apps/proposals/icon-system/icons/MatGate-bleed.svg` (full bleed; once the product's own repository has `branding/icon-bleed.svg`, that one), rendered with `node Matthix.Apps/tools/icon-system/render.mjs MatGate --png bleed 1024 AppIcon.png --rgb` (1024 px, RGB without alpha) and `… --png bleed 256 Logo.png --rgb` (`Logo.imageset`, 256 px). Never drawn by hand here (no CoreGraphics, no own SVG): when the icon changes, render both again.
 
 

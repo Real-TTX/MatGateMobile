@@ -219,7 +219,7 @@ struct DeskConnectView: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("desk.mode")
                 } footer: {
-                    Text("View only: you watch, the person at the computer keeps the mouse and keyboard. You can ask for control later.")
+                    Text("You only watch. You can ask for control later.")
                 }
             }
             if account.hasComputers {
@@ -510,7 +510,7 @@ struct DeskInvitesView: View {
                 .disabled(busy)
                 .accessibilityIdentifier("desk.invite.create")
             } footer: {
-                Text("The person opens the link, starts QuickDesk and appears in your queue – without a password.")
+                Text("The person opens the link and appears in your queue.")
             }
             if let created {
                 Section("New invitation") {

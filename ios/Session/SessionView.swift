@@ -593,7 +593,7 @@ struct SessionScreen: View {
         case DeskScreen.deniedPrefix + DeskDeniedReasons.gone: return String(localized: "The other computer is no longer connected to the server.")
         case DeskScreen.deniedPrefix + DeskDeniedReasons.timeout: return String(localized: "Nobody answered at the other computer.")
         case DeskScreen.deniedPrefix + DeskDeniedReasons.viewUnsupported:
-            return String(localized: "The other computer cannot do “View only” (an older program). Connect to control it instead.")
+            return String(localized: "The other computer cannot do “View only”. Connect to control it.")
         case DeskScreen.errorPrefix + "noscreen": return String(localized: "The other computer does not share its screen.")
         case DeskScreen.errorPrefix + "cancelled": return String(localized: "The connection was canceled.")
         default:

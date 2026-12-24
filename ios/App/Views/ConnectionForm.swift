@@ -114,7 +114,11 @@ struct ConnectionForm: View {
                 } header: {
                     Text("Sign-in")
                 } footer: {
-                    Text("A password typed here is saved in this device's keychain and never leaves it. Switched off, MatGate asks for it at every connection.")
+                    if keepPassword {
+                        Text("The password stays on this device.")
+                    } else {
+                        Text("MatGate asks for the password at every connection.")
+                    }
                 }
 
                 if draft.protocolKind == .ssh {
@@ -157,8 +161,6 @@ struct ConnectionForm: View {
                             Text("VNC without encryption: only in your own network or through a VPN.")
                         } else if draft.ignoreCertificate {
                             Text("Without the check MatGate does not notice when another computer answers at this address.")
-                        } else {
-                            Text("The first time MatGate shows the certificate and asks; a changed certificate is a warning.")
                         }
                     }
                 }
@@ -266,9 +268,9 @@ struct ConnectionForm: View {
             Text("Key")
         } footer: {
             if !hasKey && !draft.keyFile.isEmpty {
-                Text("The key file of MatGate for Windows and macOS is not on this device. Import it here (Ed25519 or ECDSA); until then MatGate signs in with the password.")
+                Text("The key is not on this device yet. Import it here.")
             } else {
-                Text("A private key (Ed25519 or ECDSA, OpenSSH or PEM; with a passphrase too) stays in the keychain of this device. The first time MatGate shows the server's host key and asks; a changed host key is a warning.")
+                Text("Ed25519 or ECDSA; the key stays on this device.")
             }
         }
     }
@@ -295,7 +297,7 @@ struct ConnectionForm: View {
             do {
                 _ = try SSHPrivateKey(text: text)
             } catch SSHPrivateKey.ParseError.unsupportedType(let type) {
-                keyProblem = String(localized: "\(type) keys are not supported yet; use an Ed25519 or ECDSA key. MatGate signs in with the password meanwhile.")
+                keyProblem = String(localized: "MatGate cannot use \(type) keys. Take an Ed25519 or ECDSA key.")
             } catch {
                 keyProblem = String(localized: "The key cannot be read.")
                 return

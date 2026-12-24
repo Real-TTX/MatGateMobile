@@ -168,7 +168,7 @@ struct SignInView: View {
                     .font(.system(size: 36, weight: .semibold, design: .monospaced))
                     .textSelection(.enabled)
                     .accessibilityIdentifier("userCode")
-                Text("Open MatGate, check that it shows this code and allow the device. The app goes on by itself.")
+                Text("Open MatGate, compare the code and allow the device.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
