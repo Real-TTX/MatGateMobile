@@ -75,7 +75,7 @@ struct LibrarySplitView: View {
                         Label {
                             Text(verbatim: session.target.name)
                         } icon: {
-                            Image(systemName: session.target.protocolKind.symbol)
+                            ProtocolSign(kind: session.target.protocolKind, size: 26)
                         }
                         .tag(SidebarItem.session(session.id))
                         .accessibilityIdentifier("sidebar.session")
@@ -111,39 +111,41 @@ struct LibrarySplitView: View {
                 }
             }
 
-            ForEach(tree.sections.dropFirst()) { section in
-                Section {
-                    Label("All connections", systemImage: "server.rack")
-                        .badge(section.count)
-                        .tag(SidebarItem.scope(section.scope))
-                        .accessibilityIdentifier("sidebar.matgate")
-                    OutlineGroup(section.folders, children: \.children) { folder in
-                        folderLabel(folder)
-                    }
-                } header: {
-                    Text(verbatim: section.title)
-                }
-            }
-
-            ForEach(model.deskAccounts) { account in
-                Section {
-                    if account.isSignedIn {
-                        Label("New connection", systemImage: "plus.circle")
-                            .tag(SidebarItem.desk(DeskPage(account: account.id, kind: .connect)))
-                        Label("Queue", systemImage: "person.2.wave.2")
-                            .queueBadge(DeskQueueBadge(count: model.deskQueue(account.id).count))
-                            .tag(SidebarItem.desk(DeskPage(account: account.id, kind: .queue)))
-                        if account.hasComputers {
-                            Label("My computers", systemImage: "desktopcomputer")
-                                .tag(SidebarItem.desk(DeskPage(account: account.id, kind: .computers)))
+            // server by server: its connections, then its remote support
+            ForEach(model.servers) { server in
+                if let section = tree.sections.first(where: { $0.account != nil && $0.account?.id == server.matgate?.id }) {
+                    Section {
+                        Label("All connections", systemImage: "server.rack")
+                            .badge(section.count)
+                            .tag(SidebarItem.scope(section.scope))
+                            .accessibilityIdentifier("sidebar.matgate")
+                        OutlineGroup(section.folders, children: \.children) { folder in
+                            folderLabel(folder)
                         }
-                        Label("Invitations", systemImage: "envelope.badge.person.crop")
-                            .tag(SidebarItem.desk(DeskPage(account: account.id, kind: .invites)))
-                    } else {
-                        DeskSignInRow(account: account)
+                    } header: {
+                        Text(verbatim: section.title)
                     }
-                } header: {
-                    DeskHeader(account: account)
+                }
+                if let account = server.desk {
+                    Section {
+                        if account.isSignedIn {
+                            Label("New connection", systemImage: "plus.circle")
+                                .tag(SidebarItem.desk(DeskPage(account: account.id, kind: .connect)))
+                            Label("Queue", systemImage: "person.2.wave.2")
+                                .queueBadge(DeskQueueBadge(count: model.deskQueue(account.id).count))
+                                .tag(SidebarItem.desk(DeskPage(account: account.id, kind: .queue)))
+                            if account.hasComputers {
+                                Label("My computers", systemImage: "desktopcomputer")
+                                    .tag(SidebarItem.desk(DeskPage(account: account.id, kind: .computers)))
+                            }
+                            Label("Invitations", systemImage: "envelope.badge.person.crop")
+                                .tag(SidebarItem.desk(DeskPage(account: account.id, kind: .invites)))
+                        } else {
+                            DeskSignInRow(account: account)
+                        }
+                    } header: {
+                        DeskHeader(account: account)
+                    }
                 }
             }
         }

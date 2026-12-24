@@ -132,7 +132,7 @@ final class RenderView: UIView {
     }
 
     /// The framebuffer as a CGImage (BGRX → 32 bits little-endian, alpha skipped).
-    static func image(of framebuffer: Framebuffer) -> CGImage? {
+    nonisolated static func image(of framebuffer: Framebuffer) -> CGImage? {
         framebuffer.withLockedPixels { pixels, stride, size -> CGImage? in
             guard let pixels, !size.isEmpty else { return nil }
             let data = Data(bytes: pixels, count: stride * size.height)

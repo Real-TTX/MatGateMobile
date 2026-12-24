@@ -21,8 +21,8 @@ final class BarButtonsTests: XCTestCase {
     func testBesideAcross() { every("beside", .landscapeLeft) }
     func testBesideAcrossTheOtherWay() { every("beside", .landscapeRight) }
 
-    /// Two sessions: the menu to switch between them stays open as long as it is looked at, and switches.
-    func testTheSessionsMenuStaysAndSwitches() {
+    /// Two sessions: the number is in the folded bar, their cards stay open as long as they are looked at, switch, and end one with its x.
+    func testTheCardsOfTheSessions() {
         open("over", .portrait)
         unfold()
         item("toLibrary").tap()
@@ -33,22 +33,29 @@ final class BarButtonsTests: XCTestCase {
         guard second.waitForExistence(timeout: 5) else { return XCTFail("no second connection: \(app.staticTexts.allElementsBoundByIndex.prefix(40).map(\.label))") }
         second.tap()
         until("the second session is live", 20) { self.probe("phase") == "live" }
-        unfold()
-        let menu = item("switchSession")
-        guard menu.waitForExistence(timeout: 3) else { return XCTFail("no menu of the sessions") }
+        let number = item("switchSession")
+        guard number.waitForExistence(timeout: 3) else { return XCTFail("no number of the sessions in the folded bar") }
+        check("the number") { number.value as? String == "2" }
         // beside the symbol, inside the button
-        touch(menu, dx: 0, dy: 13)
-        let anna = app.buttons["Arbeitsplatz Anna"].firstMatch
-        check("the sessions menu opens when touched beside its symbol") { anna.exists }
-        if !anna.exists { unfold(); menu.tap() }
+        touch(number, dx: 0, dy: 13)
+        let cards = app.buttons.matching(identifier: "session")
+        let anna = cards.matching(NSPredicate(format: "label == 'Arbeitsplatz Anna'")).firstMatch
+        let ben = cards.matching(NSPredicate(format: "label == 'Laptop Ben'")).firstMatch
+        check("the cards open when the number is touched beside its symbol") { anna.exists && cards.count == 2 }
+        if !anna.exists { number.tap() }
+        check("the one on screen is marked") { ben.isSelected && !anna.isSelected }
         sleep(7)
-        check("the sessions menu is still open after seven seconds") { anna.exists && anna.isHittable }
-        if anna.exists { anna.tap() }
-        sleep(2)
-        unfold()
-        if item("switchSession").exists { item("switchSession").tap() }
-        let ticked = app.buttons["Arbeitsplatz Anna"].firstMatch
-        check("it switched to the other session") { ticked.isSelected || ticked.images.count > 0 || ticked.exists }
+        check("the cards are still open after seven seconds") { anna.exists && anna.isHittable }
+        shot("cards")
+        anna.tap()
+        check("the cards go") { !self.item("sessions.close").exists }
+        number.tap()
+        check("it switched to the other session") { anna.isSelected }
+        // the x of the one on screen: its neighbour takes its place, the cards stay
+        app.buttons.matching(identifier: "closeSession").element(boundBy: 0).tap()
+        check("one is left, shown now") { cards.count == 1 && ben.isSelected }
+        item("sessions.close").tap()
+        check("the session behind them is the other one") { number.exists && number.isHittable && number.value as? String == "1" }
     }
 
     /// A terminal's bar: the same places, its own actions (24.12.2026).
@@ -78,7 +85,14 @@ final class BarButtonsTests: XCTestCase {
         touch(item("bar.keyboard"), dx: 0, dy: 14)
         check("the keyboard goes") { !keyboard.exists }
         check("the terminal grows into its room") { value("size") != small }
-        let size = value("size")
+        // while the keyboard goes, the terminal passes sizes in between: the one it keeps counts
+        var size = value("size")
+        until("the terminal keeps its size", 10) {
+            sleep(1)
+            let now = value("size")
+            defer { size = now }
+            return now == size
+        }
 
         UIPasteboard.general.string = "echo eingefuegt"
         touch(item("bar.paste"), dx: 0, dy: 12)
@@ -88,7 +102,7 @@ final class BarButtonsTests: XCTestCase {
         item("textLarger").tap()
         check("larger letters") { value("size") != size }
         item("textSmaller").tap()
-        check("and as before") { value("size") == size }
+        check("and as before (\(size), now \(value("size")))") { value("size") == size }
         check("the bar is still unfolded after them") { self.item("disconnect").exists }
         item("bar.keys").tap()
         check("the keys without the keyboard") { self.item("key.esc").exists && !keyboard.exists }
@@ -99,21 +113,35 @@ final class BarButtonsTests: XCTestCase {
         unfold()
         sleep(10)
         check("unused it folds itself") { !self.item("disconnect").exists }
-        unfold()
         let sessions = item("switchSession")
-        check("the number of the open sessions") { sessions.exists && sessions.value as? String == "2" }
+        check("the number of the open sessions, folded") { sessions.isHittable && sessions.value as? String == "2" }
         if sessions.exists { sessions.tap() }
-        check("the list of the sessions opens") { self.app.buttons["Arbeitsplatz Anna"].firstMatch.exists }
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
-        sleep(1)
+        check("their cards open") { self.app.buttons.matching(identifier: "session").count == 2 }
+        sleep(2)
+        shot("terminal-cards")
+        // the desktop in front: the terminal behind it still has its lines
+        let cards = app.buttons.matching(identifier: "session")
+        cards.matching(NSPredicate(format: "label == 'Arbeitsplatz Anna'")).firstMatch.tap()
+        sleep(2)
+        item("switchSession").tap()
+        sleep(3)
+        shot("terminal-cards-behind")
+        cards.matching(NSPredicate(format: "label == 'NAS-Konsole'")).firstMatch.tap()
+        check("back in the terminal") { terminal.isHittable }
         unfold()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
         check("a touch on the terminal folds it") { !self.item("disconnect").exists }
 
+        // that touch brought the keyboard too: one tap on its button sends it away
+        check("a touch on the lines brings the keyboard") { keyboard.exists }
+        item("bar.keyboard").tap()
+        check("one tap sends it away again") { !keyboard.exists }
+
         // held across: in the strip beside the island, with and without the keyboard
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(3)
-        for id in ["bar.menu", "bar.keyboard", "bar.paste"] { check("across: \(id)") { self.item(id).isHittable } }
+        shot("terminal-across")
+        for id in ["bar.menu", "switchSession", "bar.keyboard", "bar.paste"] { check("across: \(id)") { self.item(id).isHittable } }
         item("bar.keyboard").tap()
         sleep(2)
         for id in ["bar.menu", "bar.keyboard", "bar.paste"] {
@@ -282,6 +310,7 @@ final class BarButtonsTests: XCTestCase {
         // folded: the keyboard comes, and its button is still there to send it away
         fold()
         shot("folded")
+        check("the number of the open sessions can be reached") { self.reachable("switchSession") }
         item("bar.keyboard").tap()
         check("Tastatur opens the keyboard") { self.keyboard }
         sleep(1)
