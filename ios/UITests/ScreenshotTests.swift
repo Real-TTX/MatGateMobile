@@ -34,6 +34,11 @@ final class ScreenshotTests: XCTestCase {
         // a test that failed while held across leaves the device that way
         XCUIDevice.shared.orientation = .portrait
         app.launch()
+        // MatGate starts with Home; these tours begin in the library
+        if demo || live {
+            let library = app.tabBars.buttons["Verbindungen"].exists ? app.tabBars.buttons["Verbindungen"] : app.tabBars.buttons["Connections"]
+            if library.waitForExistence(timeout: 30) { library.tap() }
+        }
         return app
     }
 
@@ -746,6 +751,9 @@ final class ScreenshotTests: XCTestCase {
         reconnect.tap()
         waitForTerminal(app, terminal, containing: "Neue Verbindung", "45-reconnected")
         item(app, "disconnect").tap()
+        // a running shell is asked about
+        shot(app, "45b-disconnect-question")
+        app.alerts.buttons["Trennen"].tap()
 
         // the form of an SSH connection: the key section
         let row = app.staticTexts["NAS-Konsole"].firstMatch

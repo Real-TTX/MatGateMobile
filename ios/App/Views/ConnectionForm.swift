@@ -18,6 +18,9 @@ struct ConnectionForm: View {
     @State private var hasStoredPassword = false
     @State private var problem: LibraryError?
     @State private var saving = false
+    /// Counts the saves that were refused: each one scrolls to its message, also when it is the same one again.
+    @State private var refusals = 0
+    @FocusState private var focused: String?
     /// The SSH key: what saving does with it, whether the keychain has one, and the importer.
     @State private var keyChange = KeyChange.keep
     @State private var hasStoredKey = false
@@ -41,10 +44,16 @@ struct ConnectionForm: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { scroll in
             Form {
+                if let problem, !Self.fieldsWithMessage.contains(problem.field ?? "") {
+                    Section { problemLine(problem) }
+                }
                 Section {
                     TextField("Name", text: $draft.name)
+                        .focused($focused, equals: "Name")
                         .accessibilityIdentifier("connectionName")
+                    problemLine(at: "Name")
                     if draft.protocolKind.isSupported {
                         Picker("Protocol", selection: $draft.protocolKind) {
                             Text(verbatim: "RDP").tag(RemoteProtocol.rdp)
@@ -63,10 +72,14 @@ struct ConnectionForm: View {
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .focused($focused, equals: "Host")
                         .accessibilityIdentifier("connectionHost")
+                    problemLine(at: "Host")
                     TextField("Port", text: $portText)
                     .keyboardType(.numberPad)
+                    .focused($focused, equals: "Port")
                     .accessibilityIdentifier("connectionPort")
+                    problemLine(at: "Port")
                 } footer: {
                     if !draft.protocolKind.isSupported {
                         Text("MatGate cannot open this protocol yet; the connection is kept as it is.")
@@ -164,15 +177,17 @@ struct ConnectionForm: View {
                     }
                 }
 
-                if let problem {
-                    Section {
-                        Label(problem.message, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
-                            .accessibilityIdentifier("formProblem")
-                    }
-                }
             }
             .matReadableWidth()
+            .onChange(of: refusals) {
+                if let field = problem?.field, Self.fieldsWithMessage.contains(field) { focused = field }
+                withAnimation { scroll.scrollTo("formProblem", anchor: .center) }
+            }
+            }
+            .sensoryFeedback(.error, trigger: refusals)
+            .onChange(of: draft.name) { problem = nil }
+            .onChange(of: draft.host) { problem = nil }
+            .onChange(of: portText) { problem = nil }
             .navigationTitle(original == nil ? Text("New connection") : Text("Edit connection"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -329,6 +344,26 @@ struct ConnectionForm: View {
         }
     }
 
+    /// The fields that show the message of a refused save right below them; any other message stands at the top of the form.
+    private static let fieldsWithMessage: Set<String> = ["Name", "Host", "Port"]
+
+    @ViewBuilder private func problemLine(at field: String) -> some View {
+        if let problem, problem.field == field { problemLine(problem) }
+    }
+
+    private func problemLine(_ problem: LibraryError) -> some View {
+        Label(problem.message, systemImage: "exclamationmark.triangle")
+            .font(.footnote)
+            .foregroundStyle(.red)
+            .id("formProblem")
+            .accessibilityIdentifier("formProblem")
+    }
+
+    private func refuse(_ error: LibraryError) {
+        problem = error
+        refusals += 1
+    }
+
     private func save() {
         let trimmed = portText.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty {
@@ -336,7 +371,7 @@ struct ConnectionForm: View {
         } else if let port = Int(trimmed) {
             draft.port = port
         } else {
-            problem = LibraryError(message: String(localized: "The port must be between 1 and 65535 (empty: the default)."), field: "Port")
+            refuse(LibraryError(message: String(localized: "The port must be between 1 and 65535 (empty: the default)."), field: "Port"))
             return
         }
 
@@ -348,9 +383,9 @@ struct ConnectionForm: View {
                                      key: draft.protocolKind == .ssh ? keyChange : (hasStoredKey ? .remove : .keep))
                 dismiss()
             } catch let error as LibraryError {
-                problem = error
+                refuse(error)
             } catch {
-                problem = LibraryError(message: error.localizedDescription)
+                refuse(LibraryError(message: error.localizedDescription))
             }
         }
     }

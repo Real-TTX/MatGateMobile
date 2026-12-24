@@ -3,17 +3,18 @@ import SwiftUI
 
 /// What the sidebar of a wide screen chose.
 enum SidebarItem: Hashable {
+    case home
     case session(String)
     case scope(LibraryScope)
     case desk(DeskPage)
 }
 
-/// MatGate on a wide screen (an iPad, its app in a large window): the sidebar – Offene Sitzungen, Favoriten, Auf diesem Gerät with its folders, one
+/// MatGate on a wide screen (an iPad, its app in a large window): the sidebar – Home, Offene Sitzungen, Favoriten, Auf diesem Gerät with its folders, one
 /// section per Matgate – beside a level of the library or a session (docs/MATGATE.md › 8).
 struct LibrarySplitView: View {
     @Environment(AppModel.self) private var model
     @Environment(LibraryEditor.self) private var editor
-    @State private var selection: SidebarItem? = .scope(.own(folder: nil))
+    @State private var selection: SidebarItem? = .home
     @State private var settings = false
 
     var body: some View {
@@ -44,7 +45,7 @@ struct LibrarySplitView: View {
         }
         .onChange(of: model.sessions.sessions) { _, sessions in
             if case .session(let id) = selection, !sessions.contains(where: { $0.id == id }) {
-                selection = .scope(.own(folder: nil))
+                selection = .home
             }
         }
         .sheet(isPresented: $settings) {
@@ -64,6 +65,10 @@ struct LibrarySplitView: View {
     private var sidebar: some View {
         let tree = model.tree
         return List(selection: $selection) {
+            Label { Text(verbatim: "Home") } icon: { Image(systemName: "house") }
+                .tag(SidebarItem.home)
+                .accessibilityIdentifier("sidebar.home")
+
             if !model.sessions.sessions.isEmpty {
                 Section("Open sessions") {
                     ForEach(model.sessions.sessions) { session in
@@ -166,6 +171,8 @@ struct LibrarySplitView: View {
     @ViewBuilder
     private var detail: some View {
         switch selection {
+        case .home:
+            HomeView()
         case .session(let id):
             if let session = model.sessions.session(id) {
                 SessionView(session: session, manager: model.sessions)

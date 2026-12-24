@@ -9,6 +9,7 @@ import UIKit
 /// to the library while it keeps running, switch, keyboard, text size, paste, disconnect), the iPad's detail with the tab strip of the open
 /// sessions, or a window of its own. The terminal fills what the keyboard leaves free: its size in characters follows, and the server is told.
 struct TerminalScreen: View {
+    @State private var askingToClose = false
     @Bindable var model: TerminalModel
     let manager: SessionManager
     var onLibrary: (() -> Void)?
@@ -71,6 +72,12 @@ struct TerminalScreen: View {
         .sheet(item: Binding(get: { model.hostKeyPrompt }, set: { if $0 == nil { model.answerHostKey(.cancel) } })) { prompt in
             HostKeySheet(prompt: prompt) { model.answerHostKey($0) }
         }
+        .alert(Text("Disconnect “\(model.name)”?"), isPresented: $askingToClose) {
+            Button("Disconnect", role: .destructive) { manager.close(model.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Running commands are ended.")
+        }
         .alert(Text("Many sessions"), isPresented: Binding(get: { manager.capWarning != nil }, set: { if !$0 { manager.capWarning = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -79,6 +86,11 @@ struct TerminalScreen: View {
     }
 
     // MARK: - the parts
+
+    /// A shell ends with its connection: asked while it runs (a desktop goes on, so it is never asked for one).
+    private func disconnect() {
+        if model.phase == .live { askingToClose = true } else { manager.close(model.id) }
+    }
 
     private var toolbar: some View {
         HStack(spacing: 4) {
@@ -104,7 +116,7 @@ struct TerminalScreen: View {
                 }
             }
             toolButton("Disconnect", systemImage: phone ? "xmark" : "xmark.circle", id: "disconnect", tint: .red) {
-                manager.close(model.id)
+                disconnect()
             }
         }
         .padding(phone ? 6 : 0)
@@ -281,6 +293,8 @@ struct TerminalScreen: View {
 struct SessionTabStrip: View {
     let manager: SessionManager
     let selected: String
+    /// The terminal whose x was tapped while its shell runs.
+    @State private var closing: SessionManager.Session?
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -303,13 +317,19 @@ struct SessionTabStrip: View {
                         .accessibilityIdentifier("sessionTab")
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                         Button {
-                            manager.close(session.id)
+                            if manager.terminal(session.id)?.phase == .live { closing = session } else { manager.close(session.id) }
                         } label: {
                             Image(systemName: "xmark")
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(.secondary)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        // the finger gets 44 points, the tab stays as high and as wide as it was
+                        .padding(.vertical, -12)
+                        .padding(.leading, -12)
+                        .padding(.trailing, -14)
                         .accessibilityLabel(Text("Disconnect"))
                         .accessibilityIdentifier("closeTab")
                     }
@@ -325,6 +345,12 @@ struct SessionTabStrip: View {
             }
         }
         .accessibilityIdentifier("sessionTabs")
+        .alert(Text("Disconnect “\(closing?.target.name ?? "")”?"), isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } })) {
+            Button("Disconnect", role: .destructive) { if let closing { manager.close(closing.id) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Running commands are ended.")
+        }
     }
 }
 
