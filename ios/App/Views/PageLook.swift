@@ -15,10 +15,10 @@ enum PageLook {
 }
 
 extension View {
-    /// A list or form as a page: its width on a wide screen, the ground of the app behind it.
+    /// A list or form as a page: the ground of the app behind it, and as wide as the page – its cards start where the large title and the search do, on an
+    /// iPad too.
     func gatePage() -> some View {
-        matReadableWidth()
-            .scrollContentBackground(.hidden)
+        scrollContentBackground(.hidden)
             .background(PageLook.ground.ignoresSafeArea())
     }
 
