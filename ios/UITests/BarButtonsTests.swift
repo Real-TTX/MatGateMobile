@@ -248,7 +248,13 @@ final class BarButtonsTests: XCTestCase {
         var before = number("history")
         item("clip.toComputer").tap()
         check("Zum PC sends it") { self.number("history") == before + 1 }
+        check("… and the card closes") { !self.item("clipboardPanel").exists }
         // another text: the same one is kept only once
+        press("bar.clipboard")
+        usleep(700_000)
+        check("what was sent is in the list") { self.item("clip.item").exists }
+        item("clip.item").tap()
+        check("a touch on it: into the field again") { (self.item("clip.text").value as? String)?.contains("aus der") == true }
         UIPasteboard.general.string = "zum Tippen"
         sleep(1)
         item("clip.paste").tap()
@@ -257,8 +263,128 @@ final class BarButtonsTests: XCTestCase {
         if !item("clip.type").isHittable { item("clipboardPanel").swipeUp(); usleep(600_000) }
         item("clip.type").tap()
         check("Als Tastendrücke eintippen types it") { self.number("history") == before + 1 }
-        item("clip.close").tap()
+        check("… and closes the card") { !self.item("clipboardPanel").exists }
+
+        // a picture: it stands where the text would, and goes as a picture or as a file
+        UIPasteboard.general.image = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 200)).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 320, height: 200))
+        }
+        sleep(1)
+        press("bar.clipboard")
+        usleep(700_000)
+        item("clip.paste").tap()
+        check("a copied picture is shown") { self.item("clip.picture").exists && !self.item("clip.text").exists }
+        check("… and the card grew with it: the last texts are in sight") { self.item("clip.item").isHittable }
+        check("… cannot be typed") { !self.item("clip.type").isEnabled }
+        shot("clipboard-picture")
+        item("clip.dropPicture").tap()
+        check("… and can be taken out") { self.item("clip.text").exists }
+        item("clip.paste").tap()
+        check("(the picture again)") { self.item("clip.picture").exists }
+        if !item("clip.asFile").isHittable { item("clipboardPanel").swipeUp(); usleep(600_000) }
+        item("clip.asFile").tap()
+        check("Als Datei says what went") { self.item("bar.said").exists }
+        check("… and closes the card") { !self.item("clipboardPanel").exists }
+
+        press("bar.clipboard")
+        usleep(700_000)
+        if !item("clip.pickFile").isHittable { item("clipboardPanel").swipeUp(); usleep(600_000) }
+        item("clip.pickFile").tap()
+        check("Datei wählen opens the files of this device", 10) { self.app.navigationBars.buttons["Abbrechen"].exists || self.app.buttons["Abbrechen"].exists || self.app.buttons["Cancel"].exists }
+        shot("clipboard-files")
+        for name in ["Abbrechen", "Cancel"] where app.buttons[name].firstMatch.exists { app.buttons[name].firstMatch.tap(); break }
+        sleep(1)
+        if item("clip.close").exists { item("clip.close").tap() }
         check("the card closes") { !self.item("clipboardPanel").exists }
+    }
+
+    /// The way back: a picture, a photo as a file, documents – what the invented desktop copies after each text it gets.
+    func testWhatWasCopiedOnTheComputer() {
+        open("beside", .portrait, more: ["MATGATE_DEMO_COPIES": "1"])
+        func next(_ text: String) {
+            UIPasteboard.general.string = text
+            press("bar.clipboard")
+            usleep(700_000)
+            item("clip.paste").tap()
+            check("\(text) is in the field") { (self.item("clip.text").value as? String)?.contains(text) == true }
+            item("clip.toComputer").tap()
+            check("… and went") { !self.item("clipboardPanel").exists }
+            sleep(1)
+        }
+        /// The card's own paste button says what lies on this device's clipboard (the tests may not read it).
+        func aPictureLiesHere(_ how: String) {
+            press("bar.clipboard")
+            usleep(700_000)
+            item("clip.paste").tap()
+            check(how) { self.item("clip.picture").exists }
+            item("clip.dropPicture").tap()
+        }
+        next("eins")
+        aPictureLiesHere("a copied picture is on this device's clipboard")
+        check("… and in the list") { self.item("clip.remotePicture").exists }
+        shot("from-pc-picture")
+        UIPasteboard.general.string = "x"
+        item("clip.remotePicture").tap()
+        check("a touch on it closes the card") { !self.item("clipboardPanel").exists }
+        aPictureLiesHere("… and it is on the clipboard again")
+        item("clip.close").tap()
+
+        next("zwei")
+        UIPasteboard.general.string = "x"
+        press("bar.clipboard")
+        usleep(700_000)
+        check("a photo as a file is in the list") { self.item("clip.remoteFile").exists }
+        item("clip.toDevice").tap()
+        check("Aufs iPhone brings it", 8) { !self.item("clipboardPanel").exists }
+        aPictureLiesHere("… as a picture")
+        item("clip.close").tap()
+
+        next("drei")
+        press("bar.clipboard")
+        usleep(700_000)
+        check("several files: one by one") { self.app.descendants(matching: .any).matching(identifier: "clip.remoteFile").count >= 3 && !self.item("clip.toDevice").isEnabled }
+        shot("from-pc-files")
+        item("clip.remoteFile").tap()
+        let sheet = app.otherElements["ActivityListView"]
+        check("a touch opens iOS's own sheet", 15) { sheet.exists }
+        sleep(1)
+        shot("from-pc-share")
+        for close in [app.buttons["header.closeButton"], app.navigationBars.buttons["Schließen"], app.buttons["Schließen"], app.buttons["Close"]] where close.exists { close.firstMatch.tap(); break }
+        check("… and both are gone after it", 8) { !sheet.exists && !self.item("clipboardPanel").exists }
+    }
+
+    /// Every line of the display's panel, in the order of Matgate's page.
+    func testTheDisplayPanel() {
+        open("beside", .portrait)
+        press("display")
+        let lines = ["resolution", "scaleSlider", "scaleSteps", "quality", "perfSize", "barPlacement", "soundToggle", "safeAreaToggle", "keyboardFitToggle", "wholePicture"]
+        check("all of its lines are there") { lines.allSatisfy { self.item($0).exists } }
+        usleep(700_000)
+        shot("display")
+        let tops = lines.map { item($0).frame.midY }
+        check("… one below the other: \(tops.map { Int($0) })") { tops == tops.sorted() }
+        for id in ["soundToggle", "keyboardFitToggle"] {
+            let line = app.switches[id].firstMatch
+            check("\(id) is off") { line.value as? String == "0" }
+            line.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+            check("\(id) switches on") { line.value as? String == "1" }
+        }
+        item("wholePicture").tap()
+        check("Ganzes Bild closes the panel") { !self.item("wholePicture").exists }
+        // the picture makes room for the keyboard now
+        let before = item("sessionScreen").frame
+        fold()
+        item("bar.keyboard").tap()
+        check("the keyboard is up") { self.keyboard }
+        sleep(1)
+        shot("keyboard-fit")
+        let keyboardTop = app.keyboards.firstMatch.frame.minY
+        check("the picture ends above the keyboard: \(Int(before.maxY)) → \(Int(item("sessionScreen").frame.maxY)), \(Int(keyboardTop))") {
+            self.item("sessionScreen").frame.maxY <= keyboardTop + 1 && self.item("sessionScreen").frame.minY == before.minY
+        }
+        item("bar.keyboard").tap()
+        check("… and is whole again without it") { !self.keyboard && self.item("sessionScreen").frame == before }
     }
 
     /// The iPad's one line: across everything is in it, upright the arrow changes it.
@@ -296,6 +422,8 @@ final class BarButtonsTests: XCTestCase {
         check("Strg+Alt+Entf goes out") { self.number("attention") == attention + 1 }
         press("display")
         check("Anzeige opens its panel") { self.item("quality").exists }
+        usleep(700_000)
+        shot("pad-display")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
         sleep(1)
         press("disconnect")
@@ -406,10 +534,11 @@ final class BarButtonsTests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent(file))
     }
 
-    private func open(_ placement: String, _ orientation: UIDeviceOrientation) {
+    private func open(_ placement: String, _ orientation: UIDeviceOrientation, more: [String: String] = [:]) {
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-sessionBar.placement", placement]
         app.launchEnvironment["MATGATE_DEMO"] = "1"
+        app.launchEnvironment.merge(more) { $1 }
         app.launch(for: self)
         let anna = app.staticTexts["Arbeitsplatz Anna"].firstMatch
         XCTAssertTrue(anna.waitForExistence(timeout: 30), "the library")

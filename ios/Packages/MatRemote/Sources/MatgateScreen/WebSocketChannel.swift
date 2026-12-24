@@ -10,8 +10,14 @@ public protocol ScreenChannel: AnyObject, Sendable {
     func receive() async throws -> [UInt8]?
     /// Queues one binary message; messages go out in the order queued. Never blocks; a message to a closed socket is dropped.
     func send(_ message: [UInt8])
+    /// The same, and waits until the network took it: a file goes piece by piece, the picture and the keys share the socket.
+    func sendAndWait(_ message: [UInt8]) async
     /// Closes the socket (a close frame, then the connection) – the way a session on Matgate ends.
     func close()
+}
+
+public extension ScreenChannel {
+    func sendAndWait(_ message: [UInt8]) async { send(message) }
 }
 
 /// A WebSocket through Network.framework (docs/MATGATE.md, "WebSocket transport"): `NWProtocolWebSocket` above TLS (wss) or plain TCP (ws), the
@@ -144,6 +150,16 @@ public final class WebSocketChannel: ScreenChannel, @unchecked Sendable {
     /// Queues one text message (JSON of the terminal's wire).
     public func sendText(_ text: String) {
         send(Array(text.utf8), opcode: .text)
+    }
+
+    public func sendAndWait(_ message: [UInt8]) async {
+        guard let connection = lock.withLock({ closed ? nil : self.connection }) else { return }
+        let context = NWConnection.ContentContext(identifier: "screen", metadata: [NWProtocolWebSocket.Metadata(opcode: .binary)])
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            connection.send(content: Data(message), contentContext: context, isComplete: true, completion: .contentProcessed { _ in
+                continuation.resume()
+            })
+        }
     }
 
     private func send(_ message: [UInt8], opcode: NWProtocolWebSocket.Opcode) {

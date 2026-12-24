@@ -86,12 +86,20 @@ final class SessionModel: Identifiable, ScreenHost {
     /// The clipboard of this session (docs/MATGATE.md › 7): what went to the computer and came from it, newest first, in memory only – it ends
     /// with the session.
     private(set) var clipboardHistory: [ClipboardItem] = []
+    /// What was copied on the computer besides text: its last picture, and files – those only while nothing else was copied since, there or here.
+    private(set) var remotePicture: RemotePicture?
+    private(set) var remoteFiles: [RemoteClipFile] = []
+    @ObservationIgnored private var remoteCopies = 0
+    /// Where fetched files lie until the session closes.
+    @ObservationIgnored private var fetchedFolders: [URL] = []
     private(set) var credentialPrompt: CredentialPrompt?
     private(set) var certificatePrompt: CertificatePrompt?
 
     /// The quality and resolution of this session (from the connection; changed in the toolbar).
     private(set) var quality: Quality
     private(set) var resolution: String
+    /// The computer's sound comes out of this device (`Preferences.sound`: kept for the next session).
+    private(set) var soundOn: Bool
     /// The scale of "fit to window" (`resolution` "auto"), as Matgate's page (`matgate.screen.scale.<id>`, 25–300 %): 100 = one pixel of the
     /// computer per point of this screen, 50 = a desktop twice as large shown smaller, 150 = a smaller one shown larger. Kept per connection on this
     /// device; the default 50 % on a phone, 100 % on a tablet (as Matgate's page).
@@ -147,6 +155,8 @@ final class SessionModel: Identifiable, ScreenHost {
     /// nobody, it went with the end of `connect`, and everything such a backend said later was lost – the desktop's new size (a turned phone
     /// kept the old shape), the cursor, the PC's clipboard (21.12.2026).
     @ObservationIgnored private var backendHost: SessionHost?
+    /// The loudspeaker, made with the first sound.
+    @ObservationIgnored private var speaker: SoundOutput?
 
     init(target: SessionTarget, context: SessionContext) {
         self.target = target
@@ -172,6 +182,7 @@ final class SessionModel: Identifiable, ScreenHost {
         let screen = context.screenSize()
         self.quality = quality
         self.resolution = resolution
+        self.soundOn = context.defaults.bool(forKey: Preferences.sound)
         let saved = context.defaults.integer(forKey: Self.scaleKey(target))
         self.scale = saved > 0 ? Self.clampScale(saved) : Self.defaultScale(screenWidth: screen.width, screenHeight: screen.height)
         self.pointerMode = mode ?? PointerMode.defaultMode(screenWidth: screen.width, screenHeight: screen.height)
@@ -345,6 +356,9 @@ final class SessionModel: Identifiable, ScreenHost {
         answerCredentials(nil)
         answerCertificate(.cancel)
         backend?.close()
+        speaker?.stop()
+        for folder in fetchedFolders { try? FileManager.default.removeItem(at: folder) }
+        fetchedFolders = []
         if phase != .ended {
             endReason = .userClosed
             phase = .ended
@@ -429,6 +443,7 @@ final class SessionModel: Identifiable, ScreenHost {
         // a runner cancelled meanwhile (suspended, then back: `reconnect` started a new one) must not make a second backend
         if closing || suspending || Task.isCancelled { throw CancellationError() }
         let backend = context.makeBackend(request)
+        remoteFiles = []
         self.backend?.close()
         self.backend = backend
         backendGeneration += 1
@@ -449,6 +464,7 @@ final class SessionModel: Identifiable, ScreenHost {
         }
         capabilities = backend.capabilities
         phase = .live
+        if soundOn { backend.setSound(true) }
         if resume {
             backend.requestFullUpdate()
         }
@@ -476,6 +492,7 @@ final class SessionModel: Identifiable, ScreenHost {
             request.quality = quality
             request.resolution = resolution
             request.ignoreCertificate = connection.ignoreCertificate
+            request.sound = soundOn
             return request
         case .matgate:
             guard let account = target.matgateAccountID, let connection = target.matgateConnectionID else {
@@ -510,6 +527,7 @@ final class SessionModel: Identifiable, ScreenHost {
     }
 
     private func end(_ reason: EndReason) {
+        speaker?.stop()
         endReason = reason
         phase = .ended
         runner = nil
@@ -550,6 +568,16 @@ final class SessionModel: Identifiable, ScreenHost {
         } else {
             restart()
         }
+    }
+
+    /// "Ton": at once where the connection carries it, else with a new connection (RDP asks for the sound when it connects).
+    func setSound(_ on: Bool) {
+        guard on != soundOn else { return }
+        soundOn = on
+        context.defaults.set(on, forKey: Preferences.sound)
+        if !on { speaker?.stop() }
+        guard let backend, phase == .live else { return }
+        if !backend.setSound(on) { restart() }
     }
 
     /// Another scale of "fit to window": the desktop gets the size of the view at that scale (a new connection where the engine cannot resize).
@@ -622,8 +650,25 @@ final class SessionModel: Identifiable, ScreenHost {
     /// "Zum PC": text of this device onto the remote clipboard; `paste`: and Ctrl+V there.
     func sendClipboard(_ text: String, paste: Bool) {
         guard !isWatchOnly, phase == .live, !text.isEmpty else { return }
+        remoteFiles = []
         backend?.setClipboard(text, paste: paste)
         remember(ClipboardItem(text: text, toComputer: true))
+    }
+
+    /// Files and pictures of this device can go onto the computer's clipboard.
+    var canSendFiles: Bool { !isWatchOnly && capabilities.contains(.clipboardFiles) }
+    var canSendPictures: Bool { !isWatchOnly && capabilities.contains(.clipboardPictures) }
+
+    func sendClipboard(files: [ClipboardFile], paste: Bool) {
+        guard canSendFiles, phase == .live, !files.isEmpty else { return }
+        remoteFiles = []
+        backend?.setClipboard(files: files, paste: paste)
+    }
+
+    func sendClipboard(picture: ClipboardPicture, paste: Bool) {
+        guard canSendPictures, phase == .live else { return }
+        remoteFiles = []
+        backend?.setClipboard(picture: picture, paste: paste)
     }
 
     /// The bar's paste button: this device's text onto the computer's clipboard and Strg+V there; a session without a clipboard gets it typed.
@@ -755,6 +800,51 @@ final class SessionModel: Identifiable, ScreenHost {
         context.copyToDevice(text, context.defaults.bool(forKey: Preferences.universalClipboard))
     }
 
+    func copyRemoteToDevice(_ picture: RemotePicture) {
+        context.copyPictureToDevice(picture.png, context.defaults.bool(forKey: Preferences.universalClipboard))
+    }
+
+    /// What "Aufs iPhone" brings: what was copied on the computer last. Several files, or a folder, are fetched one by one from the card's list.
+    enum Newest: Equatable {
+        case text(String)
+        case picture(RemotePicture)
+        case file(RemoteClipFile)
+    }
+
+    var newestFromComputer: Newest? {
+        if let file = remoteFiles.first { return remoteFiles.count == 1 && !file.isDirectory ? .file(file) : nil }
+        let text = clipboardHistory.first { !$0.toComputer }
+        if let picture = remotePicture, picture.date >= text?.date ?? .distantPast { return .picture(picture) }
+        return text.map { .text($0.text) }
+    }
+
+    /// Brings a file from the computer's clipboard to this device, into a folder of its own that goes with the session.
+    func fetch(_ file: RemoteClipFile) async throws -> URL {
+        guard let backend, phase == .live else { throw ScreenError.fileGone }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("from-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        fetchedFolders.append(folder)
+        let url = folder.appendingPathComponent(file.fileName)
+        do {
+            try await backend.fetchFile(file, to: url)
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
+        return url
+    }
+
+    /// A picture was copied there: decoded beside the picture of the session, then onto this device's clipboard as text goes – unless something newer came.
+    private func receive(picture data: [UInt8]) {
+        let copy = remoteCopies
+        Task { [weak self] in
+            let picture = await Task.detached(priority: .userInitiated) { ClipboardSource.picture(from: Data(data)) }.value
+            guard let self, let picture, self.remoteCopies == copy, !self.closing else { return }
+            self.remotePicture = picture
+            self.copyRemoteToDevice(picture)
+        }
+    }
+
     private func remember(_ item: ClipboardItem) {
         clipboardHistory.removeAll { $0.text == item.text && $0.toComputer == item.toComputer }
         clipboardHistory.insert(item, at: 0)
@@ -779,6 +869,7 @@ final class SessionModel: Identifiable, ScreenHost {
     /// The app went to the background: keys and buttons let go, nothing drawn.
     func enterBackground() {
         backend?.send(.releaseAll)
+        speaker?.stop()
         renderingPaused = true
     }
 
@@ -934,8 +1025,17 @@ final class SessionModel: Identifiable, ScreenHost {
             onPointerMoved?(x, y)
         case .clipboardText(let text):
             guard !text.isEmpty else { return }
+            remoteCopies += 1
+            remoteFiles = []
             context.copyToDevice(text, context.defaults.bool(forKey: Preferences.universalClipboard))
             remember(ClipboardItem(text: text, toComputer: false))
+        case .clipboardPicture(let data):
+            remoteCopies += 1
+            remoteFiles = []
+            receive(picture: data)
+        case .clipboardFiles(let files):
+            remoteCopies += 1
+            remoteFiles = files
         case .capabilities(let value):
             capabilities = value
             applyAutoSize()
@@ -956,7 +1056,12 @@ final class SessionModel: Identifiable, ScreenHost {
         case .stats(let value):
             stats = value
             statsAt = Date()
-        case .audio, .log:
+        case .audio(let pcm, let rate, let channels):
+            guard soundOn, phase == .live, !renderingPaused else { return }
+            let speaker = speaker ?? context.makeSound()
+            self.speaker = speaker
+            speaker.play(pcm: pcm, rate: rate, channels: channels)
+        case .log:
             break
         }
     }

@@ -331,17 +331,17 @@ struct ConnectionForm: View {
 
     private func qualityName(_ quality: SessionQuality) -> Text {
         switch quality {
-        case .auto: return Text("Automatic")
+        case .auto: return Text("Smooth")
         case .medium: return Text("Medium")
-        case .low: return Text("Low (slow networks)")
-        case .fast: return Text("Fast (16 bits)")
+        case .low: return Text("Low data")
+        case .fast: return Text("Fastest response")
         }
     }
 
     private func resolutionName(_ resolution: String) -> Text {
         switch resolution {
         case "auto": return Text("Fit to window")
-        case "native": return Text("The computer's")
+        case "native": return Text("As on the machine")
         default: return Text(verbatim: resolution.replacingOccurrences(of: "x", with: " × "))
         }
     }

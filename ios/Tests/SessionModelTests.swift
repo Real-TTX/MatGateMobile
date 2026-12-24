@@ -1,4 +1,6 @@
+import AVFoundation
 import MatRemoteCore
+import UIKit
 import XCTest
 @testable import MatGate
 
@@ -51,6 +53,13 @@ final class SessionModelTests: XCTestCase {
             host.event(.resized(PixelSize(width: 64, height: 48)))
         }
 
+        /// The files that can be fetched, by name.
+        var lying: [String: Data] = [:]
+        func fetchFile(_ file: RemoteClipFile, to url: URL) async throws {
+            guard let data = lying[file.name] else { throw ScreenError.fileGone }
+            try data.write(to: url)
+        }
+
         func remember(_ credentials: Credentials?) { lock.withLock { asked = credentials } }
         func remember(_ decision: TrustDecision) { lock.withLock { self.decision = decision } }
 
@@ -79,6 +88,13 @@ final class SessionModelTests: XCTestCase {
         func send(_ input: RemoteInput) { lock.withLock { sent.append(input) } }
         func resize(to size: PixelSize) { lock.withLock { resized.append(size) } }
         func setClipboard(_ text: String, paste: Bool) { lock.withLock { sent.append(.text("clip:" + text)) } }
+        func setClipboard(files: [ClipboardFile], paste: Bool) { lock.withLock { sent.append(.text("files:" + files.map(\.name).joined(separator: ","))) } }
+        /// As RDP: a connection that asked for the sound can switch it, another cannot switch it on.
+        private(set) var sound: [Bool] = []
+        func setSound(_ on: Bool) -> Bool {
+            lock.withLock { sound.append(on) }
+            return request.kind != .rdp || request.sound || !on
+        }
         func secureAttention() {}
         func requestFullUpdate() { lock.withLock { fullUpdates += 1 } }
 
@@ -86,6 +102,13 @@ final class SessionModelTests: XCTestCase {
             lock.withLock { closed = true }
             end(.userClosed)
         }
+    }
+
+    final class FakeSpeaker: SoundOutput, @unchecked Sendable {
+        private(set) var heard = 0
+        private(set) var stopped = 0
+        func play(pcm: [UInt8], rate: Int, channels: Int) { heard += pcm.count }
+        func stop() { stopped += 1 }
     }
 
     /// Time that passes only when the model waits.
@@ -781,4 +804,184 @@ final class SessionModelTests: XCTestCase {
         await eventually("ended") { model.phase == .ended }
         XCTAssertEqual(signedOut.signedOut, [account])
     }
+
+    // MARK: - sound, files and pictures
+
+    /// "Ton": kept on this device; RDP asks for it when it connects – switched on it connects again, switched off it stays as it is.
+    func testSoundNeedsANewRdpConnectionOnlyToComeOn() async throws {
+        let c = connection(.rdp)
+        let s = setup(connections: [c])
+        let speaker = FakeSpeaker()
+        var context = s.context
+        context.makeSound = { speaker }
+        let model = SessionModel(target: target(c), context: context)
+        model.start()
+        await eventually("live") { model.phase == .live }
+        XCTAssertFalse(model.soundOn)
+        XCTAssertFalse(s.made.backends[0].request.sound)
+        s.made.backends[0].host?.event(.audio(pcm: [1, 0, 1, 0], rate: 48000, channels: 2))
+        // what a connection says reaches the model through the main queue
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        model.setSound(true)
+        await eventually("connected again") { s.made.backends.count == 2 && model.phase == .live }
+        XCTAssertTrue(s.made.backends[1].request.sound)
+        XCTAssertTrue(s.defaults.bool(forKey: Preferences.sound))
+        XCTAssertEqual(speaker.heard, 0, "nothing of the connection that was not asked for sound")
+        s.made.backends[1].host?.event(.audio(pcm: [1, 0, 1, 0], rate: 48000, channels: 2))
+        await eventually("heard") { speaker.heard == 4 }
+
+        model.setSound(false)
+        XCTAssertEqual(speaker.stopped, 1)
+        XCTAssertEqual(s.made.backends.count, 2)
+        XCTAssertEqual(s.made.backends[1].sound, [true, false])
+        model.close()
+    }
+
+    /// A session on Matgate switches it while it runs, and a new session begins as the last one was left.
+    func testSoundOfASessionOnMatgateIsSwitchedAtOnce() async throws {
+        let (account, item) = (UUID(), UUID())
+        let s = setup(matgate: (URL(string: "https://gate.test")!, "mgd_x"))
+        s.defaults.set(true, forKey: Preferences.sound)
+        let model = SessionModel(target: matgateTarget(account: account, item: item), context: s.context)
+        model.start()
+        await eventually("live") { model.phase == .live }
+        XCTAssertTrue(model.soundOn)
+        model.setSound(false)
+        model.setSound(true)
+        XCTAssertEqual(s.made.backends.count, 1)
+        XCTAssertEqual(s.made.backends[0].sound, [true, false, true])
+        model.close()
+    }
+
+    /// Files go only where the session takes them, never while watching.
+    func testFilesGoWhereTheSessionTakesThem() async throws {
+        let c = connection(.rdp)
+        let s = setup(connections: [c])
+        let model = SessionModel(target: target(c), context: s.context)
+        model.start()
+        await eventually("live") { model.phase == .live }
+        let file = ClipboardFile(name: "a.txt", data: Data("x".utf8))
+        XCTAssertFalse(model.canSendFiles)
+        model.sendClipboard(files: [file], paste: true)
+        XCTAssertEqual(s.made.backends[0].sent, [])
+        s.made.backends[0].host?.event(.capabilities([.clipboardText, .clipboardFiles]))
+        await eventually("takes files") { model.canSendFiles }
+        XCTAssertFalse(model.canSendPictures)
+        model.sendClipboard(files: [file], paste: true)
+        XCTAssertEqual(s.made.backends[0].sent, [.text("files:a.txt")])
+        s.made.backends[0].host?.event(.capabilities([.clipboardText, .clipboardFiles, .watchOnly]))
+        await eventually("watches only") { !model.canSendFiles }
+        model.close()
+    }
+
+    /// What was copied on the computer: a picture goes onto this device's clipboard at once, files are fetched when asked for – while they lie there.
+    func testPicturesAndFilesComeFromTheComputer() async throws {
+        let c = connection(.rdp)
+        let s = setup(connections: [c])
+        final class Pictures { var copied: [Data] = [] }
+        let pictures = Pictures()
+        var context = s.context
+        context.copyPictureToDevice = { png, _ in pictures.copied.append(png) }
+        let model = SessionModel(target: target(c), context: context)
+        model.start()
+        await eventually("live") { model.phase == .live }
+        XCTAssertNil(model.newestFromComputer)
+        let there = s.made.backends[0]
+        there.host?.event(.clipboardText("Rechnung"))
+        await eventually("the text") { model.newestFromComputer == .text("Rechnung") }
+
+        there.host?.event(.clipboardPicture(Self.bitmap(alpha: 0)))
+        await eventually("the picture") { model.remotePicture != nil }
+        let picture = try XCTUnwrap(model.remotePicture)
+        XCTAssertEqual(model.newestFromComputer, .picture(picture))
+        XCTAssertEqual(pictures.copied, [picture.png])
+        XCTAssertEqual(UIImage(data: picture.png)?.size, CGSize(width: 2, height: 1))
+        there.host?.event(.clipboardPicture([1, 2, 3]))
+
+        let photo = RemoteClipFile(token: "1", index: 0, name: "Fotos/IMG 1.png", size: 4)
+        there.lying = [photo.name: Data("Foto".utf8)]
+        there.host?.event(.clipboardFiles([photo]))
+        await eventually("a file") { model.newestFromComputer == .file(photo) }
+        let url = try await model.fetch(photo)
+        XCTAssertEqual(url.lastPathComponent, "IMG 1.png")
+        XCTAssertEqual(try Data(contentsOf: url), Data("Foto".utf8))
+        there.lying = [:]
+        do {
+            _ = try await model.fetch(photo)
+            XCTFail("no longer there")
+        } catch {
+            XCTAssertEqual(error as? ScreenError, .fileGone)
+        }
+        there.host?.event(.clipboardFiles([photo, RemoteClipFile(token: "1", index: 1, name: "b", size: 1)]))
+        await eventually("several: from the list") { model.newestFromComputer == nil && model.remoteFiles.count == 2 }
+        model.sendClipboard("von hier", paste: false)
+        XCTAssertEqual(model.remoteFiles, [], "this device's text lies there now")
+        XCTAssertEqual(model.newestFromComputer, .picture(picture))
+        XCTAssertEqual(pictures.copied.count, 1)
+        model.close()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    /// A bitmap as Windows' clipboard has it: a red and a blue point, 32 bits, the fourth byte unused (0) or 255.
+    private static func bitmap(alpha: UInt8) -> [UInt8] {
+        func four(_ value: Int) -> [UInt8] { (0..<4).map { UInt8(truncatingIfNeeded: value >> (8 * $0)) } }
+        let head = four(40) + four(2) + four(1) + [1, 0, 32, 0] + four(0) + four(8) + four(0) + four(0) + four(0) + four(0)
+        return [0x42, 0x4D] + four(14 + 40 + 8) + four(0) + four(54) + head + [0, 0, 255, alpha, 255, 0, 0, alpha]
+    }
+
+    /// Windows leaves the fourth byte of a pixel empty: the picture is opaque all the same.
+    func testABitmapOfWindowsIsOpaque() throws {
+        for alpha in [UInt8(0), 255] {
+            let picture = try XCTUnwrap(ClipboardSource.picture(from: Data(Self.bitmap(alpha: alpha))))
+            let pixels = try XCTUnwrap(ClipboardSource.picture(try XCTUnwrap(UIImage(data: picture.png))))
+            XCTAssertEqual(pixels.rgba, [255, 0, 0, 255, 0, 0, 255, 255], "alpha \(alpha)")
+        }
+        XCTAssertNil(ClipboardSource.picture(from: Data([1, 2, 3])))
+    }
+
+    /// A copied picture: upright, on white, never larger than the longest side allowed.
+    func testACopiedPictureBecomesPixels() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        // the upper half red, the lower half empty
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20), format: format).image { context in
+            UIColor(red: 1, green: 0, blue: 0, alpha: 1).setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 40, height: 10))
+        }
+        let picture = try XCTUnwrap(ClipboardSource.picture(image))
+        XCTAssertEqual([picture.width, picture.height], [40, 20])
+        XCTAssertEqual(Array(picture.rgba[0..<3]), [255, 0, 0])
+        XCTAssertEqual(Array(picture.rgba[(40 * 19 * 4)..<(40 * 19 * 4 + 3)]), [255, 255, 255])
+        XCTAssertEqual(UIImage(data: picture.png)?.size, CGSize(width: 40, height: 20))
+        let small = try XCTUnwrap(ClipboardSource.picture(image, longest: 10))
+        XCTAssertEqual([small.width, small.height], [10, 5])
+    }
+
+    func testAPickedFileIsReadFromACopy() throws {
+        let folder = folder()
+        let original = folder.appendingPathComponent("Bericht.txt")
+        try Data("Hallo".utf8).write(to: original)
+        let file = try ClipboardSource.file(at: original)
+        try FileManager.default.removeItem(at: original)
+        XCTAssertEqual(file.name, "Bericht.txt")
+        XCTAssertEqual(file.data, Data("Hallo".utf8))
+        XCTAssertThrowsError(try ClipboardSource.file(at: original))
+        let date = Date(timeIntervalSince1970: 0)
+        XCTAssertTrue(ClipboardSource.file(text: "x", now: date).name.hasPrefix("Text-19"))
+    }
+
+    func testSamplesBecomeRowsOfNumbers() throws {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2))
+        // two frames, left and right in turn, and half a sample too much
+        let buffer = try XCTUnwrap(SoundPlayer.buffer([0, 0x40, 0, 0xC0, 0xFF, 0x7F, 0, 0x80, 1], format: format))
+        XCTAssertEqual(buffer.frameLength, 2)
+        XCTAssertEqual(buffer.floatChannelData![0][0], 0.5)
+        XCTAssertEqual(buffer.floatChannelData![1][0], -0.5)
+        XCTAssertEqual(buffer.floatChannelData![0][1], 1, accuracy: 0.0001)
+        XCTAssertEqual(buffer.floatChannelData![1][1], -1)
+        XCTAssertNil(SoundPlayer.buffer([1, 2, 3], format: format))
+    }
+
 }

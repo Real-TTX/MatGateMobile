@@ -8,7 +8,7 @@ import Foundation
 public final class DemoBackend: ScreenBackend, @unchecked Sendable {
     public let name = "demo"
     public let framebuffer = Framebuffer()
-    public var capabilities: BackendCapabilities { [.canResize, .clipboardText] }
+    public var capabilities: BackendCapabilities { [.canResize, .clipboardText, .clipboardFiles, .clipboardPictures, .sound] }
 
     public static let defaultSize = PixelSize(width: 1280, height: 800)
     public static let minSize = PixelSize(width: 320, height: 240)
@@ -26,6 +26,13 @@ public final class DemoBackend: ScreenBackend, @unchecked Sendable {
     private var buttons = Set<MouseButton>()
     private var typed: [Unicode.Scalar] = []
     private var clipboard = ""
+    /// What this desktop copies: the next one after each text put on its clipboard (the UI tests). The files lying there now.
+    public enum Copy: Sendable {
+        case picture([UInt8])
+        case files([(file: ClipboardFile, isDirectory: Bool)])
+    }
+    private var copies: [Copy]
+    private var lying: (token: String, files: [ClipboardFile]) = ("", [])
     private var secureAttentions = 0
     private var connected = false
     private var closed = false
@@ -35,7 +42,8 @@ public final class DemoBackend: ScreenBackend, @unchecked Sendable {
 
     /// `now` gives the time the clock shows (a fixed one for screenshots); `tickInterval` how often `run` draws the clock again.
     public init(size: PixelSize = DemoBackend.defaultSize, now: @escaping @Sendable () -> Date = { Date() }, tickInterval: TimeInterval = 1,
-                timeZone: TimeZone = .current) {
+                timeZone: TimeZone = .current, copies: [Copy] = []) {
+        self.copies = copies
         self.size = DemoBackend.clamp(size)
         self.now = now
         // At least 10 ms (0 would spin, a negative or NaN one trap in the sleep below), at most an hour.
@@ -141,6 +149,36 @@ public final class DemoBackend: ScreenBackend, @unchecked Sendable {
             if paste { for scalar in text.unicodeScalars { append(scalar) } }
         }
         if paste { drawWindow() }
+        copyNext()
+    }
+
+    private func copyNext() {
+        let (host, next): (ScreenHost?, Copy?) = lock.withLock { (self.host, copies.isEmpty ? nil : copies.removeFirst()) }
+        switch next {
+        case nil: break
+        case .picture(let picture): host?.event(.clipboardPicture(picture))
+        case .files(let files):
+            let token = UUID().uuidString
+            lock.withLock { lying = (token, files.map(\.file)) }
+            host?.event(.clipboardFiles(files.enumerated().map {
+                RemoteClipFile(token: token, index: $0.offset, name: $0.element.file.name, size: Int64($0.element.file.data.count), isDirectory: $0.element.isDirectory)
+            }))
+        }
+    }
+
+    public func fetchFile(_ file: RemoteClipFile, to url: URL) async throws {
+        let found = lock.withLock { lying.token == file.token && lying.files.indices.contains(file.index) ? lying.files[file.index] : nil }
+        guard let found, !file.isDirectory else { throw ScreenError.fileGone }
+        try found.data.write(to: url)
+    }
+
+    /// The names of the files: the demo keeps nothing of them.
+    public func setClipboard(files: [ClipboardFile], paste: Bool) {
+        lock.withLock { clipboard = files.map(\.name).joined(separator: ", ") }
+    }
+
+    public func setClipboard(picture: ClipboardPicture, paste: Bool) {
+        lock.withLock { clipboard = "\(picture.width) × \(picture.height)" }
     }
 
     public func secureAttention() {
