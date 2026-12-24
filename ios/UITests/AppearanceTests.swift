@@ -100,6 +100,7 @@ final class AppearanceTests: XCTestCase {
         sleep(1)
         shot("12-connections")
         let console = app.descendants(matching: .any).matching(identifier: "connection").matching(NSPredicate(format: "label CONTAINS 'NAS-Konsole'")).firstMatch
+        for _ in 0..<6 where !(console.exists && console.isHittable) { app.swipeUp(velocity: .slow) }
         console.tap()
         let trust = app.buttons["Vertrauen"].firstMatch
         XCTAssertTrue(trust.waitForExistence(timeout: 15), "the host key is asked for")
@@ -164,7 +165,7 @@ final class AppearanceTests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-sessionBar.placement", placement]
         app.launchEnvironment["MATGATE_DEMO"] = "1"
         app.launchEnvironment["MATGATE_NO_BROWSER"] = "1"
-        app.launch()
+        app.launch(for: self)
         XCTAssertTrue(item("connection").waitForExistence(timeout: 30))
         sleep(1)
         expect(dark, top, "the library (a simulator that does not switch: start it anew)")

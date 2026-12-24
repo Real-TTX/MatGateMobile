@@ -123,7 +123,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier("licences")
             }
         }
-        .matReadableWidth()
+        .gatePage()
         .navigationTitle("Settings")
     }
 
@@ -243,7 +243,7 @@ struct LicencesView: View {
                 }
             }
         }
-        .matReadableWidth()
+        .gatePage()
         .navigationTitle("Licences")
     }
 }

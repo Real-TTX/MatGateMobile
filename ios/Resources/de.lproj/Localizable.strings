@@ -23,7 +23,6 @@
 "Sessions" = "Sitzungen";
 "Settings" = "Einstellungen";
 "Favorites" = "Favoriten";
-"Recently used" = "Zuletzt verwendet";
 "Show as a list" = "Als Liste zeigen";
 "Show as tiles" = "Als Kacheln zeigen";
 "Favorite" = "Favorit";
@@ -71,7 +70,6 @@
 "To the library" = "Zur Bibliothek";
 
 /* The form */
-"Edit connection" = "Verbindung bearbeiten";
 "Name" = "Name";
 "Protocol" = "Protokoll";
 "Address (computer name or IP)" = "Adresse (Rechnername oder IP)";
@@ -87,7 +85,7 @@
 "The password stays on this device." = "Das Passwort bleibt auf diesem Gerät.";
 "MatGate asks for the password at every connection." = "MatGate fragt bei jeder Verbindung nach dem Passwort.";
 "Folder" = "Ordner";
-"No folder" = "Kein Ordner";
+"No folder" = "Ohne Ordner";
 "Quality" = "Qualität";
 "Automatic" = "Automatisch";
 "Medium" = "Mittel";
@@ -95,7 +93,7 @@
 "Fast (16 bits)" = "Schnell (16 Bit)";
 "Resolution" = "Auflösung";
 "Fit to window" = "An Fenster anpassen";
-"Scale" = "Maßstab";
+"Scale" = "Skalierung";
 "The computer's" = "Die des Rechners";
 "Keyboard layout" = "Tastaturlayout";
 "Do not check the certificate" = "Zertifikat nicht prüfen";
@@ -103,7 +101,7 @@
 "Without the check MatGate does not notice when another computer answers at this address." = "Ohne Prüfung merkt MatGate nicht, wenn unter dieser Adresse ein anderer Rechner antwortet.";
 "Notes" = "Notizen";
 "In MatGate for Windows and macOS this connection goes through the MatGate server." = "In MatGate für Windows und macOS läuft diese Verbindung über den MatGate-Server.";
-"Save" = "Sichern";
+"Save" = "Speichern";
 "Cancel" = "Abbrechen";
 
 /* The keyboard layouts */
@@ -318,7 +316,6 @@
 "Type" = "Typ";
 "Fingerprint" = "Fingerabdruck";
 "Trust the new host key" = "Dem neuen Hostschlüssel vertrauen";
-"Smaller: more room on the computer, everything smaller." = "Kleiner: mehr Platz auf dem PC, alles wird kleiner.";
 
 /* Databases and websites of a MatGate (docs/MATGATE.md › 17) */
 "Read only: MatGate runs no statement that changes something." = "Nur lesen: MatGate führt keine Anweisung aus, die etwas ändert.";
@@ -477,3 +474,21 @@
 "Your connections are there." = "Deine Verbindungen sind da.";
 "Sign in for remote support" = "Für die Fernwartung anmelden";
 "This server offers remote support as well." = "Dieser Server bietet auch Fernwartung.";
+
+/* Home and the list of connections, as on the page of MatGate */
+"Good morning" = "Guten Morgen";
+"Good afternoon" = "Guten Tag";
+"Good evening" = "Guten Abend";
+"Search or enter an address" = "Suchen oder Adresse eingeben";
+"Search" = "Suchen";
+"Connect with %@" = "Mit %@ verbinden";
+"Quick connect" = "Schnell verbinden";
+"All" = "Alle";
+"Show" = "Anzeigen";
+"Create" = "Anlegen";
+"since %@" = "seit %@";
+"Today" = "Heute";
+"Yesterday" = "Gestern";
+"Unfolded" = "Aufgeklappt";
+"Folded" = "Zugeklappt";
+"Resolution of the computer: %@ × %@" = "Auflösung des Rechners: %@ × %@";

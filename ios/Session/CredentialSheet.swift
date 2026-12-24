@@ -85,7 +85,7 @@ struct CredentialSheet: View {
                         .accessibilityIdentifier("credentialSend")
                 }
             }
-            .matReadableWidth()
+            .gatePage()
         }
         .onAppear {
             userName = request.userName
@@ -192,7 +192,7 @@ struct CertificateSheet: View {
             }
             .navigationTitle(changed ? Text("Warning") : Text("Certificate"))
             .navigationBarTitleDisplayMode(.inline)
-            .matReadableWidth()
+            .gatePage()
         }
         .interactiveDismissDisabled(changed)
         .tint(changed ? .red : MatTheme.gateText)

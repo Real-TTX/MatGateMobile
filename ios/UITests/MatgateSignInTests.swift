@@ -14,6 +14,7 @@ final class MatgateSignInTests: XCTestCase {
     private let connections = ["Test RDP", "Test RDP NLA", "Test VNC", "Test RDP ohne Passwort"]
 
     override func setUp() {
+        _ = XCUIApplication.noWaitForCrashReports
         continueAfterFailure = false
     }
 
@@ -24,7 +25,7 @@ final class MatgateSignInTests: XCTestCase {
         app.launchEnvironment["MATGATE_RESET"] = "1"
         app.launchEnvironment["MATGATE_NO_BROWSER"] = "1"
         app.launchEnvironment["MATGATE_APPEARANCE"] = "light"
-        app.launch()
+        app.launch(for: self)
 
         let signIn = app.buttons["signInMatgate"]
         expect(signIn, in: app, "40-welcome")

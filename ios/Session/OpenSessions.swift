@@ -45,7 +45,7 @@ struct OpenSessionsSheet: View {
                         }
                         .foregroundStyle(MatTheme.gateText)
                         .padding(12)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: SessionCard.radius, style: .continuous))
+                        .background(PageLook.card, in: RoundedRectangle(cornerRadius: SessionCard.radius, style: .continuous))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -56,14 +56,14 @@ struct OpenSessionsSheet: View {
             .padding(.bottom, 24)
         }
         .safeAreaInset(edge: .top, spacing: 0) { header }
-        .background(Color(.systemGroupedBackground))
+        .background(PageLook.ground)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
     }
 
     private var header: some View {
         HStack(spacing: 10) {
-            Text("Open sessions")
+            Text("Open")
                 .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
             Text(verbatim: "\(manager.sessions.count)")
@@ -80,7 +80,7 @@ struct OpenSessionsSheet: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .frame(width: 36, height: 36)
-                    .background(Color(.secondarySystemGroupedBackground), in: Circle())
+                    .background(PageLook.card, in: Circle())
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -92,31 +92,87 @@ struct OpenSessionsSheet: View {
         .padding(.trailing, 12)
         .padding(.top, 16)
         .padding(.bottom, 8)
-        .background(Color(.systemGroupedBackground))
+        .background(PageLook.ground)
     }
 }
 
-/// Every open session as a card (the overview over a session, the tab Sitzungen, Home – there `compact`).
-struct SessionCards: View {
+/// "Offen" on Home: the open sessions beside each other, each with its picture and since when, as on Matgate's page; a tap goes there, a long press ends it.
+struct OpenNow: View {
     let manager: SessionManager
-    var selected: String?
-    var compact = false
-    let show: (SessionManager.Session) -> Void
-    /// The terminal whose x was tapped while its shell runs.
     @State private var closing: SessionManager.Session?
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 155 : 300), spacing: 12)], spacing: 12) {
-            ForEach(manager.sessions) { session in
-                SessionCard(session: session, manager: manager, selected: session.id == selected, compact: compact) {
-                    show(session)
-                } end: {
-                    if manager.terminal(session.id)?.phase == .live { closing = session } else { manager.closeAndStay(session.id) }
+        ScrollView(.horizontal) {
+            HStack(spacing: 14) {
+                ForEach(manager.sessions) { session in
+                    OpenNowCard(session: session, manager: manager) {
+                        if manager.terminal(session.id)?.phase == .live { closing = session } else { manager.close(session.id) }
+                    }
                 }
             }
         }
-        .alert(Text("Disconnect “\(closing?.target.name ?? "")”?"), isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } })) {
-            Button("Disconnect", role: .destructive) { if let closing { manager.closeAndStay(closing.id) } }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .disconnectQuestion($closing) { manager.close($0) }
+    }
+}
+
+struct OpenNowCard: View {
+    let session: SessionManager.Session
+    let manager: SessionManager
+    let end: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: PageLook.radius, style: .continuous)
+        Button {
+            manager.presented = session.id
+        } label: {
+            VStack(spacing: 0) {
+                SessionPicture(manager: manager, session: session)
+                    .frame(height: 126)
+                HStack(spacing: 12) {
+                    ProtocolSign(kind: session.target.protocolKind, size: 34)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: session.target.name)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.primary)
+                        Text("since \(session.opened.whenOpened)")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Circle()
+                        .fill(manager.isLive(session.id) ? AnyShapeStyle(PageLook.live) : AnyShapeStyle(.tertiary))
+                        .frame(width: 9, height: 9)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 13)
+            }
+            .frame(width: 264)
+            .background(PageLook.card)
+            .clipShape(shape)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Show", systemImage: "rectangle.inset.filled") { manager.presented = session.id }
+            Button("Disconnect", systemImage: "xmark.circle", role: .destructive, action: end)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: session.target.name))
+        .accessibilityValue(Text("since \(session.opened.whenOpened)"))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("session")
+    }
+}
+
+private extension View {
+    /// Asks before a running shell is ended.
+    func disconnectQuestion(_ closing: Binding<SessionManager.Session?>, end: @escaping (String) -> Void) -> some View {
+        alert(Text("Disconnect “\(closing.wrappedValue?.target.name ?? "")”?"),
+              isPresented: Binding(get: { closing.wrappedValue != nil }, set: { if !$0 { closing.wrappedValue = nil } })) {
+            Button("Disconnect", role: .destructive) { if let session = closing.wrappedValue { end(session.id) } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Running commands are ended.")
@@ -124,46 +180,63 @@ struct SessionCards: View {
     }
 }
 
+/// Every open session as a card (the overview over a session, the tab Sitzungen).
+struct SessionCards: View {
+    let manager: SessionManager
+    var selected: String?
+    let show: (SessionManager.Session) -> Void
+    /// The terminal whose x was tapped while its shell runs.
+    @State private var closing: SessionManager.Session?
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12)], spacing: 12) {
+            ForEach(manager.sessions) { session in
+                SessionCard(session: session, manager: manager, selected: session.id == selected) {
+                    show(session)
+                } end: {
+                    if manager.terminal(session.id)?.phase == .live { closing = session } else { manager.closeAndStay(session.id) }
+                }
+            }
+        }
+        .disconnectQuestion($closing) { manager.closeAndStay($0) }
+    }
+}
+
 /// An open session: its sign, its name and where it goes, its picture; the x ends it.
 struct SessionCard: View {
     static let radius: CGFloat = 16
-    /// On Home, among the tiles of the connections.
-    static let compactRadius: CGFloat = 26
 
     @Environment(AppModel.self) private var model
     let session: SessionManager.Session
     let manager: SessionManager
     var selected = false
-    var compact = false
     let show: () -> Void
     let end: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: compact ? Self.compactRadius : Self.radius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
         Button(action: show) {
             VStack(spacing: 0) {
-                HStack(spacing: compact ? 8 : 10) {
-                    ProtocolSign(kind: session.target.protocolKind, size: compact ? 24 : 32)
+                HStack(spacing: 10) {
+                    ProtocolSign(kind: session.target.protocolKind, size: 32)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: session.target.name)
-                            .font(compact ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(selected ? MatTheme.gateText : Color.primary)
-                        if !compact {
-                            Text(verbatim: place)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                        Text(verbatim: place)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                     .lineLimit(1)
                     Spacer(minLength: 0)
                 }
-                .padding(.leading, compact ? 12 : 10)
+                .padding(.leading, 10)
                 .padding(.trailing, 42)
-                .frame(height: compact ? 46 : 52)
+                .frame(height: 52)
                 SessionPicture(manager: manager, session: session)
                     .aspectRatio(16 / 10, contentMode: .fit)
             }
-            .background(Color(.secondarySystemGroupedBackground))
+            .background(PageLook.card)
             .clipShape(shape)
             .contentShape(shape)
         }
@@ -182,10 +255,9 @@ struct SessionCard: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.secondary)
-                    .frame(width: compact ? 26 : 30, height: compact ? 26 : 30)
+                    .frame(width: 30, height: 30)
                     .background(Color(.tertiarySystemFill), in: Circle())
-                    .frame(width: 42, height: compact ? 46 : 52)
-                    .padding(.trailing, compact ? 3 : 0)
+                    .frame(width: 42, height: 52)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -197,7 +269,8 @@ struct SessionCard: View {
     /// "RDP · 192.168.1.20".
     private var place: String {
         if let id = session.target.deskId { return "Desk · " + DeskAPI.formatId(id) }
-        let address = model.tree.allConnections.first { $0.entry.id == session.id }?.entry.address ?? ""
+        let address = session.target.quick == true ? session.target.connectionID.flatMap(model.connection)?.address ?? ""
+            : model.tree.allConnections.first { $0.entry.id == session.id }?.entry.address ?? ""
         return [session.target.protocolKind.label, address].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
@@ -233,6 +306,11 @@ struct SessionPicture: View {
 }
 
 extension SessionManager {
+    /// Its picture or its shell is there.
+    func isLive(_ id: String) -> Bool {
+        terminal(id)?.phase == .live || model(id)?.phase == .live
+    }
+
     /// Ends a session chosen among the others: the one on screen makes room for its neighbour, only the last one leads back to the library.
     func closeAndStay(_ id: String) {
         if presented == id, let index = sessions.firstIndex(where: { $0.id == id }), sessions.count > 1 {
@@ -268,11 +346,13 @@ extension TerminalModel {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
         format.opaque = true
-        return UIGraphicsImageRenderer(size: view.bounds.size, format: format).image { context in
+        // some air around the lines: on a card they would start right at its edge
+        let size = CGSize(width: view.bounds.width + 20, height: view.bounds.height + 20)
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
             (view.backgroundColor ?? .black).setFill()
-            context.fill(CGRect(origin: .zero, size: view.bounds.size))
+            context.fill(CGRect(origin: .zero, size: size))
             // it scrolls: its layer's coordinates start at the first line of the history
-            context.cgContext.translateBy(x: -view.bounds.minX, y: -view.bounds.minY)
+            context.cgContext.translateBy(x: 10 - view.bounds.minX, y: 10 - view.bounds.minY)
             view.layer.render(in: context.cgContext)
         }
     }

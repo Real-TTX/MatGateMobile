@@ -55,7 +55,7 @@ struct WelcomeView: View {
                     Text("A MatGate or MatDesk gives you its connections and remote support.")
                 }
             }
-            .matReadableWidth()
+            .gatePage()
             .sheet(isPresented: $signIn) {
                 SignInView { signIn = false }
             }
@@ -127,7 +127,7 @@ struct SignInView: View {
                     }
                 }
             }
-            .matReadableWidth()
+            .gatePage()
             .navigationTitle(server == nil ? Text("Add server") : Text("Sign in"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

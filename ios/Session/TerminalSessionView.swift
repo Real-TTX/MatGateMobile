@@ -804,7 +804,7 @@ struct PassphraseSheet: View {
                         .accessibilityIdentifier("passphraseSend")
                 }
             }
-            .matReadableWidth()
+            .gatePage()
         }
         .onAppear { focused = true }
         .tint(MatTheme.gateText)
@@ -904,7 +904,7 @@ struct HostKeySheet: View {
             }
             .navigationTitle(changed ? Text("Warning") : Text("Host key"))
             .navigationBarTitleDisplayMode(.inline)
-            .matReadableWidth()
+            .gatePage()
         }
         .interactiveDismissDisabled(changed)
         .tint(changed ? .red : MatTheme.gateText)

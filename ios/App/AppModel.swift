@@ -39,6 +39,12 @@ final class AppModel {
     /// A database or website of a Matgate open in the database browser or the web view (full screen over the library; docs/MATGATE.md › 17).
     var browsing: BrowseTarget?
 
+    /// Connections opened by their address alone (Home's field): in no list, as long as the app runs.
+    private var quick: [UUID: RemoteConnection] = [:]
+    /// When a Matgate's connection was opened here last – its own list is the server's; an own connection knows it itself (`lastUsed`).
+    private(set) var usedHere: [String: Date] = [:]
+    private static let usedHereKey = "usedHere"
+
     private var lastRefresh: Date?
     private var loop: Task<Void, Never>?
 
@@ -50,6 +56,9 @@ final class AppModel {
         vault = Vault(secrets: vaultSecrets)
         self.temporary = temporary
         self.started = started ?? AppGroup.defaults.bool(forKey: "started")
+        if !temporary {
+            usedHere = (AppGroup.defaults.dictionary(forKey: Self.usedHereKey) as? [String: Double] ?? [:]).mapValues(Date.init(timeIntervalSince1970:))
+        }
         sessions.context = SessionContext.live(self)
     }
 
@@ -151,6 +160,7 @@ final class AppModel {
 
     /// Opens a session of a connection (or shows the one that runs); `present: false` for a window of its own.
     func open(_ entry: ConnectionEntry, present: Bool = true) {
+        if case .matgate = entry, entry.isSupported { markUsedHere(entry.id) }
         if entry.opensInApp, case .matgate(let account, let item) = entry {
             browsing = BrowseTarget(account: account, item: item)
             return
@@ -163,6 +173,53 @@ final class AppModel {
                 data = await library.read()
             }
         }
+    }
+
+    /// Connects to an address that is in no list; the same one again shows the session that runs.
+    func connect(to address: QuickAddress, as kind: RemoteProtocol) {
+        var connection = address.connection(as: kind)
+        if let known = quick.values.first(where: {
+            $0.protocolKind == kind && $0.port == connection.port && $0.userName == connection.userName && $0.host.lowercased() == connection.host.lowercased()
+        }) {
+            connection = known
+        }
+        quick[connection.id] = connection
+        guard var target = SessionTarget(.local(connection)) else { return }
+        target.quick = true
+        sessions.open(target)
+    }
+
+    /// An own connection, or one opened by its address alone.
+    func connection(_ id: UUID) -> RemoteConnection? {
+        data.connection(id) ?? quick[id]
+    }
+
+    /// When a connection was opened last, nil: never here.
+    func lastUsed(_ entry: ConnectionEntry) -> Date? {
+        entry.local?.lastUsed?.date ?? usedHere[entry.id]
+    }
+
+    /// The connections used last, the newest first; Home leaves out the favourites, they stand above already.
+    func recent(_ tree: LibraryTree, limit: Int, favorites: Bool) -> [ConnectionEntry] {
+        let used = tree.allConnections.map(\.entry).filter { favorites || !$0.isFavorite }.compactMap { entry in lastUsed(entry).map { (entry, $0) } }
+        return used.sorted { $0.1 > $1.1 }.prefix(limit).map(\.0)
+    }
+
+    /// The name one is greeted by: the first name of "Anna Beispiel" and of "Beispiel, Anna", as a server knows the person; empty: no server, or only an
+    /// address.
+    var firstName: String {
+        let names = accounts.filter(\.isSignedIn).flatMap { [$0.displayName, $0.userName] } + deskAccounts.filter(\.isSignedIn).flatMap { [$0.displayName, $0.userName] }
+        guard var name = names.first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else { return "" }
+        if let comma = name.firstIndex(of: ","), name.index(after: comma) < name.endIndex { name = String(name[name.index(after: comma)...]) }
+        let first = name.split(separator: " ").first.map(String.init) ?? ""
+        return first.contains("@") ? "" : first
+    }
+
+    private func markUsedHere(_ id: String) {
+        usedHere[id] = Date()
+        // what was opened long ago is no longer "last used"
+        if usedHere.count > 50, let oldest = usedHere.min(by: { $0.value < $1.value })?.key { usedHere[oldest] = nil }
+        if !temporary { AppGroup.defaults.set(usedHere.mapValues(\.timeIntervalSince1970), forKey: Self.usedHereKey) }
     }
 
     /// The data API of a Matgate's connection: its server and the device token (nil: signed out). The demo's invented Matgate has its own invented answers.

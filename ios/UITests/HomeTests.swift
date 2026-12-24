@@ -21,7 +21,7 @@ final class HomeTests: XCTestCase {
         app.launchEnvironment["MATGATE_DEMO"] = "1"
         app.launchEnvironment["MATGATE_APPEARANCE"] = appearance
         app.launchEnvironment["MATGATE_NO_BROWSER"] = "1"
-        app.launch()
+        app.launch(for: self)
     }
 
     /// Home is first: favourites and what was used last as tiles; the long press offers the actions of that tile; a tap opens it.
@@ -29,7 +29,8 @@ final class HomeTests: XCTestCase {
         launch("light")
         let anna = app.buttons.matching(identifier: "connection").matching(NSPredicate(format: "label CONTAINS 'Arbeitsplatz Anna'")).firstMatch
         XCTAssertTrue(anna.waitForExistence(timeout: 30), "a favourite")
-        XCTAssertTrue(app.staticTexts["Zuletzt verwendet"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Guten' AND label ENDSWITH ', Anna'")).firstMatch.exists, "a greeting by name")
+        XCTAssertTrue(app.staticTexts["Zuletzt"].exists)
         let second = app.buttons.matching(identifier: "connection").matching(NSPredicate(format: "label CONTAINS 'Mediacenter'")).firstMatch
         XCTAssertEqual(anna.frame.minY, second.frame.minY, accuracy: 2, "tiles stand side by side")
         shot("home-light")
@@ -69,8 +70,42 @@ final class HomeTests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 10), "back on Home, the session is a card there")
         sleep(3)
         shot("home-open")
-        item("closeSession").tap()
-        XCTAssertTrue(card.waitForNonExistence(timeout: 5), "its x ends it")
+        card.press(forDuration: 1.2)
+        let end = app.buttons["Trennen"].firstMatch
+        XCTAssertTrue(end.waitForExistence(timeout: 5), "a long press offers to end it")
+        end.tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5))
+    }
+
+    /// The field: a word finds what is saved, an address connects with the kind one takes, a chip asks for the address.
+    func test5Field() {
+        launch("light")
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 30))
+        field.tap()
+        field.typeText("pi")
+        XCTAssertTrue(app.buttons.matching(identifier: "connection").matching(NSPredicate(format: "label CONTAINS 'Raspberry Pi'")).firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        shot("home-search")
+        field.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "10.0.0.5")
+        let ways = app.buttons.matching(identifier: "home.connect")
+        XCTAssertTrue(ways.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(ways.count, 3)
+        sleep(1)
+        shot("home-address")
+        for name in ["Abbrechen", "Schließen"] where app.buttons[name].firstMatch.exists { app.buttons[name].firstMatch.tap(); break }
+        let chip = item("home.kind.vnc")
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        chip.tap()
+        let address = app.textFields["quick.address"]
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["quick.connect"].isEnabled, "no address yet")
+        address.typeText("10.0.0.6")
+        XCTAssertTrue(app.buttons["quick.connect"].isEnabled)
+        sleep(1)
+        shot("home-quick")
+        app.buttons["quick.connect"].tap()
+        XCTAssertTrue(item("sessionScreen").waitForExistence(timeout: 20), "it opens")
     }
 
     /// The settings: one list of servers, one page for each.
@@ -118,5 +153,18 @@ final class HomeTests: XCTestCase {
         XCTAssertLessThan(tile.frame.width, app.windows.firstMatch.frame.width * 0.6, "a tile")
         app.buttons["Als Liste zeigen"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Als Kacheln zeigen"].firstMatch.waitForExistence(timeout: 5))
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
+        // a folder folds in place
+        let office = app.descendants(matching: .any).matching(identifier: "folder").matching(NSPredicate(format: "label == 'Büro'")).firstMatch
+        let ledger = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Buchhaltung'")).firstMatch
+        for _ in 0..<4 where !(office.exists && office.isHittable && ledger.exists) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(office.exists, "the folder is a group of the list")
+        XCTAssertTrue(ledger.waitForExistence(timeout: 5))
+        office.tap()
+        XCTAssertTrue(ledger.waitForNonExistence(timeout: 5), "folded")
+        sleep(1)
+        shot("library-folded")
+        office.tap()
+        XCTAssertTrue(ledger.waitForExistence(timeout: 5), "and back")
     }
 }

@@ -127,7 +127,7 @@ private struct DatabaseListPage: View {
                 }
             }
         }
-        .matReadableWidth()
+        .gatePage()
         .overlay { state }
         .navigationTitle(Text(verbatim: model.target.name))
         .navigationBarTitleDisplayMode(.inline)
@@ -214,7 +214,7 @@ private struct DatabaseObjectsPage: View {
                 }
             }
         }
-        .matReadableWidth()
+        .gatePage()
         .searchable(text: $search, prompt: Text("Tables and views"))
         .overlay { state }
         .navigationTitle(Text(verbatim: database))
@@ -720,7 +720,7 @@ private struct RowDetailSheet: View {
                     }
                 }
             }
-            .matReadableWidth()
+            .gatePage()
             .navigationTitle(Text("Row \(detail.index + 1)"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -767,7 +767,7 @@ private struct DatabaseLoginSheet: View {
                     }
                 }
             }
-            .matReadableWidth()
+            .gatePage()
             .navigationTitle("Sign in to the database")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

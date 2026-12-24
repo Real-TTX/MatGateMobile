@@ -70,7 +70,7 @@ struct LibrarySplitView: View {
                 .accessibilityIdentifier("sidebar.home")
 
             if !model.sessions.sessions.isEmpty {
-                Section("Open sessions") {
+                Section("Open") {
                     ForEach(model.sessions.sessions) { session in
                         Label {
                             Text(verbatim: session.target.name)
@@ -175,6 +175,7 @@ struct LibrarySplitView: View {
         switch selection {
         case .home:
             HomeView()
+                .environment(\.showConnections) { selection = .scope(.own(folder: nil)) }
         case .session(let id):
             if let session = model.sessions.session(id) {
                 SessionView(session: session, manager: model.sessions)

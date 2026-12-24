@@ -180,7 +180,7 @@ struct ConnectionForm: View {
                 }
 
             }
-            .matReadableWidth()
+            .gatePage()
             .onChange(of: refusals) {
                 if let field = problem?.field, Self.fieldsWithMessage.contains(field) { focused = field }
                 withAnimation { scroll.scrollTo("formProblem", anchor: .center) }
@@ -190,7 +190,7 @@ struct ConnectionForm: View {
             .onChange(of: draft.name) { problem = nil }
             .onChange(of: draft.host) { problem = nil }
             .onChange(of: portText) { problem = nil }
-            .navigationTitle(original == nil ? Text("New connection") : Text("Edit connection"))
+            .navigationTitle(original == nil ? Text("New connection") : Text("Edit"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -198,7 +198,7 @@ struct ConnectionForm: View {
                         .accessibilityIdentifier("cancelConnection")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save)
+                    Button(original == nil ? "Create" : "Save", action: save)
                         .disabled(saving)
                         .accessibilityIdentifier("saveConnection")
                 }
