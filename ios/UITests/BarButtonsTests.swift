@@ -85,7 +85,14 @@ final class BarButtonsTests: XCTestCase {
         touch(item("bar.keyboard"), dx: 0, dy: 14)
         check("the keyboard goes") { !keyboard.exists }
         check("the terminal grows into its room") { value("size") != small }
-        let size = value("size")
+        // while the keyboard goes, the terminal passes sizes in between: the one it keeps counts
+        var size = value("size")
+        until("the terminal keeps its size", 10) {
+            sleep(1)
+            let now = value("size")
+            defer { size = now }
+            return now == size
+        }
 
         UIPasteboard.general.string = "echo eingefuegt"
         touch(item("bar.paste"), dx: 0, dy: 12)
@@ -95,7 +102,7 @@ final class BarButtonsTests: XCTestCase {
         item("textLarger").tap()
         check("larger letters") { value("size") != size }
         item("textSmaller").tap()
-        check("and as before") { value("size") == size }
+        check("and as before (\(size), now \(value("size")))") { value("size") == size }
         check("the bar is still unfolded after them") { self.item("disconnect").exists }
         item("bar.keys").tap()
         check("the keys without the keyboard") { self.item("key.esc").exists && !keyboard.exists }

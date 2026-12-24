@@ -375,13 +375,13 @@ final class ScreenshotTests: XCTestCase {
             if !item(app, id).isHittable { controls(app) } // on a busy Mac the bar folds itself while this list is gone through
             XCTAssertTrue(item(app, id).isHittable, "\(id) is in the unfolded bar")
         }
-        // nobody uses it: three buttons at the top, nothing else
+        // nobody uses it: unfold, the number of the open sessions, the keyboard and paste at the top, nothing else
         XCTAssertTrue(disconnect.waitForNonExistence(timeout: 12), "it folds itself")
         sleep(1)
         let window = app.windows.firstMatch.frame
         XCTAssertLessThan(bar.frame.maxY, window.height * 0.2, "the folded bar at the top: \(bar.frame) in \(window)")
-        XCTAssertLessThan(bar.frame.width, 170, "three buttons: \(bar.frame)")
-        for id in ["bar.menu", "bar.keyboard", "bar.paste"] { XCTAssertTrue(item(app, id).isHittable, id) }
+        XCTAssertLessThan(bar.frame.width, 200, "four buttons: \(bar.frame)")
+        for id in ["bar.menu", "switchSession", "bar.keyboard", "bar.paste"] { XCTAssertTrue(item(app, id).isHittable, id) }
         XCTAssertFalse(item(app, "bar.clipboard").exists)
         shot(app, "60b-bar-folded")
 
