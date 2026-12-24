@@ -758,7 +758,8 @@ final class BarPasteView: UIView {
     }
 }
 
-/// The bar's look over the picture: folded half transparent, unfolded nearly the surface it is beside the picture; light and dark.
+/// The bar's look over the picture: folded half transparent, unfolded the surface it is beside the picture (a card shining through had iOS's opaque paste
+/// button as a white spot in it); light and dark.
 struct BarGlass<S: InsettableShape>: ViewModifier {
     let shape: S
     /// Unfolded: more in it to read.
@@ -768,7 +769,7 @@ struct BarGlass<S: InsettableShape>: ViewModifier {
         content
             .background {
                 shape.fill(.ultraThinMaterial).opacity(strong ? 1 : 0.8)
-                shape.fill(Color(BarStyle.surface).opacity(strong ? 0.86 : 0.35))
+                shape.fill(Color(BarStyle.surface).opacity(strong ? 1 : 0.5))
             }
             .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
             .contentShape(shape)
