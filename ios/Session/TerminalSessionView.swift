@@ -5,9 +5,9 @@ import SwiftTerm
 import SwiftUI
 import UIKit
 
-/// A terminal as the library shows it (docs/MATGATE.md › 16), like `SessionScreen`: the phone's full screen with a toolbar above the terminal (back
-/// to the library while it keeps running, switch, keyboard, text size, paste, disconnect), the iPad's detail with the tab strip of the open
-/// sessions, or a window of its own. The terminal fills what the keyboard leaves free: its size in characters follows, and the server is told.
+/// A terminal as the library shows it (docs/MATGATE.md › 16), like `SessionScreen`: the phone's full screen with the bar a desktop has beside its picture
+/// (`SessionBarStrip`; never over the terminal: its first line is text one wants to read), the iPad's detail with the tab strip of the open sessions, or a
+/// window of its own. The terminal fills what the keyboard leaves free: its size in characters follows, and the server is told.
 struct TerminalScreen: View {
     @State private var askingToClose = false
     @Bindable var model: TerminalModel
@@ -19,22 +19,20 @@ struct TerminalScreen: View {
     @Environment(\.supportsMultipleWindows) private var multipleWindows
     @State private var token = UUID()
     @State private var visible = false
+    /// The phone's safe area: where the bar goes (its lower edge with the keyboard, which the terminal's size follows).
+    @State private var insets = EdgeInsets()
+    @State private var hideTask: Task<Void, Never>?
+    @State private var showSessions = false
+    /// The keys stay without the keyboard (Settings › Tastatur, the same choice).
+    @AppStorage(Preferences.keyBarAlways) private var keyBarAlways = false
 
     private var phone: Bool { onLibrary != nil }
+    private var strip: BarStrip { .of(insets) }
 
     var body: some View {
         Group {
             if phone {
-                VStack(spacing: 0) {
-                    toolbar
-                        .padding(.horizontal, 8)
-                        .frame(height: BarStrip.lineHeight + 4)
-                        .background(SwiftUI.Color(BarStyle.surface), ignoresSafeAreaEdges: [.top, .horizontal])
-                    screen
-                }
-                .background(SwiftUI.Color(white: 0.06))
-                .statusBarHidden(true)
-                .persistentSystemOverlays(.hidden)
+                phoneBody
             } else {
                 VStack(spacing: 0) {
                     // one line, as a desktop's (`SessionScreen.padBar`): the tabs, then the terminal's few actions
@@ -92,17 +90,91 @@ struct TerminalScreen: View {
         if model.phase == .live { askingToClose = true } else { manager.close(model.id) }
     }
 
-    private var toolbar: some View {
-        HStack(spacing: phone ? 0 : 4) {
-            if let onLibrary {
+    /// The phone's page: the terminal, and the bar a desktop has beside its picture – around the island, unfolded a card over the first lines.
+    private var phoneBody: some View {
+        ZStack(alignment: .top) {
+            screen
+                .simultaneousGesture(TapGesture().onEnded { fold() })
+                .padding(.top, strip == .line ? BarStrip.lineHeight : 0)
+            SessionBarStrip(shown: $model.controlsShown, strip: strip, keyboard: insets.bottom > 120, dot: Self.statusColor(model.phase)) { width in
+                toolButton(model.keyboardShown ? "Hide keyboard" : "Keyboard",
+                           systemImage: model.keyboardShown ? "keyboard.chevron.compact.down" : "keyboard", id: "bar.keyboard",
+                           kind: model.keyboardShown ? .on : .plain, width: width) {
+                    model.keyboardShown.toggle()
+                }
+                BarPasteControl(receiver: model.terminalView)
+                    .modifier(BarCell(width: width))
+            } card: {
+                barCard
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets = $0 }
+        .background(SwiftUI.Color(BarStyle.surface))
+        .statusBarHidden(true)
+        .persistentSystemOverlays(.hidden)
+        .onChange(of: model.controlsShown) { _, shown in
+            if shown { scheduleHide() }
+        }
+        .onChange(of: showSessions) { _, open in
+            if !open { scheduleHide() }
+        }
+        .onDisappear { hideTask?.cancel() }
+    }
+
+    private func fold() {
+        guard model.controlsShown else { return }
+        withAnimation(.spring(duration: 0.3)) { model.controlsShown = false }
+    }
+
+    /// Unused it folds itself, as a desktop's.
+    private func scheduleHide() {
+        hideTask?.cancel()
+        guard phone else { return }
+        hideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(SessionScreen.foldsAfter * 1_000_000_000))
+            if !Task.isCancelled && !showSessions { fold() }
+        }
+    }
+
+    /// The unfolded bar: the session above – back to the library, its name and state, the others –, below it the terminal's actions, the end last and red.
+    private var barCard: some View {
+        VStack(spacing: 2) {
+            HStack(spacing: 0) {
                 toolButton("To the library", systemImage: "chevron.backward", id: "toLibrary") {
                     model.keyboardShown = false
-                    onLibrary()
+                    onLibrary?()
+                }
+                statusLine
+                Spacer(minLength: 0)
+                if manager.sessions.count > 1 {
+                    SessionSwitchButton(manager: manager, selected: model.id, open: $showSessions)
                 }
             }
-            if phone && manager.sessions.count > 1 {
-                switchMenu
+            HStack(spacing: 0) {
+                toolButton("Keys", systemImage: "command", id: "bar.keys", kind: keyBarAlways ? .on : .plain, width: .infinity) {
+                    // the keys instead of the keyboard, which has them too
+                    keyBarAlways.toggle()
+                    if keyBarAlways { model.keyboardShown = false }
+                }
+                toolButton("Smaller text", systemImage: "textformat.size.smaller", id: "textSmaller", width: .infinity) {
+                    model.setFontSize(model.fontSize - 1)
+                }
+                .disabled(model.fontSize <= TerminalModel.fontSizes.lowerBound)
+                toolButton("Larger text", systemImage: "textformat.size.larger", id: "textLarger", width: .infinity) {
+                    model.setFontSize(model.fontSize + 1)
+                }
+                .disabled(model.fontSize >= TerminalModel.fontSizes.upperBound)
+                toolButton("Disconnect", systemImage: "xmark", id: "disconnect", kind: .ends, width: .infinity) {
+                    disconnect()
+                }
             }
+        }
+    }
+
+    /// The iPad's actions, beside the tabs.
+    private var toolbar: some View {
+        HStack(spacing: 4) {
             statusLine
             Spacer(minLength: 0)
             toolButton(model.keyboardShown ? "Hide keyboard" : "Keyboard",
@@ -110,7 +182,7 @@ struct TerminalScreen: View {
                 model.keyboardShown.toggle()
             }
             textSizeMenu
-            if multipleWindows && !inWindow && !phone && UIDevice.current.userInterfaceIdiom == .pad {
+            if multipleWindows && !inWindow && UIDevice.current.userInterfaceIdiom == .pad {
                 toolButton("Open in new window", systemImage: "macwindow.badge.plus", id: "newWindow") {
                     openWindow(id: "session", value: model.id)
                 }
@@ -119,29 +191,6 @@ struct TerminalScreen: View {
                 disconnect()
             }
         }
-    }
-
-    private var switchMenu: some View {
-        Menu {
-            ForEach(manager.sessions) { session in
-                Button {
-                    manager.presented = session.id
-                } label: {
-                    if session.id == model.id {
-                        Label(session.target.name, systemImage: "checkmark")
-                    } else {
-                        Text(verbatim: session.target.name)
-                    }
-                }
-            }
-        } label: {
-            Image(systemName: "rectangle.on.rectangle")
-                .font(BarStyle.symbol)
-                .modifier(BarCell())
-        }
-        .buttonStyle(BarButtonStyle())
-        .accessibilityLabel(Text("Switch session"))
-        .accessibilityIdentifier("switchSession")
     }
 
     private var textSizeMenu: some View {
@@ -169,12 +218,15 @@ struct TerminalScreen: View {
         .accessibilityIdentifier("textSize")
     }
 
-    private func toolButton(_ title: LocalizedStringKey, systemImage: String, id: String, kind: BarButtonStyle.Kind = .plain,
+    private func toolButton(_ title: LocalizedStringKey, systemImage: String, id: String, kind: BarButtonStyle.Kind = .plain, width: CGFloat = BarCell.size,
                             action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            action()
+            scheduleHide()
+        } label: {
             Image(systemName: systemImage)
                 .font(BarStyle.symbol)
-                .modifier(BarCell())
+                .modifier(BarCell(width: width, shares: width == .infinity))
         }
         .buttonStyle(BarButtonStyle(kind: kind))
         .accessibilityLabel(Text(title))

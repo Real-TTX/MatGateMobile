@@ -51,6 +51,86 @@ final class BarButtonsTests: XCTestCase {
         check("it switched to the other session") { ticked.isSelected || ticked.images.count > 0 || ticked.exists }
     }
 
+    /// A terminal's bar: the same places, its own actions (24.12.2026).
+    func testTheTerminalsBar() {
+        open("beside", .portrait)
+        unfold()
+        item("toLibrary").tap()
+        if app.tabBars.buttons["Verbindungen"].waitForExistence(timeout: 5) { app.tabBars.buttons["Verbindungen"].tap() }
+        let row = app.staticTexts["NAS-Konsole"].firstMatch
+        for _ in 0..<4 where !(row.exists && row.isHittable) { app.swipeUp() }
+        guard row.waitForExistence(timeout: 5) else { return XCTFail("no terminal in the demo library") }
+        row.tap()
+        let trust = app.buttons["Vertrauen"].firstMatch
+        if trust.waitForExistence(timeout: 15) { trust.tap() }
+        let terminal = item("terminal")
+        func value(_ key: String) -> String {
+            let all = terminal.value as? String ?? ""
+            guard let start = all.range(of: key + "=") else { return "" }
+            return key == "text" ? String(all[start.upperBound...]) : String(all[start.upperBound...].prefix { $0 != " " })
+        }
+        until("the terminal is live", 20) { value("text").contains("demo@werkstatt") }
+
+        // the keyboard goes and comes; the terminal has its room
+        let keyboard = app.keyboards.firstMatch
+        check("the keyboard is up in a terminal") { keyboard.exists }
+        let small = value("size")
+        touch(item("bar.keyboard"), dx: 0, dy: 14)
+        check("the keyboard goes") { !keyboard.exists }
+        check("the terminal grows into its room") { value("size") != small }
+        let size = value("size")
+
+        UIPasteboard.general.string = "echo eingefuegt"
+        touch(item("bar.paste"), dx: 0, dy: 12)
+        check("paste types what is on the clipboard") { value("text").contains("echo eingefuegt") }
+
+        unfold()
+        item("textLarger").tap()
+        check("larger letters") { value("size") != size }
+        item("textSmaller").tap()
+        check("and as before") { value("size") == size }
+        check("the bar is still unfolded after them") { self.item("disconnect").exists }
+        item("bar.keys").tap()
+        check("the keys without the keyboard") { self.item("key.esc").exists && !keyboard.exists }
+        unfold()
+        item("bar.keys").tap()
+        check("the keys go") { !self.item("key.esc").exists }
+
+        unfold()
+        sleep(10)
+        check("unused it folds itself") { !self.item("disconnect").exists }
+        unfold()
+        let sessions = item("switchSession")
+        check("the number of the open sessions") { sessions.exists && sessions.value as? String == "2" }
+        if sessions.exists { sessions.tap() }
+        check("the list of the sessions opens") { self.app.buttons["Arbeitsplatz Anna"].firstMatch.exists }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+        sleep(1)
+        unfold()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
+        check("a touch on the terminal folds it") { !self.item("disconnect").exists }
+
+        // held across: in the strip beside the island, with and without the keyboard
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        for id in ["bar.menu", "bar.keyboard", "bar.paste"] { check("across: \(id)") { self.item(id).isHittable } }
+        item("bar.keyboard").tap()
+        sleep(2)
+        for id in ["bar.menu", "bar.keyboard", "bar.paste"] {
+            check("across, above the keyboard: \(id)") { self.item(id).isHittable && self.item(id).frame.maxY <= keyboard.frame.minY }
+        }
+        shot("terminal-across-keyboard")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        unfold()
+        item("disconnect").tap()
+        let end = app.alerts.buttons["Trennen"]
+        check("a running shell is asked about") { end.exists }
+        if end.exists { end.tap() }
+        // ("terminal" is also the name of the symbol in the library's row)
+        check("disconnected: the library") { !self.item("sessionStatus").exists && self.app.tabBars.buttons["Verbindungen"].isHittable }
+    }
+
     /// Every key of the panel is pressed; the sticky ones stay down until the next key.
     func testEveryKey() {
         open("over", .portrait)
