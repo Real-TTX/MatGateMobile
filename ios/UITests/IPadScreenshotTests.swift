@@ -177,7 +177,7 @@ final class IPadScreenshotTests: IPadScreenshotCase {
         expect(item(app, "connection"), in: app, "ipad-50-perf-\(look)", timeout: 30)
         item(app, "connection").tap()
         waitForPicture(app, "ipad-50-perf-\(look)")
-        choose(app, "perfSize", "Groß (mit Graph)")
+        choose(app, "perfSize", "Groß")
         let overlay = item(app, "perfOverlay")
         expect(overlay, in: app, "ipad-50-perf-\(look)", timeout: 5)
         sleep(6)

@@ -1,4 +1,5 @@
 import CoreGraphics
+import CryptoKit
 import Foundation
 import ImageIO
 import XCTest
@@ -281,6 +282,48 @@ final class LiveRdpTests: XCTestCase {
         backend.close()
         let ended = await Self.within(5) { await running.value }
         XCTAssertEqual(ended, .userClosed)
+    }
+
+    /// cliprdr: files and a picture of this device as the remote desktop reads them – the sums of what arrived come back as text.
+    func testFilesAndAPictureArrive() async throws {
+        let (address, port) = try Self.target("MATGATE_LIVE_RDP_TLS")
+        let host = Host()
+        let backend = Self.backend(address, port)
+        try await backend.connect(host: host)
+        let running = Task { await backend.run() }
+        defer { backend.close() }
+        _ = await Self.wait(15) { backend.framebuffer.varietyShare() > 0.05 }
+        try await Task.sleep(for: .seconds(2))
+        Self.click(backend, 200, 150)
+
+        func sum(_ data: Data) -> String { Insecure.MD5.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+        /// Types a line whose output becomes the remote clipboard, and waits for it.
+        func says(_ line: String, _ wanted: String) async throws -> Bool {
+            try await Task.sleep(for: .seconds(1))
+            backend.send(.text(line + " | tr -d '\\n' | xclip -selection clipboard"))
+            Self.tap(backend, 0x1C)
+            return await Self.wait(30) { host.events.contains(.clipboardText(wanted)) }
+        }
+
+        // more than one request's worth, and not a multiple of anything
+        let large = Data((0..<(5 * 1024 * 1024 + 321)).map { (at: Int) -> UInt8 in UInt8((at * 31 + (at >> 9)) & 255) })
+        let small = Data("Grüße aus dem Zug".utf8)
+        backend.setClipboard(files: [ClipboardFile(name: "a Zug.txt", data: small), ClipboardFile(name: "b.bin", data: large)], paste: false)
+        let files = try await says("xclip -o -selection clipboard -t text/uri-list >/dev/null; md5sum ~/thinclient_drives/.clipboard/* | cut -c1-32", sum(small) + sum(large))
+        Self.shot(backend.framebuffer, "clipboard-files")
+        XCTAssertTrue(files, "both files arrived whole")
+
+        let size = 300
+        let rgba: [UInt8] = (0..<(size * 200)).flatMap { (at: Int) -> [UInt8] in [UInt8(at & 255), UInt8(at >> 8 & 255), 77, 255] }
+        let picture = try XCTUnwrap(ClipboardPicture(width: size, height: 200, rgba: rgba, png: Data()))
+        backend.setClipboard(picture: picture, paste: false)
+        // the 14 bytes of a file's head are xrdp's own
+        let arrived = try await says("xclip -o -selection clipboard -t image/bmp | tail -c +15 | md5sum | cut -c1-32", sum(Data(picture.dib())))
+        Self.shot(backend.framebuffer, "clipboard-picture")
+        XCTAssertTrue(arrived, "the picture arrived pixel by pixel")
+        XCTAssertFalse(host.events.contains(.status("clipfailed", message: nil)))
+        backend.close()
+        _ = await Self.within(5) { await running.value }
     }
 
     /// cliprdr, both ways: text put on the remote clipboard is read there by xclip, turned round and copied again – it comes back as

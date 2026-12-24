@@ -290,7 +290,7 @@ final class ScreenshotTests: XCTestCase {
         }
         XCTAssertTrue(whole.exists, "the panel held across")
         sleep(1)
-        XCTAssertTrue(item(app, "quality").isHittable, "its first line")
+        XCTAssertTrue(item(app, "resolution").isHittable, "its first line")
         shot(app, "34b-display-across\(suffix)")
         whole.tap()
         XCTAssertTrue(whole.waitForNonExistence(timeout: 5), "its last line")
@@ -559,7 +559,7 @@ final class ScreenshotTests: XCTestCase {
         expect(anna, in: app, "39-perf\(suffix)")
         anna.tap()
         waitForPicture(app, "39-perf\(suffix)")
-        choose(app, "perfSize", "Groß (mit Graph)")
+        choose(app, "perfSize", "Groß")
         let overlay = item(app, "perfOverlay")
         expect(overlay, in: app, "39-perf\(suffix)", timeout: 5)
         sleep(6)
