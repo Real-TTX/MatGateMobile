@@ -34,6 +34,9 @@ struct QuickAddress: Equatable, Sendable {
             if words.count == 2, let kind = Self.kind(String(words[0])) {
                 named = kind
                 rest = String(words[1])
+            } else if words.count == 1, Self.kind(rest) != nil {
+                // "ssh": the address still to come
+                return nil
             }
         }
 
