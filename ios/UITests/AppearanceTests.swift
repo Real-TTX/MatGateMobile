@@ -109,7 +109,16 @@ final class AppearanceTests: XCTestCase {
         trust.tap()
         sleep(3)
         shot("17-terminal")
-        expect(dark, below("toLibrary"), "the terminal's bar")
+        expect(dark, below("bar.menu"), "the terminal's bar")
+        unfold()
+        shot("18-terminal-unfolded")
+        expect(dark, below("toLibrary"), "the terminal's unfolded bar")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        shot("19-terminal-across")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        unfold()
         item("toLibrary").tap()
         sleep(1)
         app.tabBars.buttons["Sitzungen"].tap()
@@ -168,14 +177,17 @@ final class AppearanceTests: XCTestCase {
         fold()
     }
 
+    /// Unfolded anew, with all of its eight seconds: a bar that is still open may be just about to fold.
     private func unfold() {
-        if !item("disconnect").exists { item("bar.menu").tap() }
+        fold()
+        item("bar.menu").tap()
         XCTAssertTrue(item("disconnect").waitForExistence(timeout: 5))
         sleep(1)
     }
 
+    /// It folds itself after eight seconds: waited for – a tap on the arrow in that very moment would unfold it again.
     private func fold() {
-        if item("disconnect").exists { item("bar.menu").tap() }
+        XCTAssertTrue(item("disconnect").waitForNonExistence(timeout: 14), "the bar folds itself")
         sleep(1)
     }
 

@@ -723,16 +723,17 @@ final class ScreenshotTests: XCTestCase {
         shot(app, "42-keys-page-2")
         item(app, "key.page").tap()
 
-        // the text size
-        item(app, "textSize").tap()
-        let larger = app.buttons["Größere Schrift"].firstMatch
-        expect(larger, in: app, "43-text-size")
-        larger.tap()
+        // the text size, in the unfolded bar
+        controls(app)
+        let columns = terminalProbe(terminal)["size"]
+        item(app, "textLarger").tap()
+        sleep(1)
+        shot(app, "43-text-size")
+        XCTAssertNotEqual(terminalProbe(terminal)["size"], columns, "larger letters: fewer of them")
         // and back: the tour keeps the default size
-        item(app, "textSize").tap()
-        let smaller = app.buttons["Kleinere Schrift"].firstMatch
-        expect(smaller, in: app, "43-text-size")
-        smaller.tap()
+        item(app, "textSmaller").tap()
+        sleep(1)
+        XCTAssertEqual(terminalProbe(terminal)["size"], columns, "and back")
 
         // held across: more columns, the shell is told (the demo answers stty size)
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -750,6 +751,7 @@ final class ScreenshotTests: XCTestCase {
         shot(app, "45-ended")
         reconnect.tap()
         waitForTerminal(app, terminal, containing: "Neue Verbindung", "45-reconnected")
+        controls(app)
         item(app, "disconnect").tap()
         // a running shell is asked about
         shot(app, "45b-disconnect-question")
@@ -794,6 +796,7 @@ final class ScreenshotTests: XCTestCase {
         app.typeText("exit\n")
         expect(item(app, "reconnect"), in: app, "live-ssh-ended")
         XCTAssertTrue((item(app, "endReason").label).contains("beendet"), item(app, "endReason").label)
+        controls(app)
         item(app, "disconnect").tap()
     }
 
@@ -836,6 +839,7 @@ final class ScreenshotTests: XCTestCase {
         shot(app, "live-matgate-ssh-ask")
         app.typeText("exit\n")
         expect(item(app, "reconnect"), in: app, "live-matgate-ssh-ended")
+        controls(app)
         item(app, "disconnect").tap()
 
         app.tabBars.buttons["Sitzungen"].tap()
@@ -1060,7 +1064,7 @@ final class ScreenshotTests: XCTestCase {
         expect(item(app, "keyPanel"), in: app, name, timeout: 5)
     }
 
-    /// The session bar folds itself (a terminal's toolbar hides): unfolds it.
+    /// The session bar folds itself, a desktop's and a terminal's: unfolds it.
     private func controls(_ app: XCUIApplication) {
         let disconnect = item(app, "disconnect"), unfold = item(app, "bar.menu")
         for _ in 0..<4 {

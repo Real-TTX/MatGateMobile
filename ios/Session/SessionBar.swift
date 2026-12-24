@@ -89,7 +89,7 @@ struct BarCell: ViewModifier {
 
 /// The button that unfolds and folds the bar.
 struct BarUnfoldButton: View {
-    @Bindable var model: SessionModel
+    @Binding var shown: Bool
     /// The bar sits at the bottom: it unfolds upwards.
     var upwards = false
     var width: CGFloat = BarCell.size
@@ -98,21 +98,21 @@ struct BarUnfoldButton: View {
 
     var body: some View {
         Button {
-            withAnimation(.spring(duration: 0.3)) { model.controlsShown.toggle() }
+            withAnimation(.spring(duration: 0.3)) { shown.toggle() }
         } label: {
             Image(systemName: symbol)
                 .font(BarStyle.symbol)
                 // one arrow that turns over, not two that change places
-                .rotationEffect(.degrees(symbols == nil && model.controlsShown ? 180 : 0))
+                .rotationEffect(.degrees(symbols == nil && shown ? 180 : 0))
                 .modifier(BarCell(width: width))
         }
         .buttonStyle(BarButtonStyle())
-        .accessibilityLabel(model.controlsShown ? Text("Smaller") : Text("Show the toolbar"))
+        .accessibilityLabel(shown ? Text("Smaller") : Text("Show the toolbar"))
         .accessibilityIdentifier("bar.menu")
     }
 
     private var symbol: String {
-        if let symbols { return model.controlsShown ? symbols.1 : symbols.0 }
+        if let symbols { return shown ? symbols.1 : symbols.0 }
         return upwards ? "chevron.up" : "chevron.down"
     }
 }
@@ -292,12 +292,17 @@ private struct BarContainer: ViewModifier {
 }
 
 /// The bar beside the picture on the phone: around the island, or a line of its own – a surface as the app's cards, light and dark. Unfolded the same surface
-/// grows over the picture; it is one piece, not a second bar below the first.
-struct SessionBarStrip<Card: View>: View {
-    @Bindable var model: SessionModel
-    let bar: SessionBarState
+/// grows over the picture; it is one piece, not a second bar below the first. A desktop's and a terminal's: what it says and holds is the session's.
+struct SessionBarStrip<Folded: View, Card: View>: View {
+    @Binding var shown: Bool
     let strip: BarStrip
-    var used: () -> Void = {}
+    /// The device's keyboard is up.
+    var keyboard = false
+    /// The state: its colour, and a word beside it where there is room (the latency).
+    let dot: Color
+    var word: String?
+    /// The two buttons of the folded bar, as wide as told.
+    @ViewBuilder let folded: (_ width: CGFloat) -> Folded
     /// What it holds unfolded, below its own buttons (`SessionScreen.card`).
     @ViewBuilder let card: () -> Card
 
@@ -311,13 +316,13 @@ struct SessionBarStrip<Card: View>: View {
                 fromAbove {
                     HStack(spacing: 0) {
                         HStack(spacing: 2) {
-                            BarUnfoldButton(model: model, width: Self.beside)
+                            BarUnfoldButton(shown: $shown, width: Self.beside)
                             state
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         Color.clear.frame(width: BarStrip.gap(height), height: 1)
                         HStack(spacing: 0) {
-                            BarFoldedButtons(model: model, bar: bar, width: Self.beside, narrow: true, used: used)
+                            folded(Self.beside)
                         }
                         .frame(maxWidth: .infinity, alignment: .trailing)
                     }
@@ -331,10 +336,10 @@ struct SessionBarStrip<Card: View>: View {
             case .line:
                 fromAbove {
                     HStack(spacing: 2) {
-                        BarUnfoldButton(model: model)
+                        BarUnfoldButton(shown: $shown)
                         state
                         Spacer(minLength: 0)
-                        BarFoldedButtons(model: model, bar: bar, used: used)
+                        folded(BarCell.size)
                     }
                     .padding(.horizontal, 8)
                     .frame(height: BarStrip.lineHeight)
@@ -344,21 +349,25 @@ struct SessionBarStrip<Card: View>: View {
         .environment(\.pasteSurface, BarStyle.surface)
     }
 
+    private var spot: some View {
+        Circle().fill(dot).frame(width: 8, height: 8)
+    }
+
     /// The state beside the arrow while the bar is folded: the dot, and the latency where there is room for it.
     @ViewBuilder
     private var state: some View {
-        if !model.controlsShown {
+        if !shown {
             ViewThatFits(in: .horizontal) {
-                if model.phase == .live, let sample = model.meter.latest, let latency = sample.latency {
+                if let word {
                     HStack(spacing: 5) {
-                        SessionDot(model: model)
-                        Text(verbatim: "\(Int(latency.rounded())) ms")
+                        spot
+                        Text(verbatim: word)
                             .font(.footnote.weight(.medium).monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                     .fixedSize()
                 }
-                SessionDot(model: model)
+                spot
             }
             .transition(.opacity)
             .accessibilityHidden(true)
@@ -366,12 +375,12 @@ struct SessionBarStrip<Card: View>: View {
     }
 
     private func fromAbove<Buttons: View>(@ViewBuilder _ buttons: () -> Buttons) -> some View {
-        let shape = UnevenRoundedRectangle(bottomLeadingRadius: model.controlsShown ? BarStyle.radius : 0,
-                                           bottomTrailingRadius: model.controlsShown ? BarStyle.radius : 0, style: .continuous)
+        let shape = UnevenRoundedRectangle(bottomLeadingRadius: shown ? BarStyle.radius : 0,
+                                           bottomTrailingRadius: shown ? BarStyle.radius : 0, style: .continuous)
         return VStack(spacing: 0) {
             buttons()
                 .modifier(BarContainer())
-            if model.controlsShown {
+            if shown {
                 card()
                     .padding(.horizontal, 8)
                     .padding(.bottom, 8)
@@ -389,16 +398,16 @@ struct SessionBarStrip<Card: View>: View {
     private func fromTheSide(_ width: CGFloat) -> some View {
         // the keyboard covers the lower half of a phone held across: all three go above the island then – below it the button that sends the keyboard
         // away lay behind it (22.12.2026)
-        let above = model.keyboardTop != nil
+        let above = keyboard
         let shape = UnevenRoundedRectangle(bottomTrailingRadius: BarStyle.radius, style: .continuous)
         return HStack(alignment: .top, spacing: 0) {
             VStack(spacing: 0) {
-                BarUnfoldButton(model: model)
+                BarUnfoldButton(shown: $shown)
                 if !above {
-                    if !model.controlsShown { SessionDot(model: model).padding(.top, 4).accessibilityHidden(true) }
+                    if !shown { spot.padding(.top, 4).accessibilityHidden(true) }
                     Spacer(minLength: BarStrip.islandGap)
                 }
-                BarFoldedButtons(model: model, bar: bar, narrow: true, used: used)
+                folded(BarCell.size)
                 if above { Spacer(minLength: 0) }
             }
             .padding(.vertical, above ? 4 : 14)
@@ -407,7 +416,7 @@ struct SessionBarStrip<Card: View>: View {
             .background(Color(BarStyle.surface))
             .zIndex(1)
             .animation(.easeOut(duration: 0.25), value: above)
-            if model.controlsShown {
+            if shown {
                 card()
                     .padding(.trailing, 8)
                     .padding(.vertical, 6)
@@ -423,7 +432,7 @@ struct SessionBarStrip<Card: View>: View {
     private func ground<S: Shape>(_ shape: S) -> some View {
         shape
             .fill(Color(BarStyle.surface))
-            .shadow(color: .black.opacity(model.controlsShown ? 0.28 : 0), radius: 16, y: 6)
+            .shadow(color: .black.opacity(shown ? 0.28 : 0), radius: 16, y: 6)
     }
 }
 
@@ -505,7 +514,7 @@ struct SessionBarHost<Card: View>: View {
         let vertical = drag == nil && edge.vertical
         let stack = vertical ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         return stack {
-            BarUnfoldButton(model: model, upwards: edge == .bottom)
+            BarUnfoldButton(shown: $model.controlsShown, upwards: edge == .bottom)
             BarFoldedButtons(model: model, bar: bar, narrow: vertical, used: used)
         }
         .padding(vertical ? .vertical : .horizontal, 6)
@@ -682,11 +691,16 @@ extension EnvironmentValues {
 /// nothing. Text only; what is no text (a picture) leaves it grey.
 struct BarPasteControl: UIViewRepresentable {
     @Environment(\.pasteSurface) private var surface
-    let pasted: @MainActor (String) -> Void
+    /// Who takes what is pasted itself (a terminal's own view), instead of `pasted`.
+    private let receiver: UIView?
+    private let pasted: @MainActor (String) -> Void
 
-    init(pasted: @escaping @MainActor (String) -> Void) { self.pasted = pasted }
+    init(receiver: UIView? = nil, pasted: @escaping @MainActor (String) -> Void = { _ in }) {
+        self.receiver = receiver
+        self.pasted = pasted
+    }
 
-    func makeUIView(context: Context) -> BarPasteView { BarPasteView(surface: surface) }
+    func makeUIView(context: Context) -> BarPasteView { BarPasteView(surface: surface, receiver: receiver) }
     func updateUIView(_ view: BarPasteView, context: Context) {
         view.pasted = pasted
         view.surface = surface
@@ -768,12 +782,16 @@ struct BarGlass<S: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background {
-                shape.fill(.ultraThinMaterial).opacity(strong ? 1 : 0.8)
-                shape.fill(Color(BarStyle.surface).opacity(strong ? 1 : 0.5))
+                // the shadow is the ground's alone: on the whole bar iOS's paste button got one of its own and stood out as a white spot (24.12.2026)
+                if strong {
+                    shape.fill(Color(BarStyle.surface)).shadow(color: .black.opacity(0.25), radius: 16, y: 6)
+                } else {
+                    shape.fill(.ultraThinMaterial).opacity(0.8)
+                    shape.fill(Color(BarStyle.surface).opacity(BarStyle.veil))
+                }
             }
             .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
             .contentShape(shape)
-            .shadow(color: .black.opacity(strong ? 0.25 : 0), radius: 16, y: 6)
     }
 }
 

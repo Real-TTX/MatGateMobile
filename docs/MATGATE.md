@@ -336,6 +336,11 @@ transparent"). It took over the phone's toolbar and the small bar of 20.12.2026 
   right of it, and unfolded the same surface grows downwards with round corners (until then a black strip with a second, floating card below it). One size of
   symbols, a round spot under a pressed or switched-on button (`BarButtonStyle`). iOS's paste control takes the bar's own colours (`pasteSurface`; made anew
   when the appearance changes – its colours are fixed when it is made), so it is a symbol among the others.
+- **The same as Matgate's page on a phone** (24.12.2026, the owner: "können wir die Leisten mehr angleichen, PWA und App – dann ist perfekt"; Matgate
+  `Web/HtmlViews.PhoneBar.cs`, from 0.97.0): places, order, symbols, sizes, radius, colours, the glass (`BarStyle.veil`), the number of the open sessions in
+  a small square (`SessionSwitchButton`, from two on), a desktop's and a terminal's. **Change both.** What cannot be the same: iOS leaves an installed web app
+  no room beside the island (black-translucent shows a dead strip of 62 points at the bottom, iOS 27.2) – its bar begins below it –, and iOS's paste button
+  has to be opaque: in a half transparent bar (tried with 0.72, 0.15 and 0.03) a tap on it pastes nothing.
 - **Two placements** (`BarPlacement`, `Preferences.barPlacement`; Einstellungen › Bildschirm and the display panel):
   - *Über dem Bild* (the iPhone's default): a half transparent capsule (`BarGlass`) at the top, draggable to any edge (`SessionBarLayout.snap`; on an iPhone with a home button held upright 18 points below the edge – nearer, a drag of it pulls the notification centre down –; the
     defaults `sessionBar.at`/`.along` – new names, so a place kept from the small bar does not count); at the bottom it unfolds upwards and sits above the
@@ -657,9 +662,11 @@ types), keyboard-interactive, SFTP/upload (Matgate's terminal has a paste-a-file
   before). What was typed is used again by "Neu verbinden" (a new shell under a dim line "— Neue Verbindung —"; a broken connection is not reopened by
   itself: a new connection is a new shell). Background: suspended when iOS's time is up, connected again on return. Output: `OutputPump` gathers
   NIO's pieces into one main-thread hop per turn.
-- **Screen**: phone – a toolbar above the terminal (Zur Bibliothek, switch, the status or the shell's title, keyboard, text size 9–28 pt kept in
-  `terminal.fontSize`, Trennen), the terminal in what the keyboard leaves free; iPad – the tab strip (`SessionTabStrip`, desktops and terminals),
-  "In neuem Fenster öffnen", the same toolbar. The **size follows**: SwiftTerm's `sizeChanged` → `WindowChangeRequest` (turning, a window, the
+- **Screen**: phone – the bar of a desktop beside its picture (`SessionBarStrip`, › 7; 24.12.2026): folded unfold, the state, keyboard and paste around the
+  island; unfolded Zur Bibliothek, the name with the state or the shell's title, the open sessions, and below them the keys without the keyboard (`bar.keys` =
+  `Preferences.keyBarAlways`), smaller and larger letters (9–28 pt, kept in `terminal.fontSize`) and Trennen; it folds after 8 s or with a touch on the
+  terminal. The terminal has what the keyboard leaves free; iPad – the tab strip (`SessionTabStrip`, desktops and terminals) and the actions in one line,
+  "In neuem Fenster öffnen", the text size as a menu. The **size follows**: SwiftTerm's `sizeChanged` → `WindowChangeRequest` (turning, a window, the
   keyboard, the text size); `syncSize` tells the engine again after every layout and before every key if the size it has differs (a belt to
   SwiftTerm's callback). The keyboard is switched in the next turn, never inside `updateUIView` (a first-responder change there made SwiftUI
   loop in an AttributeGraph cycle after "Trennen"); the cursor is steady (a blinking one is an endless animation). **Key bar** (`TerminalKeyBarView`, the `inputAccessoryView`): Esc, Tab, Ctrl and Alt (sticky – SwiftTerm's

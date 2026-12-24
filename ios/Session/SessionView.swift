@@ -156,7 +156,12 @@ struct SessionScreen: View {
                     .animation(.easeInOut(duration: 0.2), value: model.controlsShown)
             }
             if placement == .beside {
-                SessionBarStrip(model: model, bar: bar, strip: strip, used: scheduleHide) { card(withFolded: false) }
+                SessionBarStrip(shown: $model.controlsShown, strip: strip, keyboard: model.keyboardTop != nil,
+                                dot: Self.statusColor(model.phase, latency: model.meter.latest?.latency), word: latencyWord) { width in
+                    BarFoldedButtons(model: model, bar: bar, width: width, narrow: strip != .line, used: scheduleHide)
+                } card: {
+                    card(withFolded: false)
+                }
             }
             // the one bar: never hidden, only folded (above the keyboard while it is up - lifted by itself, see below)
             SessionBarHost(model: model, bar: bar, placement: placement, topInset: barTop, used: scheduleHide) { card(withFolded: true) }
@@ -199,6 +204,12 @@ struct SessionScreen: View {
         }
     }
 
+    /// The latency beside the folded bar's dot.
+    private var latencyWord: String? {
+        guard model.phase == .live, let latency = model.meter.latest?.latency else { return nil }
+        return "\(Int(latency.rounded())) ms"
+    }
+
     /// How far the numbers in an upper corner keep below the bar.
     private var perfTop: CGFloat {
         guard PerfCorner(rawValue: perfCorner)?.top == true else { return 0 }
@@ -226,7 +237,7 @@ struct SessionScreen: View {
                 }
                 if withFolded {
                     BarFoldedButtons(model: model, bar: bar, narrow: true, used: scheduleHide)
-                    BarUnfoldButton(model: model, upwards: bar.layout.edge == .bottom)
+                    BarUnfoldButton(shown: $model.controlsShown, upwards: bar.layout.edge == .bottom)
                 }
             }
             HStack(spacing: 0) {
@@ -249,47 +260,11 @@ struct SessionScreen: View {
         }
     }
 
-    /// The open sessions as a small panel, not a `Menu`: nobody is told when a menu is open, so the bar folded itself after its seconds and took the menu along
-    /// from under the finger (22.12.2026).
     private var switchMenu: some View {
-        Button {
-            showSessions = true
-        } label: {
-            Image(systemName: "rectangle.on.rectangle")
-                .font(BarStyle.symbol)
-                .modifier(BarCell())
-        }
-        .buttonStyle(BarButtonStyle())
-        .accessibilityLabel(Text("Switch session"))
-        .accessibilityIdentifier("switchSession")
-        .popover(isPresented: $showSessions) {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(manager.sessions) { session in
-                    Button {
-                        showSessions = false
-                        manager.presented = session.id
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "checkmark")
-                                .font(.body.weight(.semibold))
-                                .opacity(session.id == model.id ? 1 : 0)
-                            Text(verbatim: session.target.name).lineLimit(1)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 16)
-                        .frame(minWidth: 220, minHeight: BarCell.size)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(session.id == model.id ? .isSelected : [])
-                }
+        SessionSwitchButton(manager: manager, selected: model.id, open: $showSessions)
+            .onChange(of: showSessions) { _, open in
+                if !open { scheduleHide() }
             }
-            .padding(.vertical, 8)
-            .presentationCompactAdaptation(.popover)
-        }
-        .onChange(of: showSessions) { _, open in
-            if !open { scheduleHide() }
-        }
     }
 
     // MARK: - the iPad (and a window of its own)
@@ -340,7 +315,7 @@ struct SessionScreen: View {
                 }
             }
             if !padWide {
-                BarUnfoldButton(model: model, symbols: ("chevron.left", "chevron.right"))
+                BarUnfoldButton(shown: $model.controlsShown, symbols: ("chevron.left", "chevron.right"))
             }
         }
         .padding(.horizontal, 10)
