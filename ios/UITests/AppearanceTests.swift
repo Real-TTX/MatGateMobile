@@ -185,8 +185,9 @@ final class AppearanceTests: XCTestCase {
         sleep(1)
     }
 
+    /// It folds itself after eight seconds: waited for – a tap on the arrow in that very moment would unfold it again.
     private func fold() {
-        if item("disconnect").exists { item("bar.menu").tap() }
+        XCTAssertTrue(item("disconnect").waitForNonExistence(timeout: 14), "the bar folds itself")
         sleep(1)
     }
 
