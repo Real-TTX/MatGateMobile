@@ -282,7 +282,7 @@ struct SessionPicture: View {
     @State private var picture: UIImage?
 
     var body: some View {
-        Color(white: 0.07)
+        Color(white: 0.06)
             .overlay(alignment: .top) {
                 if let picture {
                     Image(uiImage: picture)
@@ -349,7 +349,7 @@ extension TerminalModel {
         // some air around the lines: on a card they would start right at its edge
         let size = CGSize(width: view.bounds.width + 20, height: view.bounds.height + 20)
         return UIGraphicsImageRenderer(size: size, format: format).image { context in
-            (view.backgroundColor ?? .black).setFill()
+            view.nativeBackgroundColor.setFill()
             context.fill(CGRect(origin: .zero, size: size))
             // it scrolls: its layer's coordinates start at the first line of the history
             context.cgContext.translateBy(x: 10 - view.bounds.minX, y: 10 - view.bounds.minY)
