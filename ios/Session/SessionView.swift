@@ -13,16 +13,23 @@ struct SessionView: View {
     var onLibrary: (() -> Void)?
     /// A window of its own (no tab strip).
     var inWindow = false
+    /// The cards of the open sessions lie over the session: here, so that they stay while the session below them changes.
+    @State private var showSessions = false
 
     var body: some View {
-        if let terminal = manager.terminal(session.id) {
-            TerminalScreen(model: terminal, manager: manager, onLibrary: onLibrary, inWindow: inWindow)
-                .id(session.id)
-        } else if let model = manager.model(session.id) {
-            SessionScreen(model: model, manager: manager, onLibrary: onLibrary, inWindow: inWindow)
-                .id(session.id)
-        } else {
-            ContentUnavailableView("The session has ended", systemImage: "rectangle.slash")
+        Group {
+            if let terminal = manager.terminal(session.id) {
+                TerminalScreen(model: terminal, manager: manager, showSessions: $showSessions, onLibrary: onLibrary, inWindow: inWindow)
+                    .id(session.id)
+            } else if let model = manager.model(session.id) {
+                SessionScreen(model: model, manager: manager, showSessions: $showSessions, onLibrary: onLibrary, inWindow: inWindow)
+                    .id(session.id)
+            } else {
+                ContentUnavailableView("The session has ended", systemImage: "rectangle.slash")
+            }
+        }
+        .sheet(isPresented: $showSessions) {
+            OpenSessionsSheet(manager: manager, selected: session.id, open: $showSessions)
         }
     }
 }
@@ -30,6 +37,8 @@ struct SessionView: View {
 struct SessionScreen: View {
     @Bindable var model: SessionModel
     let manager: SessionManager
+    /// The cards of the open sessions are shown: the bar stays.
+    @Binding var showSessions: Bool
     var onLibrary: (() -> Void)?
     var inWindow = false
 
@@ -39,8 +48,6 @@ struct SessionScreen: View {
     @State private var hideTask: Task<Void, Never>?
     /// The display panel is open: the bar stays.
     @State private var showDisplay = false
-    /// The list of the sessions is open: the bar stays.
-    @State private var showSessions = false
     @State private var visible = false
     /// What a change of a desk session's mode means, for a few seconds.
     @State private var deskToast: String?
@@ -88,6 +95,9 @@ struct SessionScreen: View {
             if owner == nil && visible { model.claim(token) }
         }
         .onChange(of: model.phase) { _, _ in scheduleHide() }
+        .onChange(of: showSessions) { _, open in
+            if !open { scheduleHide() }
+        }
         .onChange(of: model.deskModeReason) { _, reason in
             guard let text = Self.deskModeText(reason) else { return }
             withAnimation { deskToast = text }
@@ -157,14 +167,14 @@ struct SessionScreen: View {
             }
             if placement == .beside {
                 SessionBarStrip(shown: $model.controlsShown, strip: strip, keyboard: model.keyboardTop != nil,
-                                dot: Self.statusColor(model.phase, latency: model.meter.latest?.latency), word: latencyWord) { width in
+                                dot: Self.statusColor(model.phase, latency: model.meter.latest?.latency), word: latencyWord, sessions: sessionsButton) { width in
                     BarFoldedButtons(model: model, bar: bar, width: width, narrow: strip != .line, used: scheduleHide)
                 } card: {
                     card(withFolded: false)
                 }
             }
             // the one bar: never hidden, only folded (above the keyboard while it is up - lifted by itself, see below)
-            SessionBarHost(model: model, bar: bar, placement: placement, topInset: barTop, used: scheduleHide) { card(withFolded: true) }
+            SessionBarHost(model: model, bar: bar, placement: placement, topInset: barTop, sessions: sessionsButton, used: scheduleHide) { card(withFolded: true) }
                 .modifier(KeyboardLift(top: model.keyboardTop))
                 .ignoresSafeArea(.container, edges: safeArea ? [] : [.horizontal])
         }
@@ -218,7 +228,7 @@ struct SessionScreen: View {
         return placement == .over && bar.layout.edge == .top ? 44 + barTop : line
     }
 
-    /// What the unfolded bar holds in both places: the session – back to the library, its name and state, the others –, below it every action over the whole
+    /// What the unfolded bar holds in both places: the session – back to the library, its name and state –, below it every action over the whole
     /// width, the end of the session last and red. Over the picture the folded bar's own buttons are in its first line (beside it they stay where they are).
     private func card(withFolded: Bool) -> some View {
         VStack(spacing: 2) {
@@ -232,10 +242,8 @@ struct SessionScreen: View {
                 SessionNameLine(model: model)
                     .padding(.leading, onLibrary == nil ? 10 : 2)
                 DeskModeLabel(model: model)
-                if !inWindow && manager.sessions.count > 1 {
-                    switchMenu
-                }
                 if withFolded {
+                    if !inWindow { sessionsButton }
                     BarFoldedButtons(model: model, bar: bar, narrow: true, used: scheduleHide)
                     BarUnfoldButton(shown: $model.controlsShown, upwards: bar.layout.edge == .bottom)
                 }
@@ -260,12 +268,7 @@ struct SessionScreen: View {
         }
     }
 
-    private var switchMenu: some View {
-        SessionSwitchButton(manager: manager, selected: model.id, open: $showSessions)
-            .onChange(of: showSessions) { _, open in
-                if !open { scheduleHide() }
-            }
-    }
+    private var sessionsButton: SessionSwitchButton { SessionSwitchButton(manager: manager, open: $showSessions) }
 
     // MARK: - the iPad (and a window of its own)
 
@@ -280,7 +283,7 @@ struct SessionScreen: View {
                     .overlay(alignment: (PerfCorner(rawValue: perfCorner) ?? .topLeft).alignment) {
                         perfOverlay?.padding(8).padding(.top, perfTop)
                     }
-                SessionBarHost(model: model, bar: bar, placement: placement, used: scheduleHide) { card(withFolded: true) }
+                SessionBarHost(model: model, bar: bar, placement: placement, sessions: inWindow ? nil : sessionsButton, used: scheduleHide) { card(withFolded: true) }
                     .modifier(KeyboardLift(top: model.keyboardTop))
             }
         }

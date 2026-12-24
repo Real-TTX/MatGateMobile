@@ -85,12 +85,13 @@ struct SessionDot: View {
     }
 }
 
-/// Goes to the other open sessions: how many there are, in a small square – as Matgate's page and a phone's browser show it. The list is a small panel, not a
-/// `Menu`: nobody is told when a menu is open, so the bar folded itself after its seconds and took the menu along from under the finger (22.12.2026).
+/// The open sessions: how many there are, in a small square – as Matgate's page and a phone's browser show it. Always in the bar, folded too and from the first
+/// one on (owner, 24.12.2026: "kann die nicht immer da sein?"); a tap shows them as cards (`OpenSessionsSheet`, which `SessionView` holds: the bar folds and the
+/// button with it).
 struct SessionSwitchButton: View {
     let manager: SessionManager
-    let selected: String
     @Binding var open: Bool
+    var width: CGFloat = BarCell.size
 
     var body: some View {
         Button {
@@ -102,36 +103,14 @@ struct SessionSwitchButton: View {
                 .frame(minWidth: 21, minHeight: 21, maxHeight: 21)
                 .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(lineWidth: 1.8))
                 .fixedSize()
-                .modifier(BarCell())
+                .modifier(BarCell(width: width))
         }
         .buttonStyle(BarButtonStyle())
-        .accessibilityLabel(Text("Switch session"))
+        .accessibilityLabel(Text("Open sessions"))
         .accessibilityValue(Text(verbatim: "\(manager.sessions.count)"))
         .accessibilityIdentifier("switchSession")
-        .popover(isPresented: $open) {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(manager.sessions) { session in
-                    Button {
-                        open = false
-                        manager.presented = session.id
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "checkmark")
-                                .font(.body.weight(.semibold))
-                                .opacity(session.id == selected ? 1 : 0)
-                            Text(verbatim: session.target.name).lineLimit(1)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 16)
-                        .frame(minWidth: 220, minHeight: BarCell.size)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(session.id == selected ? .isSelected : [])
-                }
-            }
-            .padding(.vertical, 8)
-            .presentationCompactAdaptation(.popover)
-        }
     }
+
+    /// As wide as the bar's other buttons.
+    func wide(_ width: CGFloat) -> SessionSwitchButton { SessionSwitchButton(manager: manager, open: $open, width: width) }
 }

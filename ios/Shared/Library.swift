@@ -138,24 +138,6 @@ enum RemoteProtocol: Hashable, Sendable, Codable {
         default: return 3389
         }
     }
-
-    /// The symbol of the protocol.
-    var symbol: String {
-        switch self {
-        case .rdp: return "desktopcomputer"
-        // Matgate's icons: a remote desktop a screen, VNC a television
-        case .vnc: return "tv"
-        case .ssh: return "terminal"
-        case .other(let name):
-            switch name {
-            case "Ssh": return "terminal"
-            case "Sftp", "Ftp", "Smb", "WebDav": return "folder"
-            case "Web": return "globe"
-            case "Desk": return "display.2"
-            default: return "cylinder.split.1x2"
-            }
-        }
-    }
 }
 
 /// The picture quality of a session (ThixGate's `SessionQuality`, the levels of Matgate's engine).

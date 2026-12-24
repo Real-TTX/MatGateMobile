@@ -52,7 +52,13 @@ final class MatgateSignInTests: XCTestCase {
         // as a person in the browser: sign in on Matgate and allow the code the app shows
         try MatgateWebSignIn(server: url).allow(code: userCode)
 
-        // the app polls (every 5 s), reads me and the library and leaves the sheet: the Matgate's section with its folder
+        // the app polls (every 5 s), reads me and the library; a server with remote support offers that sign-in too – not now: the Matgate's section with its
+        // folder
+        let done = app.buttons["signInDone"]
+        if done.waitForExistence(timeout: 45) {
+            shot(app, "42b-remote")
+            done.tap()
+        }
         let folder = app.staticTexts["Labor"]
         expect(folder, in: app, "43-library", timeout: 45)
         XCTAssertTrue(app.staticTexts["MatGate"].exists, "the section of the MatGate, named without its address")

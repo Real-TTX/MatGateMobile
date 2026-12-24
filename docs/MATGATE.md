@@ -319,13 +319,18 @@ Right-click style (both/two/long) and the hold ring are local settings.
 Leisten … ich dachte man nimmt die obere … wenn man es nicht benutzt sieht man nur die 3 Buttons (Ausklappen der Leiste) und Tastatur und Paste … und halb
 transparent"). It took over the phone's toolbar and the small bar of 20.12.2026 (which had replaced the key bar below, the keyboard's
 `inputAccessoryView`). Never hidden:
-- **Folded**: three buttons – unfold (`bar.menu`), the keyboard and paste (the last two chosen in "Anpassen": `sessionBar.left`/`.second`). Paste is iOS's
+- **Folded**: unfold (`bar.menu`), the number of the open sessions (`switchSession`, below), the keyboard and paste (the last two chosen in "Anpassen": `sessionBar.left`/`.second`). Paste is iOS's
   own paste control (`BarPasteControl`, a `UIPasteControl` over the button's whole place – SwiftUI's `PasteButton` is smaller than its place): one tap puts the text on the computer's clipboard and presses Strg+V there, without the question "Allow paste?"; a session without
   a clipboard gets the text typed (`SessionModel.pasteOrType`). It has to stay opaque: iOS ignores a paste button that is hard to see.
 - **Unfolded** (`SessionModel.controlsShown`; a tap on the arrow or three fingers; `SessionScreen.card`, the same in both placements): the session – back to
   the library, its name with the state and the numbers below it (`SessionNameLine`), the other sessions –, below it the actions evenly over the whole width –
   keys, clipboard, pointer, whole picture, Strg+Alt+Entf (`SessionBarLayout.others`), display, and disconnect, red, last. It folds itself 8 s after the last
-  use while the session is live, not while the display panel or the list of the sessions is open (a popover, no `Menu`: nobody is told that one is open).
+  use while the session is live, not while the display panel or the cards of the sessions are open.
+- **The open sessions are always one tap away** (24.12.2026, the owner: "die Tab-Ansicht wie bei der PWA … kann die nicht immer im mobilen Bereich da sein? Auch in der
+  App ähnlich"; `Session/OpenSessions.swift`, Matgate from 0.98.0): the number is in the bar from the first session on, folded and unfolded, in both placements, upright and
+  across (there it goes while the keyboard is up: three places above the island are all there is). A tap opens `OpenSessionsSheet`: every session as a card – its sign, its name,
+  the X and what it shows right now (`SessionPicture`, a new picture every 2 s; a terminal draws its lines) –, below them "Neue Verbindung". The same cards are the tab
+  "Sitzungen" and, smaller, the first row of Home. From one session to the next only the content of the page changes (`PhoneSession`), the cover stays.
 - **Every button has to work** (22.12.2026, the owner: "die Buttons funktionieren teilweise nicht – check nochmal alle"): 44 points for a finger, all of it
   touched (`BarCell`; in the unfolded line they share the width, 30 to 48); "Ganzes Bild" is grey while the picture is whole (`SessionModel.zoomed`); the
   pointer's way and Strg+Alt+Entf are said for a moment (`SessionBarState.say`); a tap that slips up to 20 points is no drag; at the edge the folded bar lies
@@ -338,7 +343,7 @@ transparent"). It took over the phone's toolbar and the small bar of 20.12.2026 
   when the appearance changes – its colours are fixed when it is made), so it is a symbol among the others.
 - **The same as Matgate's page on a phone** (24.12.2026, the owner: "können wir die Leisten mehr angleichen, PWA und App – dann ist perfekt"; Matgate
   `Web/HtmlViews.PhoneBar.cs`, from 0.97.0): places, order, symbols, sizes, radius, colours, the glass (`BarStyle.veil`), the number of the open sessions in
-  a small square (`SessionSwitchButton`, from two on), a desktop's and a terminal's. **Change both.** What cannot be the same: iOS leaves an installed web app
+  a small square (`SessionSwitchButton`), the cards behind it, a desktop's and a terminal's. **Change both.** What cannot be the same: iOS leaves an installed web app
   no room beside the island (black-translucent shows a dead strip of 62 points at the bottom, iOS 27.2) – its bar begins below it –, and iOS's paste button
   has to be opaque: in a half transparent bar (tried with 0.72, 0.15 and 0.03) a tap on it pastes nothing.
 - **Two placements** (`BarPlacement`, `Preferences.barPlacement`; Einstellungen › Bildschirm and the display panel):
@@ -428,6 +433,11 @@ Sticky modifiers drop after the next key or text. Layout: one scrolling row on i
 - **The safe area** (11.12.2026, the user: "dass man die SAFE SPACES (Dynamic Island, rounded corner etc) nicht mitverwendet! Option!"): `Preferences.safeArea` (`screen.safeArea`, default on) – Einstellungen › Bildschirm › "Sicheren Bereich einhalten", and the same switch ("Sicherer Bereich") in the display panel of the phone's session. On: the picture stays clear of the Dynamic Island, the rounded corners and the home indicator (until then the phone drew under them); off: the whole screen. Only the phone's full screen (and an iPad's narrow window, which is the phone's layout): the detail of the iPad's split view reaches the bottom edge already, and ignoring the bottom edge there made the picture 20 points shorter (measured). The keyboard never shrinks the picture by its height (`ignoresSafeArea(.keyboard)`; on the iPad it shrank to a third and resized an "auto" desktop each time the keyboard came; the split view still takes the home indicator's 20 points while it is up – open). The resolution "auto" follows the area used: `SessionInputView` reports its bounds, the model resizes 400 ms later. Tests `test12SafeArea` (iPhone 13 mini and 18 Pro: the desktop grows when it is off, upright and across) and the iPad's `test5SafeArea`.
 - **The key bar always** (13.12.2026, the owner: "dass die Leiste mit Tastatur an / aus immer angezeigt wird. Also drüber ist, so wie eben die PWA"): `Preferences.keyBarAlways` (`keyboard.keyBarAlways`, default off) – Einstellungen › Tastatur › "Tastenleiste immer zeigen", and the switch "Tastenleiste immer" in the display panel of a session. On: the session (`SessionInputView`, the terminal of `TerminalContainer`) stays first responder with an empty `inputView` while the keyboard is off, and the key bar stays its `inputAccessoryView`: iOS lays it out at the bottom edge (above the home indicator), right on the keyboard once it comes, and again after every turn of the device – the system's layout, nothing measured here (the PWA measures the visual viewport and had the bar partly behind the keyboard after a turn, Matgate 0.78.0). The last button of the bar hides the keyboard and, without it, brings it back ("Tastatur einblenden"). The picture leaves the bar's height free like the keyboard's (`keyboardWillChangeFrame`). Not checked on a device yet: the turn with the keyboard up and down, an iPad with a hardware keyboard (the bar then floats as before).
 - **Numbers in the picture and the status chips** (11.12.2026, the user: "Können wir auch den Graph anzeigen den Desktop und Web hat? Kann man doch Optionen rein machen."): as Matgate's page (`#perf`, `.perf-graph`) and ThixGate (`SessionView.Status.cs`). Einstellungen › Bildschirm and the display panel: Zahlen im Bild Aus / Klein (one line: fps, latency) / Mittel (two lines: frames sent/shown, latency, data rate; the desktop's size, encoder, ms a picture) / Groß (and the last minute as a graph), the corner. What is measured: the pictures this device drew with something new (every protocol); latency ("12 + 30 ms": to Matgate and on to the remote desktop), data rate, encoder, agent ms and the fps limit only where the backend reports them – a session on Matgate (`screen.stats`). A direct RDP or VNC connection (12.12.2026, as ThixGate's `IScreenMeter`: `BytesReceived`, `RoundTrip`): `NetworkStream` counts every byte the engine read and wrote (inside TLS: the plain bytes, not the records) and, once a second, collects a data transfer report of its `NWConnection` – TCP's smoothed round trip of that second (nil when the system says nothing within a second; the report is started anew each time). `ScreenBackend.traffic()` (RDP: `RdpClient.stream`, VNC: `VncClient.line`; nil for Matgate and the demo) → `SessionModel.measure` → the data rate of two looks at the same connection (a reconnect, the TLS 1.2 retry, VeNCrypt's second connection start at zero: no rate across them). No frames sent and no host RTT there – never a guessed value. Tests `TrafficTests` (loopback), `SessionModelTests.testADirectConnectionsBytesGiveTheDataRateAndItsRoundTripTheLatency`. The status line shows chips while live (fps; the latency green < 60 ms, amber < 150, red; the data rate). The overlay is a SwiftUI layer changed once a second: the remote picture is not drawn again for it.
+- **Home** (`HomeView`; 24.12.2026, the owner: "Home ist komisch – warum kann ich da Ordner anlegen, wo legt er an? Warum kann ich bei dem + MatDesk-Server hinzufügen?"):
+  the open sessions as cards, favourites, used last; "+" makes a new connection and nothing else. Folders are made where they show ("Verbindungen"), servers in the settings.
+- **The sign of a kind of connection** (24.12.2026, the owner: "warum haben auf Desktop und Mobile die Verbindungen nicht unterschiedliche, auch farbige Icons wie bei
+  Web?"; `App/Views/ProtocolSign.swift`, the drawings in `Assets/Kinds`): the symbols and colours of Matgate's page (`HtmlViews.Icon`, `--proto-…`) and of MatGate Desktop
+  (`Controls/KindSign`). **Change all three.**
 - **iPad.**
   - `NavigationSplitView`. "Home" first (`HomeView`, also the first tab of the phone); every list of connections shows rows or tiles (`ViewSwitch`, kept in `ConnectionsAs`). Sidebar sections: "Offene Sitzungen", "Favoriten", "Auf diesem Gerät" (folder tree), one section per Matgate account.
   - The detail column shows the tabs in the one line above the active session.
@@ -468,7 +478,7 @@ Sticky modifiers drop after the next key or text. Layout: one scrolling row on i
   - `info.schmoldt.matgate.matgate`, account `<accountId>`: `mgd_` tokens.
   - Never in JSON, UserDefaults, logs or screenshots. Matgate `screen.auth` answers are never stored.
 - **First start.** `WelcomeView` with "Auf diesem Gerät starten" (empty library, no account) and "Mit Matgate anmelden".
-- **Settings.** First section `MatAppHeader(logo: Image("Logo"), name: "MatGate", lines: [version])`, then Matgate accounts, Touch, Tastatur, Zwischenablage, Zertifikate (manage known hosts), Lizenzen.
+- **Settings.** First section `MatAppHeader(logo: Image("Logo"), name: "MatGate", lines: [version])`, then "Server" – ONE list of MatGate and MatDesk servers, as on the desktop (24.12.2026; `Shared/ServerEntry.swift`: a Matgate and a desk account with the same address are one server; nothing stored as such) –, Touch, Tastatur, Zwischenablage, Zertifikate (manage known hosts), Lizenzen.
 
 ---
 
@@ -790,7 +800,8 @@ the split view). The own library's databases and websites (ThixGate's) stay dimm
 A port of MatGate Desktop's connection type "Desk" (`DeskServers.cs`, `MatgateScreen.Desk.cs`, `Models/DeskAccount.cs`, `Pages/DeskPages.cs`):
 
 - **Servers** (`Shared/Desk.swift`, `Shared/DeskAccounts.swift`): a desk server is a MatGate server from 0.66 on or a MatDesk that answers
-  `GET /app/api/desk/info` with `api >= 1`. "Desk-Server hinzufügen" (Einstellungen › Desk, or "+" in Verbindungen) checks the address (https only;
+  `GET /app/api/desk/info` with `api >= 1`. "Server hinzufügen" (Einstellungen › Server; one form for both kinds since 24.12.2026) asks the address what it is – a MatDesk goes
+  on to its browser sign-in, a MatGate to the code, and then offers "Für die Fernwartung anmelden" (the second sign-in: the Desk-API takes only its own token) – (https only;
   plain http only for this device), then signs in. `desk-accounts.json` in the app group; the token in the keychain (`info.schmoldt.matgate.matgate`,
   account `desk:<id>`), never in the file. A 401 signs the account out here (it stays, "Anmelden").
 - **Sign-in** (`App/DeskSignIn.swift`): the Desk-API takes only tokens of the app `thixdesk`, and a desk server hands its one-time code only to a
@@ -798,7 +809,7 @@ A port of MatGate Desktop's connection type "Desk" (`DeskServers.cs`, `MatgateSc
   not take). So the app listens on `http://127.0.0.1:<port>/` (`LoopbackListener`, `NWListener`) while `ASWebAuthenticationSession` shows the
   server's `/app/authorize?client_id=thixdesk&…&code_challenge=…` (PKCE S256); the code comes back to the listener, the session closes, the code and the
   verifier go to `POST /app/api/token`. Not tried against a real server from a device yet.
-- **The library**: every desk server is a section of its own ("MatDesk · desk.example.com"; on the iPad the same items in the sidebar): **Neue
+- **The library**: every desk server is a section of its own ("Support · Fernwartung", below the connections of the same server; on the iPad the same items in the sidebar): **Neue
   Verbindung** (a Desk-ID, nine digits shown 3·3·3; "Steuern"/"Nur ansehen" where the server knows the modes; optionally kept in "Meine Computer"),
   **Warteschlange** with a red count of the waiting QuickDesk hosts (`GET /app/api/desk/sessions`: name, note of the invitation, waiting since, who
   is helping; installed devices below; read again every 10 s while it shows; a tap connects, the context menu "Nur ansehen"), **Meine Computer**

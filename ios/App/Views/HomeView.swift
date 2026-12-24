@@ -14,6 +14,7 @@ struct HomeView: View {
     private static let otherCount = 24
 
     @Environment(AppModel.self) private var model
+    @Environment(LibraryEditor.self) private var editor
     @AppStorage(ConnectionsAs.home) private var tiles = true
     @State private var search = ""
 
@@ -27,19 +28,10 @@ struct HomeView: View {
             } else {
                 if !model.sessions.sessions.isEmpty {
                     Section("Open sessions") {
-                        ForEach(model.sessions.sessions) { session in
-                            Button {
-                                model.sessions.presented = session.id
-                            } label: {
-                                Label {
-                                    Text(verbatim: session.target.name)
-                                        .foregroundStyle(Color.primary)
-                                } icon: {
-                                    Image(systemName: session.target.protocolKind.symbol)
-                                }
-                            }
-                            .accessibilityIdentifier("home.session")
-                        }
+                        SessionCards(manager: model.sessions, compact: true) { model.sessions.presented = $0.id }
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                     }
                 }
 
@@ -76,7 +68,13 @@ struct HomeView: View {
                 ViewSwitch(tiles: $tiles)
             }
             ToolbarItem(placement: .primaryAction) {
-                AddMenu(folderID: nil)
+                // a connection only: a folder has no place on Home, it is made in "Verbindungen"
+                Button {
+                    editor.newConnection()
+                } label: {
+                    Label("New connection", systemImage: "plus")
+                }
+                .accessibilityIdentifier("add")
             }
         }
     }

@@ -251,6 +251,43 @@ final class AppModel {
         }
     }
 
+    // MARK: - servers (Settings › Server: a MatGate and a desk server with the same address are one)
+
+    var servers: [ServerEntry] { ServerEntry.all(matgates: accounts, desks: deskAccounts) }
+
+    func rename(_ server: ServerEntry, to name: String) async {
+        if let matgate = server.matgate { await rename(account: matgate.id, to: name) }
+        if let desk = server.desk { await renameDesk(desk.id, to: name) }
+    }
+
+    func signOut(_ server: ServerEntry) async {
+        if let matgate = server.matgate, matgate.isSignedIn { await signOut(matgate.id) }
+        if let desk = server.desk, desk.isSignedIn { await signOutDesk(desk.id) }
+    }
+
+    func remove(_ server: ServerEntry) async {
+        if let matgate = server.matgate { await remove(account: matgate.id) }
+        if let desk = server.desk { await removeDesk(desk.id) }
+    }
+
+    /// The sign-in for the remote support of a server, in the browser. A server without its desk part gets it now – and loses it again when nobody signed in.
+    func signInDesk(_ server: ServerEntry) async throws {
+        var account = server.desk
+        if account == nil { account = try await addDesk(address: server.serverUrl, name: server.name) }
+        guard let account, let url = account.server else { return }
+        #if DEBUG
+        // the tests have nobody who would answer the browser
+        if DebugHooks.flag("NO_BROWSER") { return }
+        #endif
+        do {
+            let answer = try await DeskSignIn.run(server: url, deviceName: UIDevice.current.name)
+            try await deskSignedIn(account.id, answer: answer)
+        } catch {
+            if server.desk == nil { await removeDesk(account.id) }
+            throw error
+        }
+    }
+
     // MARK: - desk servers (docs/MATGATE.md › 18)
 
     /// Adds a desk server (its address asked now); the sign-in follows.

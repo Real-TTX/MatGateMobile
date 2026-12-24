@@ -169,6 +169,9 @@ final class TerminalModel: Identifiable {
 
     // MARK: - the terminal view (the model's own)
 
+    /// The view when there is one (the first look at a terminal makes it).
+    var existingTerminalView: MatTerminalView? { _terminalView }
+
     /// SwiftTerm's view: the emulator, the screen and the scrollback, the keyboard; the views of the app only show it.
     var terminalView: MatTerminalView {
         if let view = _terminalView { return view }
@@ -705,6 +708,24 @@ final class MatTerminalView: TerminalView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    /// When a finger last meant something on the lines.
+    private var touched = -Double.infinity
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        touched = CACurrentMediaTime()
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+
+    /// The keyboard comes with the bar's button and with a touch on the lines (SwiftTerm does that by itself) – then the button has to know, or its next tap
+    /// does nothing. Nothing else brings it: iOS asks for it after a tap on the paste button too (24.12.2026).
+    @discardableResult
+    override func becomeFirstResponder() -> Bool {
+        guard inputView == nil, let model, !model.keyboardShown else { return super.becomeFirstResponder() }
+        guard CACurrentMediaTime() - touched < 1, super.becomeFirstResponder() else { return false }
+        DispatchQueue.main.async { model.keyboardShown = true }
+        return true
+    }
 
     override func paste(itemProviders: [NSItemProvider]) {
         for provider in itemProviders where provider.canLoadObject(ofClass: NSString.self) {

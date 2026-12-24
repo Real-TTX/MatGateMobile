@@ -12,6 +12,8 @@ struct TerminalScreen: View {
     @State private var askingToClose = false
     @Bindable var model: TerminalModel
     let manager: SessionManager
+    /// The cards of the open sessions are shown: the bar stays.
+    @Binding var showSessions: Bool
     var onLibrary: (() -> Void)?
     var inWindow = false
 
@@ -22,7 +24,6 @@ struct TerminalScreen: View {
     /// The phone's safe area: where the bar goes (its lower edge with the keyboard, which the terminal's size follows).
     @State private var insets = EdgeInsets()
     @State private var hideTask: Task<Void, Never>?
-    @State private var showSessions = false
     /// The keys stay without the keyboard (Settings › Tastatur, the same choice).
     @AppStorage(Preferences.keyBarAlways) private var keyBarAlways = false
 
@@ -96,7 +97,8 @@ struct TerminalScreen: View {
             screen
                 .simultaneousGesture(TapGesture().onEnded { fold() })
                 .padding(.top, strip == .line ? BarStrip.lineHeight : 0)
-            SessionBarStrip(shown: $model.controlsShown, strip: strip, keyboard: insets.bottom > 120, dot: Self.statusColor(model.phase)) { width in
+            SessionBarStrip(shown: $model.controlsShown, strip: strip, keyboard: insets.bottom > 120, dot: Self.statusColor(model.phase),
+                            sessions: SessionSwitchButton(manager: manager, open: $showSessions)) { width in
                 toolButton(model.keyboardShown ? "Hide keyboard" : "Keyboard",
                            systemImage: model.keyboardShown ? "keyboard.chevron.compact.down" : "keyboard", id: "bar.keyboard",
                            kind: model.keyboardShown ? .on : .plain, width: width) {
@@ -137,7 +139,7 @@ struct TerminalScreen: View {
         }
     }
 
-    /// The unfolded bar: the session above – back to the library, its name and state, the others –, below it the terminal's actions, the end last and red.
+    /// The unfolded bar: the session above – back to the library, its name and state –, below it the terminal's actions, the end last and red.
     private var barCard: some View {
         VStack(spacing: 2) {
             HStack(spacing: 0) {
@@ -147,9 +149,6 @@ struct TerminalScreen: View {
                 }
                 statusLine
                 Spacer(minLength: 0)
-                if manager.sessions.count > 1 {
-                    SessionSwitchButton(manager: manager, selected: model.id, open: $showSessions)
-                }
             }
             HStack(spacing: 0) {
                 toolButton("Keys", systemImage: "command", id: "bar.keys", kind: keyBarAlways ? .on : .plain, width: .infinity) {
@@ -365,7 +364,7 @@ struct SessionTabStrip: View {
                                 Text(verbatim: session.target.name)
                                     .lineLimit(1)
                             } icon: {
-                                Image(systemName: session.target.protocolKind.symbol)
+                                ProtocolSign(kind: session.target.protocolKind, size: 22)
                             }
                             .font(.subheadline.weight(isSelected ? .semibold : .regular))
                         }
