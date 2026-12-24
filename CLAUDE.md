@@ -127,7 +127,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   DEBUG `accessibilityValue` "phase=… size=WxH frames=N variety=0.xx … view=WxH" of `sessionScreen`). the session bar (`Session/SessionBar.swift`,
   docs/MATGATE.md › 7: the ONE bar, never hidden – folded `bar.menu`, `bar.keyboard`, `bar.paste`; unfolded also `toLibrary`/`switchSession`/`display`/
   `disconnect` and `bar.keys`/`clipboard`/`pointer`/`wholePicture`/`secureAttention`; `SessionBarHost` over the picture, `SessionBarStrip` beside it around the
-  island; panels `keyPanel` (sticky modifiers in `SessionModel.sticky`) and `ClipboardPanel` – Zum PC / Aufs iPhone / Als Tastendrücke eintippen / the
+  island – a terminal's as well; the SAME bar as Matgate's page on a phone (Matgate `Web/HtmlViews.PhoneBar.cs`, 24.12.2026): change both –; panels `keyPanel` (sticky modifiers in `SessionModel.sticky`) and `ClipboardPanel` – Zum PC / Aufs iPhone / Als Tastendrücke eintippen / the
   session's history –; `BarCustomizeView`); `SessionBarLayout` (`sessionBar.*` defaults). `SessionView` (phone: full screen; iPad: the tabs
   `sessionTabs` in the one line above the session, "In neuem Fenster öffnen"; one view shows a session at a time – `claim`; a window that closes hands it back to the tab on screen; black only behind the picture – painted into
   the safe areas it greyed the light window under iPadOS 26's glass). DEBUG: `MATGATE_DEMO` opens every

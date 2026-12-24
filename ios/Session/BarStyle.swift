@@ -9,8 +9,11 @@ enum BarStyle {
     static let surface = UIColor.secondarySystemGroupedBackground
     /// The iPad's line above the picture.
     static let line = UIColor.secondarySystemBackground
-    /// The folded bar over the picture: only iOS's paste button needs a colour of its own there.
-    static let glass = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.26, alpha: 1) : UIColor(white: 0.97, alpha: 1) }
+    /// The folded bar over the picture: how much of the surface lies on the blurred picture (Matgate's page the same).
+    static let veil = 0.66
+    /// iOS's paste button there has to be opaque – in a bar half transparent as a whole it pastes nothing (tried 24.12.2026) –, so it gets the tone the
+    /// veil comes to over most pictures and hardly shows as a spot.
+    static let glass = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(white: 0.88, alpha: 1) }
 
     static let symbol = Font.system(size: 19, weight: .medium)
     static let spot: CGFloat = 38
@@ -79,5 +82,56 @@ struct SessionDot: View {
         Circle()
             .fill(SessionScreen.statusColor(model.phase, latency: model.meter.latest?.latency))
             .frame(width: 8, height: 8)
+    }
+}
+
+/// Goes to the other open sessions: how many there are, in a small square – as Matgate's page and a phone's browser show it. The list is a small panel, not a
+/// `Menu`: nobody is told when a menu is open, so the bar folded itself after its seconds and took the menu along from under the finger (22.12.2026).
+struct SessionSwitchButton: View {
+    let manager: SessionManager
+    let selected: String
+    @Binding var open: Bool
+
+    var body: some View {
+        Button {
+            open = true
+        } label: {
+            Text(verbatim: "\(manager.sessions.count)")
+                .font(.system(size: 12, weight: .bold).monospacedDigit())
+                .padding(.horizontal, 3)
+                .frame(minWidth: 21, minHeight: 21, maxHeight: 21)
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(lineWidth: 1.8))
+                .fixedSize()
+                .modifier(BarCell())
+        }
+        .buttonStyle(BarButtonStyle())
+        .accessibilityLabel(Text("Switch session"))
+        .accessibilityValue(Text(verbatim: "\(manager.sessions.count)"))
+        .accessibilityIdentifier("switchSession")
+        .popover(isPresented: $open) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(manager.sessions) { session in
+                    Button {
+                        open = false
+                        manager.presented = session.id
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark")
+                                .font(.body.weight(.semibold))
+                                .opacity(session.id == selected ? 1 : 0)
+                            Text(verbatim: session.target.name).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(minWidth: 220, minHeight: BarCell.size)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(session.id == selected ? .isSelected : [])
+                }
+            }
+            .padding(.vertical, 8)
+            .presentationCompactAdaptation(.popover)
+        }
     }
 }

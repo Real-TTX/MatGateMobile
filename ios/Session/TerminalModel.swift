@@ -129,6 +129,8 @@ final class TerminalModel: Identifiable {
 
     /// The on-screen keyboard is wanted.
     var keyboardShown = true
+    /// The phone's bar is unfolded (as `SessionModel.controlsShown`).
+    var controlsShown = false
     /// Which view shows the terminal (one at a time: the terminal view has one superview).
     private(set) var owner: UUID?
     private(set) var ownerChanges = 0
