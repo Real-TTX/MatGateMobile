@@ -79,7 +79,8 @@ scripts/mac-package.sh          swift build/test of a package on the Mac (MAC_PK
 ```
 
 **The contract** is `ios/Packages/MatRemote/Sources/MatRemoteCore/ScreenBackend.swift` (Matgate's `IScreenHost`/`IScreenBackend` in Swift):
-`ScreenBackend` (`connect(host:)`, `run() -> EndReason`, `send(RemoteInput)`, `resize(to:)`, `setClipboard(_:paste:)`, `secureAttention()`,
+`ScreenBackend` (`connect(host:)`, `run() -> EndReason`, `send(RemoteInput)`, `resize(to:)`, `setClipboard(_:paste:)`,
+`setClipboard(files:paste:)`, `setClipboard(picture:paste:)`, `fetchFile(_:to:)`, `setSound(_:)` (false: only a new connection brings it), `secureAttention()`,
 `requestFullUpdate()`, `setQuality(_:)`, `close()`, a `Framebuffer`), `ScreenHost` (`credentials(_:)`, `trust(_:)`, `event(_:)`), `RemoteInput` (the
 browser's `t` = m/b/w/k/u/r: pointer in desktop pixels, one button event, wheel in Windows units, key = set-1 scancode + E0 + X11 keysym + AltGr,
 text, release all), `BackendEvent`, `EndReason`, `ScreenError`. The `Framebuffer` is BGRX top-down; engines write under its lock and mark dirty
@@ -163,8 +164,8 @@ test vectors. What it is (from Matgate's engine):
   (fast-path, bitmaps 32/16 bpp, the few orders, bitmap cache rev2, pointer cache, scancode + Unicode input, horizontal wheel), fast-path in/out.
 - **Pictures**: interleaved RLE, planar, uncompressed bitmaps; orders DstBlt, PatBlt/OpaqueRect, ScrBlt, MemBlt, Mem3Blt, MultiOpaqueRect, glyphs;
   pointers (colour, large, cached) → `BackendEvent.cursor`.
-- **Channels**: cliprdr (text both ways; pictures and files later), drdynvc with **DisplayControl** (live resize when the device turns or a window
-  changes), rdpsnd (16-bit PCM; off by default this round), rdpdr (the empty device list so Windows sends sound; drives not on iOS).
+- **Channels**: cliprdr (text both ways; files and pictures onto the computer, 24.12.2026 – what is copied there comes later), drdynvc with **DisplayControl** (live resize when the device turns or a window
+  changes), rdpsnd (16-bit PCM; asked for at the connect when "Ton" is on), rdpdr (the empty device list so Windows sends sound; drives not on iOS).
 - `RdpBackend`: Matgate's `RdpBackend.cs` – input (`t` m/b/w/k/u/r → mouse, wheel in steps of ±255, scancodes, Unicode or layout scancodes while
   Ctrl/Alt/Win are held), resize through DisplayControl (one request at a time, again after 3 s), Ctrl+Alt+Del, paste = clipboard + Ctrl+V, the
   logon failure asks for the credentials again, the quality "fast" asks for 16 bits.
@@ -372,6 +373,18 @@ transparent"). It took over the phone's toolbar and the small bar of 20.12.2026 
   Strg+V there unless "Danach einfügen" is off – `clipboard.pasteAfter`), "Aufs iPhone"/"Aufs iPad" (the computer's last text onto this device again),
   "Als Tastendrücke eintippen" (`SessionModel.typeText`: text, Enter for a line break, Tab – for a sign-in screen where pasting does not work), and the
   last twelve texts both ways (`clipboardHistory`, memory only, gone with the session).
+- **Anzeige and Zwischenablage, line by line the same as the web app on a phone** (24.12.2026, the owner; Matgate's `HtmlViews.PhoneCards.cs` is the
+  model for order, words and place, the controls are iOS's own). `DisplayPanel`: Auflösung, Skalierung, Qualität, Zahlen im Bild, Ecke, Leiste, Ton
+  (`Preferences.sound`, off; `SoundPlayer`: beside other sound, a cushion of 60 ms, what piles up beyond 0.3 s is left out; RDP connects again to switch
+  it on), Sicherer Bereich, An Tastatur anpassen (`Preferences.keyboardFit`, off: the picture ends where the keyboard begins), Ganzes Bild. The web page has
+  Bildschirm (one of several) and Vollbild besides. `ClipboardPanel`: the paste button takes a picture too (shown in place of the text), "Als Datei",
+  "Datei wählen" (`ClipboardSource`: a copy, read piece by piece) – RDP and sessions on Matgate, not VNC. What was sent or fetched closes the card; a word
+  over the picture says what it does not show itself.
+- **From the computer** (24.12.2026): a picture copied there comes at once, as text does (`BackendEvent.clipboardPicture`, a .bmp or .png; onto the
+  pasteboard as a PNG), files are listed (`.clipboardFiles`) and fetched when asked for (`ScreenBackend.fetchFile`: RDP asks piece by piece, a session on
+  Matgate over `GET /app/api/screen/{id}/clip`, from Matgate 0.100.0 on – `clipFetch` in `screen.ready`). "Aufs iPhone" brings what was copied last: text and
+  pictures, a photo file as a picture, any other file through iOS's share sheet. A photo copied in Explorer is a file, not a picture. The files are there only
+  while nothing else was copied since. UI tests: `MATGATE_DEMO_COPIES=1`, the invented desktop copies the next thing after each text it gets.
 - Why copy and paste "worked badly or not at all" (20.12.2026): the paste control was a small icon in a bar that went with the keyboard, the toolbar's
   paste button hid with the toolbar, and a copy on the computer reached the device without a sign of it. And a real fault of the VNC engine: a server with
   the Extended Clipboard got only "notify" and asked for the text later – the Ctrl+V sent right after it reached a Windows server first, which pasted the

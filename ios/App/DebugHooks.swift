@@ -1,6 +1,8 @@
 #if DEBUG
 import Foundation
 import MatKit
+import MatRemoteCore
+import UIKit
 
 /// The DEBUG hooks of the tests and screenshots (never in a Release build: `scripts/testflight.sh` looks for them in the binary):
 ///   MATGATE_RESET=1      a first start: nothing known, everything added kept in a folder thrown away and in memory
@@ -21,6 +23,25 @@ enum DebugHooks {
         environment["MATGATE_" + name] == "1"
     }
 
+    /// `MATGATE_DEMO_COPIES`: after each text it gets, the invented desktop copies the next of these: a picture, a photo as a file, two documents
+    /// and a folder.
+    static func demoCopies() -> [DemoBackend.Copy] {
+        guard flag("DEMO_COPIES") else { return [] }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 1280, height: 720), format: format).pngData { context in
+            let colours = [UIColor(red: 0.11, green: 0.29, blue: 0.57, alpha: 1).cgColor, UIColor(red: 0.94, green: 0.71, blue: 0.16, alpha: 1).cgColor]
+            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colours as CFArray, locations: nil)!
+            context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 1280, y: 720), options: [])
+        }
+        func document(_ name: String, _ size: Int) -> ClipboardFile { ClipboardFile(name: name, data: Data(repeating: 0x20, count: size)) }
+        return [
+            .picture([UInt8](picture)),
+            .files([(ClipboardFile(name: "IMG_2041.png", data: picture), false)]),
+            .files([(document("Angebot 2026-118.txt", 318_204), false), (document("Baustelle Nord.csv", 48_211), false), (document("Fotos", 0), true)]),
+        ]
+    }
+
     /// A model for the tests, nil without any hook (the app as it runs).
     @MainActor
     static func model() -> AppModel? {
@@ -35,7 +56,7 @@ enum DebugHooks {
             UserDefaults.standard.removeObject(forKey: TerminalModel.fontSizeKey)
             // nor the session bar of an earlier run (its sides, keys and edge)
             for key in [SessionBarLayout.leftKey, SessionBarLayout.rightKey, SessionBarLayout.keysKey, SessionBarLayout.edgeKey, SessionBarLayout.positionKey, Preferences.barPlacement,
-                        Preferences.safeArea, ConnectionsAs.home, ConnectionsAs.library, Folded.key] {
+                        Preferences.safeArea, Preferences.sound, Preferences.keyboardFit, Preferences.pasteAfter, ConnectionsAs.home, ConnectionsAs.library, Folded.key] {
                 UserDefaults.standard.removeObject(forKey: key)
             }
             let folder = throwaway()

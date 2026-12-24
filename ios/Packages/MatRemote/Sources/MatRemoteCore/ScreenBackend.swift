@@ -95,6 +95,9 @@ public struct BackendCapabilities: OptionSet, Sendable, Hashable {
     /// Only watching: no input goes through (a session on Matgate with "Nur lesen").
     public static let watchOnly = BackendCapabilities(rawValue: 16)
     public static let secureAttention = BackendCapabilities(rawValue: 32)
+    /// Files and pictures of this device reach the other computer's clipboard.
+    public static let clipboardFiles = BackendCapabilities(rawValue: 64)
+    public static let clipboardPictures = BackendCapabilities(rawValue: 128)
 }
 
 public struct SessionStats: Sendable, Equatable {
@@ -126,6 +129,10 @@ public enum BackendEvent: Sendable, Equatable {
     case pointerMoved(x: Int, y: Int)
     /// Text on the remote clipboard.
     case clipboardText(String)
+    /// A picture on the remote clipboard, as a file (.bmp or .png).
+    case clipboardPicture([UInt8])
+    /// Files on the remote clipboard: `fetchFile` brings one here. They are there until the next clipboard event.
+    case clipboardFiles([RemoteClipFile])
     case capabilities(BackendCapabilities)
     /// A state worth a line in the view ("clipfailed", "nosound", …) with an optional message.
     case status(String, message: String?)
@@ -179,6 +186,9 @@ public struct ScreenError: Error, Sendable, Equatable, CustomStringConvertible {
     public var tlsStatus: Int32?
     public init(_ kind: Kind, _ message: String, tlsStatus: Int32? = nil) { self.kind = kind; self.message = message; self.tlsStatus = tlsStatus }
     public var description: String { message }
+
+    /// A file of the remote clipboard that is no longer there.
+    public static let fileGone = ScreenError(.other, "This file is no longer on the remote clipboard.")
 }
 
 public protocol ScreenHost: AnyObject, Sendable {
@@ -205,6 +215,13 @@ public protocol ScreenBackend: AnyObject, Sendable {
     func resize(to size: PixelSize)
     /// Puts text on the remote clipboard; `paste`: and presses Ctrl+V.
     func setClipboard(_ text: String, paste: Bool)
+    /// The same with files (`.clipboardFiles`) and with a picture (`.clipboardPictures`).
+    func setClipboard(files: [ClipboardFile], paste: Bool)
+    func setClipboard(picture: ClipboardPicture, paste: Bool)
+    /// Brings a file of the remote clipboard (`.clipboardFiles`) to `url`. Throws ScreenError, also when something else was copied there meanwhile.
+    func fetchFile(_ file: RemoteClipFile, to url: URL) async throws
+    /// The other computer's sound on or off; false: this connection cannot switch it on, a new one can (RDP asks for it when it connects).
+    @discardableResult func setSound(_ on: Bool) -> Bool
     /// Ctrl+Alt+Del.
     func secureAttention()
     /// Asks for the whole picture again (after the app comes back).
@@ -219,6 +236,10 @@ public protocol ScreenBackend: AnyObject, Sendable {
 public extension ScreenBackend {
     func requestFullUpdate() {}
     func setQuality(_ quality: Quality) {}
+    func setClipboard(files: [ClipboardFile], paste: Bool) {}
+    func setClipboard(picture: ClipboardPicture, paste: Bool) {}
+    func fetchFile(_ file: RemoteClipFile, to url: URL) async throws { throw ScreenError.fileGone }
+    @discardableResult func setSound(_ on: Bool) -> Bool { true }
     /// What the connection carried and its round trip (a direct RDP or VNC connection: `NetworkStream`); nil where the backend does not
     /// count (Matgate reports `.stats` itself, the demo invents none).
     func traffic() async -> Traffic? { nil }

@@ -7,13 +7,17 @@ import MatRemoteCore
 /// 4-byte header length, a JSON header and a payload); the picture comes as "screen.tiles" – pieces of the screen, BGRX rows in zlib – each
 /// acknowledged at once, which paces Matgate. Keys and pointer go as "screen.input" in the engine's own form; for a connection the user may only
 /// watch, Matgate passes nothing on (and this backend sends nothing). Matgate asks for a login it does not have ("screen.auth"): the answer goes to
-/// Matgate, never into the app's keychain. The clipboard as text both ways; the quality and the size change while it runs ("screen.config").
-/// Sound is not asked for this round. The session ends with the socket.
+/// Matgate, never into the app's keychain. The clipboard goes both ways: text at once, pictures and files to the remote desktop in pieces
+/// ("screen.clip.begin" … "screen.clip.end"), pictures from there at once too, files when they are fetched (over HTTP, `fetchFile`);
+/// the quality and the size change while it runs ("screen.config"), the sound comes when it is asked for ("screen.audio"). The session ends with the socket.
 public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
     public let name = "matgate"
     public let framebuffer = Framebuffer()
     public let url: URL
     let channel: ScreenChannel
+    /// The device token, for what does not go over the socket (a file copied over there).
+    private let token: String
+    private let download: @Sendable (URLRequest) async throws -> (URL, URLResponse)
     let lock = NSLock()
     private let configQueue = DispatchQueue(label: "info.schmoldt.matgate.screen-config")
 
@@ -27,6 +31,13 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
     private var closing = false
     private var _watchOnly = false
     private var _colours = 0
+    /// What Matgate said this session takes (screen.ready): files, how a picture ("dib", "png" or "none"), whether it has sound.
+    private var _files = false
+    private var _pictures = "none"
+    private var _sound = false
+    /// The session's name at Matgate when files copied over there can be fetched (screen.ready's clipFetch), else empty.
+    private var _fetchSession = ""
+    private var soundWanted = false
     private var _received: Int64 = 0
     private var authCancelled = false
     private var fit: PixelSize
@@ -49,12 +60,15 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
                             fit: PixelSize) {
         let url = Self.screenURL(server: server, connection: connection, quality: quality, resolution: resolution,
                                  fitWidth: fit.width, fitHeight: fit.height)
-        self.init(url: url, channel: WebSocketChannel(url: url, token: token), fit: fit)
+        self.init(url: url, channel: WebSocketChannel(url: url, token: token), fit: fit, token: token)
     }
 
     /// Over any channel (the tests' fake).
-    public init(url: URL, channel: ScreenChannel, fit: PixelSize = .zero, desk: DeskOptions? = nil) {
+    public init(url: URL, channel: ScreenChannel, fit: PixelSize = .zero, desk: DeskOptions? = nil, token: String = "",
+                download: @escaping @Sendable (URLRequest) async throws -> (URL, URLResponse) = { try await files.download(for: $0) }) {
         self.url = url
+        self.token = token
+        self.download = download
         self.channel = channel
         self.fit = fit
         self.desk = desk
@@ -97,7 +111,14 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
 
     /// Under the lock.
     var currentCapabilities: BackendCapabilities {
-        desk == nil ? Self.capabilities(watchOnly: _watchOnly) : DeskScreen.capabilities(watching: deskMode == DeskModes.view)
+        if desk != nil { return DeskScreen.capabilities(watching: deskMode == DeskModes.view) }
+        var capabilities = Self.capabilities(watchOnly: _watchOnly)
+        if _sound { capabilities.insert(.sound) }
+        if !_watchOnly {
+            if _files { capabilities.insert(.clipboardFiles) }
+            if _pictures != "none" { capabilities.insert(.clipboardPictures) }
+        }
+        return capabilities
     }
 
     /// Under the lock: a desk session that only watches sends nothing to the other computer.
@@ -235,6 +256,94 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
         post("screen.clip.set", ["kind": "text", "paste": .bool(paste)], payload: Array(text.utf8))
     }
 
+    /// The bytes of one piece of a file (Matgate's page: CHUNK).
+    static let filePiece = 192 * 1024
+
+    public func setClipboard(files: [ClipboardFile], paste: Bool) {
+        guard !files.isEmpty, lock.withLock({ _files }) else { return }
+        upload(files, kind: "files", paste: paste)
+    }
+
+    public func setClipboard(picture: ClipboardPicture, paste: Bool) {
+        switch lock.withLock({ _pictures }) {
+        case "dib": upload([ClipboardFile(name: "image.dib", data: Data(picture.dib()))], kind: "image", paste: paste)
+        case "none": break
+        default: upload([ClipboardFile(name: "Bild.png", data: picture.png)], kind: "image", paste: paste)
+        }
+    }
+
+    /// The files in pieces, each once the network took the one before.
+    private func upload(_ files: [ClipboardFile], kind: String, paste: Bool) {
+        guard desk == nil, lock.withLock({ ready && !_watchOnly && endReason == nil }) else { return }
+        let id = ScreenJSON.string(UUID().uuidString.lowercased())
+        Task { [weak self] in
+            await self?.postAndWait("screen.clip.begin", ["id": id, "kind": .string(kind), "paste": .bool(paste), "files": .array(files.map {
+                .object(["name": .string($0.name), "size": .int(Int64($0.data.count))])
+            })])
+            for (index, file) in files.enumerated() {
+                var offset = 0
+                while offset < file.data.count {
+                    guard let self, !self.over else { return }
+                    let from = file.data.startIndex + offset
+                    let piece = [UInt8](file.data[from..<min(file.data.endIndex, from + Self.filePiece)])
+                    await self.postAndWait("screen.clip.chunk", ["id": id, "index": .int(Int64(index)), "offset": .int(Int64(offset))], payload: piece)
+                    offset += piece.count
+                }
+            }
+            await self?.postAndWait("screen.clip.end", ["id": id])
+        }
+    }
+
+    /// Without cookies or a cache that outlive the app.
+    public static let files = URLSession(configuration: .ephemeral)
+
+    /// The address of a copied file: the session's own, over http(s), with "/clip".
+    static func clipURL(_ screen: URL, session: String, file: RemoteClipFile) -> URL? {
+        guard var components = URLComponents(url: screen, resolvingAgainstBaseURL: false) else { return nil }
+        components.scheme = components.scheme?.lowercased() == "wss" ? "https" : "http"
+        components.percentEncodedPath += "/clip"
+        components.queryItems = [URLQueryItem(name: "session", value: session), URLQueryItem(name: "token", value: file.token),
+                                 URLQueryItem(name: "index", value: String(file.index))]
+        return components.url
+    }
+
+    public func fetchFile(_ file: RemoteClipFile, to url: URL) async throws {
+        let session = lock.withLock { endReason == nil ? _fetchSession : "" }
+        guard !session.isEmpty, !file.isDirectory, let address = Self.clipURL(self.url, session: session, file: file) else { throw ScreenError.fileGone }
+        var request = URLRequest(url: address, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        let (place, response) = try await download(request)
+        // Matgate says 404 when the file is no longer there; a transfer that ends early is an error of the download.
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            try? FileManager.default.removeItem(at: place)
+            throw ScreenError.fileGone
+        }
+        try? FileManager.default.removeItem(at: url)
+        try FileManager.default.moveItem(at: place, to: url)
+    }
+
+    private var over: Bool { lock.withLock { endReason != nil } }
+
+    private func postAndWait(_ op: String, _ data: [String: ScreenJSON], payload: [UInt8] = []) async {
+        if over { return }
+        await channel.sendAndWait(ScreenWire.encode(op, data, payload: payload))
+    }
+
+    /// Matgate sends the sound only while it is asked for; asked before the session is there, it goes with screen.ready.
+    @discardableResult public func setSound(_ on: Bool) -> Bool {
+        let ask: Bool = lock.withLock {
+            guard soundWanted != on else { return false }
+            soundWanted = on
+            return ready && _sound
+        }
+        if ask { postSound(on) }
+        return true
+    }
+
+    private func postSound(_ on: Bool) {
+        post("screen.audio", on ? ["on": true, "codec": "pcm"] : ["on": false])
+    }
+
     public func secureAttention() {
         guard lock.withLock({ ready && !_watchOnly && !watchingDesk && endReason == nil }) else { return }
         post("screen.sas", [:])
@@ -317,22 +426,27 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
         case "screen.ready":
             let watchOnly = data.flag("watchOnly")
             let resized = TileDecoder.allocate(framebuffer, width: data.number("width"), height: data.number("height"))
-            let (waiter, fitLater): (CheckedContinuation<Void, Error>?, PixelSize?) = lock.withLock {
+            let (waiter, fitLater, sound): (CheckedContinuation<Void, Error>?, PixelSize?, Bool) = lock.withLock {
                 _watchOnly = watchOnly
                 _colours = data.number("colours")
+                _files = data.flag("clipFiles")
+                _pictures = data.text("clipImage") ?? "none"
+                _sound = data.flag("audio")
+                _fetchSession = data.flag("clipFetch") ? data.text("session") ?? "" : ""
                 ready = true
                 let waiter = readyWaiter
                 readyWaiter = nil
                 let fitLater = pendingFit
                 pendingFit = nil
                 if let fitLater { fit = fitLater }
-                return (waiter, fitLater)
+                return (waiter, fitLater, _sound && soundWanted)
             }
             if let resized { emit(.resized(resized)) }
             emit(.capabilities(lock.withLock { currentCapabilities }))
             if desk != nil { setDeskPhase(.open) }
             waiter?.resume()
             if let fitLater { postFit(fitLater) }
+            if sound { postSound(true) }
         case "screen.monitor":
             if let resized = TileDecoder.allocate(framebuffer, width: data.number("width"), height: data.number("height")) {
                 emit(.resized(resized))
@@ -373,8 +487,17 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
                                      hostRttMs: data["hostRtt"]?.number, agentMs: data["agentMs"]?.number, encoder: data.text("encoder"),
                                      fpsLimit: data["fpsLimit"]?.number)))
         case "screen.clip":
-            if data.text("kind") == "text" {
-                emit(.clipboardText(String(decoding: message.payload, as: UTF8.self)))
+            switch data.text("kind") {
+            case "text": emit(.clipboardText(String(decoding: message.payload, as: UTF8.self)))
+            case "image" where !message.payload.isEmpty: emit(.clipboardPicture(message.payload))
+            case "files" where !lock.withLock({ _fetchSession.isEmpty }):
+                let token = data.text("token") ?? ""
+                emit(.clipboardFiles((data["files"]?.items ?? []).enumerated().map { index, item in
+                    let file = item.fields ?? [:]
+                    return RemoteClipFile(token: token, index: index, name: file.text("name") ?? "", size: file["size"]?.integer ?? -1,
+                                          isDirectory: file.flag("folder"))
+                }))
+            default: break
             }
         case "screen.auth":
             answer(data)

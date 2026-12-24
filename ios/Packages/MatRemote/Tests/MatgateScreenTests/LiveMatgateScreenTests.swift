@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import XCTest
 @testable import MatgateScreen
@@ -123,6 +124,73 @@ final class LiveMatgateScreenTests: XCTestCase {
             backend.framebuffer.frames > 1 && backend.framebuffer.varietyShare() > 0.02
         }
         print("live: asked \(host.asked.count)x, picture \(state(backend, host))")
+    }
+
+    /// Files copied on the remote desktop come through Matgate (GET …/clip): whole, only with the device's token, only while they lie there.
+    func testAFileCopiedThereIsFetchedThroughMatgate() async throws {
+        let live = try live()
+        let host = RecordingHost(answer: nil)
+        let backend = MatgateScreenBackend(server: live.server, connection: live.connection, token: live.token, fit: PixelSize(width: 1024, height: 768))
+        try await backend.connect(host: host)
+        let running = Task { await backend.run() }
+        defer { backend.close() }
+        try await waitUntil("a picture", timeout: 30, state: { self.state(backend, host) }) { backend.framebuffer.varietyShare() > 0.02 }
+        try await Task.sleep(nanoseconds: 2_000_000_000)
+        backend.send(.move(x: 200, y: 150))
+        backend.send(.button(.left, down: true))
+        backend.send(.button(.left, down: false))
+        func types(_ line: String) async throws {
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            backend.send(.text(line))
+            for down in [true, false] { backend.send(.key(scancode: 0x1C, extended: false, keysym: 0xFF0D, down: down)) }
+        }
+        try await types("mkdir -p /tmp/g && cd /tmp/g && head -c 1500321 /dev/urandom > b.bin && md5sum b.bin | cut -c1-32 | tr -d '\\n' | xclip -i -selection clipboard")
+        var sum = ""
+        try await waitUntil("the sum", timeout: 20) {
+            for case .clipboardText(let text) in host.events { sum = text }
+            return sum.count == 32
+        }
+        try await types("printf 'copy\\nfile:///tmp/g/b.bin' | xclip -i -selection clipboard -t x-special/gnome-copied-files")
+        var files: [RemoteClipFile] = []
+        try await waitUntil("the list", timeout: 20) {
+            for case .clipboardFiles(let list) in host.events { files = list }
+            return !files.isEmpty
+        }
+        let file = try XCTUnwrap(files.first)
+        XCTAssertEqual([file.fileName, String(file.size)], ["b.bin", "1500321"])
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent("live-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: target) }
+        try await backend.fetchFile(file, to: target)
+        XCTAssertEqual(Insecure.MD5.hash(data: try Data(contentsOf: target)).map { String(format: "%02x", $0) }.joined(), sum)
+
+        // another list's name, a wrong token, no token
+        do {
+            try await backend.fetchFile(RemoteClipFile(token: "x", index: 0, name: "b.bin", size: 1), to: target)
+            XCTFail("not the files that lie there")
+        } catch {
+            XCTAssertEqual(error as? ScreenError, .fileGone)
+        }
+        let ready = try XCTUnwrap(MatgateScreenBackend.clipURL(backend.url, session: "0", file: file))
+        for (token, status) in [("mgd_x", 401), (live.token, 404)] {
+            var request = URLRequest(url: ready)
+            request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+            let (_, response) = try await MatgateScreenBackend.files.data(for: request)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, status)
+        }
+
+        // a picture comes by itself
+        let rgba: [UInt8] = (0..<(60 * 40)).flatMap { (at: Int) -> [UInt8] in [UInt8(at & 255), 9, 77, 255] }
+        let picture = try XCTUnwrap(ClipboardPicture(width: 60, height: 40, rgba: rgba, png: Data()))
+        backend.setClipboard(picture: picture, paste: false)
+        try await types("xclip -o -selection clipboard -t image/bmp > p.bmp; xclip -i -selection clipboard -t image/bmp p.bmp")
+        var came: [UInt8] = []
+        try await waitUntil("the picture", timeout: 20) {
+            for case .clipboardPicture(let bytes) in host.events { came = bytes }
+            return !came.isEmpty
+        }
+        XCTAssertEqual(came.suffix(60 * 40 * 4), picture.dib().suffix(60 * 40 * 4))
+        backend.close()
+        _ = await running.value
     }
 
     func testAWrongTokenIsSignedOutAndAnUnknownConnectionIsNotFound() async throws {
