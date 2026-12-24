@@ -57,6 +57,8 @@ struct SessionScreen: View {
     @AppStorage(Preferences.perfSize) private var perfSize = PerfSize.off.rawValue
     @AppStorage(Preferences.perfCorner) private var perfCorner = PerfCorner.topLeft.rawValue
 
+    /// The picture makes room for the on-screen keyboard.
+    @AppStorage(Preferences.keyboardFit) private var keyboardFit = false
     /// The session bar over the picture or beside it.
     @AppStorage(Preferences.barPlacement) private var barPlacement = ""
     @State private var bar = SessionBarState()
@@ -154,6 +156,7 @@ struct SessionScreen: View {
             // the keyboard never shrinks the picture (the input view knows what it covers); the rest of the safe area as chosen – never the side
             // the bar beside the picture sits at
             screen
+                .modifier(KeyboardLift(top: keyboardFit ? model.keyboardTop : nil))
                 .padding(.top, placement == .beside && strip == .line ? BarStrip.lineHeight : 0)
                 .ignoresSafeArea(.keyboard)
                 .ignoresSafeArea(.container, edges: safeArea ? [] : placement == .beside ? strip.free : .all)
@@ -279,6 +282,7 @@ struct SessionScreen: View {
             // docs/MATGATE.md › 8). The split view's detail reaches the bottom edge already: the safe area setting is the phone's.
             ZStack {
                 screen
+                    .modifier(KeyboardLift(top: keyboardFit ? model.keyboardTop : nil))
                     .ignoresSafeArea(.keyboard)
                     .overlay(alignment: (PerfCorner(rawValue: perfCorner) ?? .topLeft).alignment) {
                         perfOverlay?.padding(8).padding(.top, perfTop)
@@ -420,8 +424,7 @@ struct SessionScreen: View {
             .padding(24)
     }
 
-    /// The display: a small panel (as the dialog of Matgate's page) – quality, resolution and, fitting the window, the scale in steps and on a
-    /// slider; the numbers in the picture and their corner; the safe area (the phone); "the whole picture". A panel, not a menu: the bar stays while it is open (hiding the bar closed a menu under the finger).
+    /// The display: a small panel (`DisplayPanel`). A panel, not a menu: the bar stays while it is open (hiding the bar closed a menu under the finger).
     private func displayMenu(width: CGFloat = BarCell.size) -> some View {
         Button {
             showDisplay = true
@@ -434,7 +437,8 @@ struct SessionScreen: View {
         .accessibilityLabel(Text("Display"))
         .accessibilityIdentifier("display")
         .popover(isPresented: $showDisplay) {
-            DisplayPanel(model: model, phone: phone, barPlacement: $barPlacement, safeArea: $safeArea, perfSize: $perfSize, perfCorner: $perfCorner) { showDisplay = false }
+            DisplayPanel(model: model, phone: phone, barPlacement: $barPlacement, safeArea: $safeArea, perfSize: $perfSize, perfCorner: $perfCorner,
+                         keyboardFit: $keyboardFit) { showDisplay = false }
                 .presentationCompactAdaptation(.popover)
                 // on the glass alone the picture shone through the words
                 .presentationBackground(.thickMaterial)
@@ -635,17 +639,17 @@ struct SessionScreen: View {
 
     static func qualityName(_ quality: Quality) -> Text {
         switch quality {
-        case .auto: return Text("Automatic")
+        case .auto: return Text("Smooth")
         case .medium: return Text("Medium")
-        case .low: return Text("Low (slow networks)")
-        case .fast: return Text("Fast (16 bits)")
+        case .low: return Text("Low data")
+        case .fast: return Text("Fastest response")
         }
     }
 
     static func resolutionName(_ resolution: String) -> Text {
         switch resolution {
         case "auto": return Text("Fit to window")
-        case "native": return Text("The computer's")
+        case "native": return Text("As on the machine")
         default: return Text(verbatim: resolution.replacingOccurrences(of: "x", with: " × "))
         }
     }
@@ -675,8 +679,9 @@ struct SessionCanvasView: UIViewRepresentable {
     }
 }
 
-/// The panel of the display (as Matgate's dialog): quality, resolution, the scale of "fit to window" (steps 50–200 %, a slider 25–300 %, as
-/// Matgate's page), the numbers in the picture and their corner, the safe area (the phone), the whole picture.
+/// The panel of the display, line by line the same as Matgate's page on a phone (its HtmlViews.PhoneCards.cs; owner 24.12.2026): resolution, the scale of
+/// "fit to window" (a slider 25–300 %, steps 50–200 %), quality, the numbers in the picture and their corner, the bar, the sound, the safe area (the phone),
+/// the keyboard's room, the whole picture.
 struct DisplayPanel: View {
     let model: SessionModel
     let phone: Bool
@@ -684,6 +689,7 @@ struct DisplayPanel: View {
     @Binding var safeArea: Bool
     @Binding var perfSize: String
     @Binding var perfCorner: String
+    @Binding var keyboardFit: Bool
     let done: () -> Void
     @State private var slider: Double = 100
 
@@ -699,14 +705,7 @@ struct DisplayPanel: View {
     }
 
     private var rows: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            row("Quality", systemImage: "speedometer", id: "quality") {
-                Picker(selection: Binding(get: { model.quality }, set: { model.setQuality($0) })) {
-                    ForEach(Quality.allCases, id: \.self) { quality in
-                        SessionScreen.qualityName(quality).tag(quality)
-                    }
-                } label: { EmptyView() }
-            }
+        VStack(alignment: .leading, spacing: 2) {
             row("Resolution", systemImage: "aspectratio", id: "resolution") {
                 Picker(selection: Binding(get: { model.resolution }, set: { model.setResolution($0) })) {
                     ForEach(resolutions, id: \.self) { resolution in
@@ -716,7 +715,7 @@ struct DisplayPanel: View {
             }
 
             if model.resolution == "auto" {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Label("Scale", systemImage: "plus.magnifyingglass")
                         Spacer()
@@ -725,6 +724,7 @@ struct DisplayPanel: View {
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("scaleValue")
                     }
+                    .frame(minHeight: Self.line)
                     Slider(value: $slider, in: 25...300, step: 5) { editing in
                         if !editing { model.setScale(Int(slider)) }
                     }
@@ -742,6 +742,14 @@ struct DisplayPanel: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .padding(.bottom, 8)
+            }
+            row("Quality", systemImage: "speedometer", id: "quality") {
+                Picker(selection: Binding(get: { model.quality }, set: { model.setQuality($0) })) {
+                    ForEach(Quality.allCases, id: \.self) { quality in
+                        SessionScreen.qualityName(quality).tag(quality)
+                    }
+                } label: { EmptyView() }
             }
             row("Numbers in the picture", systemImage: "chart.xyaxis.line", id: "perfSize") {
                 Picker(selection: $perfSize) {
@@ -764,22 +772,42 @@ struct DisplayPanel: View {
                     ForEach(BarPlacement.allCases, id: \.self) { Text($0.title).tag($0) }
                 } label: { EmptyView() }
             }
+            if model.capabilities.contains(.sound) {
+                Toggle(isOn: Binding(get: { model.soundOn }, set: { model.setSound($0) })) {
+                    Label("Sound", systemImage: "speaker.wave.2")
+                }
+                .frame(minHeight: Self.line)
+                .accessibilityIdentifier("soundToggle")
+            }
             if phone {
                 Toggle(isOn: $safeArea) {
                     Label("Safe area", systemImage: "rectangle.inset.filled")
                 }
+                .frame(minHeight: Self.line)
                 .accessibilityIdentifier("safeAreaToggle")
             }
+            Toggle(isOn: $keyboardFit) {
+                Label("Fit to the keyboard", systemImage: "keyboard")
+            }
+            .frame(minHeight: Self.line)
+            .accessibilityIdentifier("keyboardFitToggle")
             Button {
                 model.resetZoom()
                 done()
             } label: {
                 Label("Whole picture", systemImage: "arrow.down.right.and.arrow.up.left")
+                    .frame(maxWidth: .infinity, minHeight: Self.line, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .accessibilityIdentifier("wholePicture")
         }
-        .padding(20)
+        .labelStyle(PanelLabelStyle())
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
     }
+
+    /// The height of a line, whatever it holds.
+    private static let line: CGFloat = 38
 
     private func row<Content: View>(_ title: LocalizedStringKey, systemImage: String, id: String, @ViewBuilder _ content: () -> Content) -> some View {
         // one line each: a value that wrapped made the panel higher than the popover asked for, cut off above and below
@@ -794,11 +822,22 @@ struct DisplayPanel: View {
                 .padding(.trailing, -12)
                 .accessibilityIdentifier(id)
         }
+        .frame(minHeight: Self.line)
     }
 
     private var resolutions: [String] {
         let all = ConnectionForm.resolutions
         return all.contains(model.resolution) ? all : all + [model.resolution]
+    }
+}
+
+/// The signs of the panel's lines in a column of their own, the names below each other.
+private struct PanelLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 10) {
+            configuration.icon.frame(width: 24)
+            configuration.title
+        }
     }
 }
 

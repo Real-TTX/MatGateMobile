@@ -92,6 +92,8 @@ final class SessionModel: Identifiable, ScreenHost {
     /// The quality and resolution of this session (from the connection; changed in the toolbar).
     private(set) var quality: Quality
     private(set) var resolution: String
+    /// The computer's sound comes out of this device (`Preferences.sound`: kept for the next session).
+    private(set) var soundOn: Bool
     /// The scale of "fit to window" (`resolution` "auto"), as Matgate's page (`matgate.screen.scale.<id>`, 25–300 %): 100 = one pixel of the
     /// computer per point of this screen, 50 = a desktop twice as large shown smaller, 150 = a smaller one shown larger. Kept per connection on this
     /// device; the default 50 % on a phone, 100 % on a tablet (as Matgate's page).
@@ -147,6 +149,8 @@ final class SessionModel: Identifiable, ScreenHost {
     /// nobody, it went with the end of `connect`, and everything such a backend said later was lost – the desktop's new size (a turned phone
     /// kept the old shape), the cursor, the PC's clipboard (21.12.2026).
     @ObservationIgnored private var backendHost: SessionHost?
+    /// The loudspeaker, made with the first sound.
+    @ObservationIgnored private var speaker: SoundOutput?
 
     init(target: SessionTarget, context: SessionContext) {
         self.target = target
@@ -172,6 +176,7 @@ final class SessionModel: Identifiable, ScreenHost {
         let screen = context.screenSize()
         self.quality = quality
         self.resolution = resolution
+        self.soundOn = context.defaults.bool(forKey: Preferences.sound)
         let saved = context.defaults.integer(forKey: Self.scaleKey(target))
         self.scale = saved > 0 ? Self.clampScale(saved) : Self.defaultScale(screenWidth: screen.width, screenHeight: screen.height)
         self.pointerMode = mode ?? PointerMode.defaultMode(screenWidth: screen.width, screenHeight: screen.height)
@@ -345,6 +350,7 @@ final class SessionModel: Identifiable, ScreenHost {
         answerCredentials(nil)
         answerCertificate(.cancel)
         backend?.close()
+        speaker?.stop()
         if phase != .ended {
             endReason = .userClosed
             phase = .ended
@@ -449,6 +455,7 @@ final class SessionModel: Identifiable, ScreenHost {
         }
         capabilities = backend.capabilities
         phase = .live
+        if soundOn { backend.setSound(true) }
         if resume {
             backend.requestFullUpdate()
         }
@@ -476,6 +483,7 @@ final class SessionModel: Identifiable, ScreenHost {
             request.quality = quality
             request.resolution = resolution
             request.ignoreCertificate = connection.ignoreCertificate
+            request.sound = soundOn
             return request
         case .matgate:
             guard let account = target.matgateAccountID, let connection = target.matgateConnectionID else {
@@ -510,6 +518,7 @@ final class SessionModel: Identifiable, ScreenHost {
     }
 
     private func end(_ reason: EndReason) {
+        speaker?.stop()
         endReason = reason
         phase = .ended
         runner = nil
@@ -550,6 +559,16 @@ final class SessionModel: Identifiable, ScreenHost {
         } else {
             restart()
         }
+    }
+
+    /// "Ton": at once where the connection carries it, else with a new connection (RDP asks for the sound when it connects).
+    func setSound(_ on: Bool) {
+        guard on != soundOn else { return }
+        soundOn = on
+        context.defaults.set(on, forKey: Preferences.sound)
+        if !on { speaker?.stop() }
+        guard let backend, phase == .live else { return }
+        if !backend.setSound(on) { restart() }
     }
 
     /// Another scale of "fit to window": the desktop gets the size of the view at that scale (a new connection where the engine cannot resize).
@@ -624,6 +643,20 @@ final class SessionModel: Identifiable, ScreenHost {
         guard !isWatchOnly, phase == .live, !text.isEmpty else { return }
         backend?.setClipboard(text, paste: paste)
         remember(ClipboardItem(text: text, toComputer: true))
+    }
+
+    /// Files and pictures of this device can go onto the computer's clipboard.
+    var canSendFiles: Bool { !isWatchOnly && capabilities.contains(.clipboardFiles) }
+    var canSendPictures: Bool { !isWatchOnly && capabilities.contains(.clipboardPictures) }
+
+    func sendClipboard(files: [ClipboardFile], paste: Bool) {
+        guard canSendFiles, phase == .live, !files.isEmpty else { return }
+        backend?.setClipboard(files: files, paste: paste)
+    }
+
+    func sendClipboard(picture: ClipboardPicture, paste: Bool) {
+        guard canSendPictures, phase == .live else { return }
+        backend?.setClipboard(picture: picture, paste: paste)
     }
 
     /// The bar's paste button: this device's text onto the computer's clipboard and Strg+V there; a session without a clipboard gets it typed.
@@ -779,6 +812,7 @@ final class SessionModel: Identifiable, ScreenHost {
     /// The app went to the background: keys and buttons let go, nothing drawn.
     func enterBackground() {
         backend?.send(.releaseAll)
+        speaker?.stop()
         renderingPaused = true
     }
 
@@ -956,7 +990,12 @@ final class SessionModel: Identifiable, ScreenHost {
         case .stats(let value):
             stats = value
             statsAt = Date()
-        case .audio, .log:
+        case .audio(let pcm, let rate, let channels):
+            guard soundOn, phase == .live, !renderingPaused else { return }
+            let speaker = speaker ?? context.makeSound()
+            self.speaker = speaker
+            speaker.play(pcm: pcm, rate: rate, channels: channels)
+        case .log:
             break
         }
     }

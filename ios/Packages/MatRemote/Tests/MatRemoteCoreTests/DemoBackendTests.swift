@@ -34,7 +34,7 @@ final class DemoBackendTests: XCTestCase {
         XCTAssertEqual(backend.name, "demo")
         XCTAssertEqual(backend.framebuffer.size, PixelSize(width: 1280, height: 800))
         XCTAssertTrue(host.events.contains(.resized(PixelSize(width: 1280, height: 800))))
-        XCTAssertTrue(host.events.contains(.capabilities([.canResize, .clipboardText])))
+        XCTAssertTrue(host.events.contains(.capabilities([.canResize, .clipboardText, .clipboardFiles, .clipboardPictures, .sound])))
         XCTAssertGreaterThan(backend.framebuffer.varietyShare(), 0.3, "a picture, not one colour")
         XCTAssertGreaterThan(backend.framebuffer.frames, 0)
         // The window is white, the taskbar dark.

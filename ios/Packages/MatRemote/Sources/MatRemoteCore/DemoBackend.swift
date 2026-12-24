@@ -8,7 +8,7 @@ import Foundation
 public final class DemoBackend: ScreenBackend, @unchecked Sendable {
     public let name = "demo"
     public let framebuffer = Framebuffer()
-    public var capabilities: BackendCapabilities { [.canResize, .clipboardText] }
+    public var capabilities: BackendCapabilities { [.canResize, .clipboardText, .clipboardFiles, .clipboardPictures, .sound] }
 
     public static let defaultSize = PixelSize(width: 1280, height: 800)
     public static let minSize = PixelSize(width: 320, height: 240)
@@ -141,6 +141,15 @@ public final class DemoBackend: ScreenBackend, @unchecked Sendable {
             if paste { for scalar in text.unicodeScalars { append(scalar) } }
         }
         if paste { drawWindow() }
+    }
+
+    /// The names of the files: the demo keeps nothing of them.
+    public func setClipboard(files: [ClipboardFile], paste: Bool) {
+        lock.withLock { clipboard = files.map(\.name).joined(separator: ", ") }
+    }
+
+    public func setClipboard(picture: ClipboardPicture, paste: Bool) {
+        lock.withLock { clipboard = "\(picture.width) × \(picture.height)" }
     }
 
     public func secureAttention() {

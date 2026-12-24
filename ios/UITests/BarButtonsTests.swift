@@ -248,7 +248,13 @@ final class BarButtonsTests: XCTestCase {
         var before = number("history")
         item("clip.toComputer").tap()
         check("Zum PC sends it") { self.number("history") == before + 1 }
+        check("… and the card closes") { !self.item("clipboardPanel").exists }
         // another text: the same one is kept only once
+        press("bar.clipboard")
+        usleep(700_000)
+        check("what was sent is in the list") { self.item("clip.item").exists }
+        item("clip.item").tap()
+        check("a touch on it: into the field again") { (self.item("clip.text").value as? String)?.contains("aus der") == true }
         UIPasteboard.general.string = "zum Tippen"
         sleep(1)
         item("clip.paste").tap()
@@ -257,8 +263,72 @@ final class BarButtonsTests: XCTestCase {
         if !item("clip.type").isHittable { item("clipboardPanel").swipeUp(); usleep(600_000) }
         item("clip.type").tap()
         check("Als Tastendrücke eintippen types it") { self.number("history") == before + 1 }
-        item("clip.close").tap()
+        check("… and closes the card") { !self.item("clipboardPanel").exists }
+
+        // a picture: it stands where the text would, and goes as a picture or as a file
+        UIPasteboard.general.image = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 200)).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 320, height: 200))
+        }
+        sleep(1)
+        press("bar.clipboard")
+        usleep(700_000)
+        item("clip.paste").tap()
+        check("a copied picture is shown") { self.item("clip.picture").exists && !self.item("clip.text").exists }
+        check("… cannot be typed") { !self.item("clip.type").isEnabled }
+        shot("clipboard-picture")
+        item("clip.dropPicture").tap()
+        check("… and can be taken out") { self.item("clip.text").exists }
+        item("clip.paste").tap()
+        check("(the picture again)") { self.item("clip.picture").exists }
+        if !item("clip.asFile").isHittable { item("clipboardPanel").swipeUp(); usleep(600_000) }
+        item("clip.asFile").tap()
+        check("Als Datei says what went") { self.item("bar.said").exists }
+        check("… and closes the card") { !self.item("clipboardPanel").exists }
+
+        press("bar.clipboard")
+        usleep(700_000)
+        if !item("clip.pickFile").isHittable { item("clipboardPanel").swipeUp(); usleep(600_000) }
+        item("clip.pickFile").tap()
+        check("Datei wählen opens the files of this device", 10) { self.app.navigationBars.buttons["Abbrechen"].exists || self.app.buttons["Abbrechen"].exists || self.app.buttons["Cancel"].exists }
+        shot("clipboard-files")
+        for name in ["Abbrechen", "Cancel"] where app.buttons[name].firstMatch.exists { app.buttons[name].firstMatch.tap(); break }
+        sleep(1)
+        if item("clip.close").exists { item("clip.close").tap() }
         check("the card closes") { !self.item("clipboardPanel").exists }
+    }
+
+    /// Every line of the display's panel, in the order of Matgate's page.
+    func testTheDisplayPanel() {
+        open("beside", .portrait)
+        press("display")
+        let lines = ["resolution", "scaleSlider", "scaleSteps", "quality", "perfSize", "barPlacement", "soundToggle", "safeAreaToggle", "keyboardFitToggle", "wholePicture"]
+        check("all of its lines are there") { lines.allSatisfy { self.item($0).exists } }
+        usleep(700_000)
+        shot("display")
+        let tops = lines.map { item($0).frame.midY }
+        check("… one below the other: \(tops.map { Int($0) })") { tops == tops.sorted() }
+        for id in ["soundToggle", "keyboardFitToggle"] {
+            let line = app.switches[id].firstMatch
+            check("\(id) is off") { line.value as? String == "0" }
+            line.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+            check("\(id) switches on") { line.value as? String == "1" }
+        }
+        item("wholePicture").tap()
+        check("Ganzes Bild closes the panel") { !self.item("wholePicture").exists }
+        // the picture makes room for the keyboard now
+        let before = item("sessionScreen").frame
+        fold()
+        item("bar.keyboard").tap()
+        check("the keyboard is up") { self.keyboard }
+        sleep(1)
+        shot("keyboard-fit")
+        let keyboardTop = app.keyboards.firstMatch.frame.minY
+        check("the picture ends above the keyboard: \(Int(before.maxY)) → \(Int(item("sessionScreen").frame.maxY)), \(Int(keyboardTop))") {
+            self.item("sessionScreen").frame.maxY <= keyboardTop + 1 && self.item("sessionScreen").frame.minY == before.minY
+        }
+        item("bar.keyboard").tap()
+        check("… and is whole again without it") { !self.keyboard && self.item("sessionScreen").frame == before }
     }
 
     /// The iPad's one line: across everything is in it, upright the arrow changes it.
@@ -296,6 +366,8 @@ final class BarButtonsTests: XCTestCase {
         check("Strg+Alt+Entf goes out") { self.number("attention") == attention + 1 }
         press("display")
         check("Anzeige opens its panel") { self.item("quality").exists }
+        usleep(700_000)
+        shot("pad-display")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
         sleep(1)
         press("disconnect")

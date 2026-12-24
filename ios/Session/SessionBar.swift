@@ -486,7 +486,7 @@ struct SessionBarHost<Card: View>: View {
                 case .keys:
                     panel(height: size.height, width: size.width) { keyPanel }
                 case .clipboard:
-                    panel(height: size.height, width: size.width) { ClipboardPanel(model: model) { close() } }
+                    panel(height: size.height, width: size.width) { ClipboardPanel(model: model, say: bar.say) { close() } }
                 case nil:
                     EmptyView()
                 }
@@ -834,22 +834,28 @@ struct DeskModeLabel: View {
 
 // MARK: - the clipboard
 
-/// The clipboard of a session as a card (docs/MATGATE.md › 7): the text of this device for the computer (pasted in with iOS's own paste button –
-/// no question – or typed), "Zum PC" (onto the computer's clipboard, then Strg+V there if wanted), "Aufs iPhone" (the computer's last text onto this
-/// device's clipboard), "Als Tastendrücke eintippen" (where pasting does not work: a sign-in screen), and the last texts both ways – kept for this
-/// session only.
+/// The clipboard of a session as a card, the same as Matgate's page on a phone (docs/MATGATE.md › 7; its HtmlViews.PhoneCards.cs): the text – or the
+/// picture – of this device for the computer (pasted in with iOS's own paste button, no question, or typed), "Zum PC" (onto the computer's clipboard, then
+/// Strg+V there if wanted), "Aufs iPhone" (the computer's last text onto this device's clipboard), "Als Tastendrücke eintippen" (where pasting does not
+/// work: a sign-in screen), as a file or a file of this device, and the last texts both ways – kept for this session only. What was sent closes the card.
 struct ClipboardPanel: View {
     @Bindable var model: SessionModel
+    /// A word over the picture for what it does not show itself.
+    let say: (String) -> Void
     let done: () -> Void
     @State private var text = ""
+    @State private var picture: UIImage?
+    @State private var picking = false
     @AppStorage(Preferences.pasteAfter) private var pasteAfter = true
     @FocusState private var editing: Bool
+
+    private var hasContent: Bool { picture != nil || !text.isEmpty }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Text("Clipboard")
-                    .font(.headline)
+                    .font(.title3.bold())
                 Spacer()
                 Button {
                     done()
@@ -877,15 +883,24 @@ struct ClipboardPanel: View {
                             .foregroundStyle(.secondary)
                     }
                     HStack(alignment: .top, spacing: 8) {
-                        TextField("Text for the computer", text: $text, axis: .vertical)
-                            .lineLimit(2...5)
-                            .focused($editing)
-                            .padding(10)
-                            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .accessibilityIdentifier("clip.text")
-                        PasteButton(payloadType: String.self) { strings in
-                            let pasted = strings.joined(separator: "\n")
-                            Task { @MainActor in text = pasted }
+                        if let picture {
+                            preview(picture)
+                            Spacer(minLength: 0)
+                        } else {
+                            TextField("Text for the computer", text: $text, axis: .vertical)
+                                .lineLimit(2...5)
+                                .focused($editing)
+                                .padding(10)
+                                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .accessibilityIdentifier("clip.text")
+                        }
+                        PasteButton(supportedContentTypes: model.canSendPictures ? [.image, .plainText, .url] : [.plainText, .url]) { providers in
+                            let pictures = model.canSendPictures
+                            Task { @MainActor in
+                                let pasted = await ClipboardSource.pasted(providers, pictures: pictures)
+                                picture = pasted.image
+                                if let string = pasted.text { text = string }
+                            }
                         }
                         .labelStyle(.iconOnly)
                         .buttonBorderShape(.capsule)
@@ -894,35 +909,40 @@ struct ClipboardPanel: View {
                     }
 
                     HStack(spacing: 10) {
-                        tile("To the computer", systemImage: "arrow.up.forward.app", id: "clip.toComputer",
-                             enabled: model.canUseClipboard && !text.isEmpty) {
-                            model.sendClipboard(text, paste: pasteAfter)
-                            editing = false
+                        tile("To the computer", systemImage: "arrow.up.forward.app", id: "clip.toComputer", enabled: model.canUseClipboard && hasContent) {
+                            if let picture {
+                                guard let pixels = ClipboardSource.picture(picture) else { return }
+                                model.sendClipboard(picture: pixels, paste: pasteAfter)
+                            } else {
+                                model.sendClipboard(text, paste: pasteAfter)
+                            }
+                            sent(pasteAfter ? nil : String(localized: "On the computer’s clipboard"))
                         }
-                        tile("To the iPhone", systemImage: "iphone.and.arrow.forward", id: "clip.toDevice",
+                        tile(UIDevice.current.userInterfaceIdiom == .pad ? "To the iPad" : "To the iPhone", systemImage: "iphone.and.arrow.forward", id: "clip.toDevice",
                              enabled: model.lastRemoteText != nil) {
                             model.copyRemoteToDevice()
+                            sent(String(localized: "Copied"))
                         }
                     }
                     Toggle("Then paste (Ctrl+V)", isOn: $pasteAfter)
-                        .font(.subheadline)
                         .accessibilityIdentifier("clip.pasteAfter")
-                    Button {
+                    wide("Type as keystrokes", systemImage: "keyboard", id: "clip.type", enabled: picture == nil && !text.isEmpty && !model.isWatchOnly) {
                         model.typeText(text)
-                        editing = false
-                    } label: {
-                        Label("Type as keystrokes", systemImage: "keyboard.badge.ellipsis")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        sent()
                     }
-                    .buttonStyle(.plain)
-                    .disabled(text.isEmpty || model.isWatchOnly)
-                    .opacity(text.isEmpty ? 0.5 : 1)
-                    .accessibilityIdentifier("clip.type")
-                    Text("For places where pasting does not work, such as a sign-in screen.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if model.canSendFiles {
+                        HStack(spacing: 10) {
+                            wide("As a file", systemImage: "doc.text", id: "clip.asFile", enabled: hasContent) {
+                                var file = ClipboardSource.file(text: text)
+                                if let picture {
+                                    guard let pixels = ClipboardSource.picture(picture) else { return }
+                                    file = ClipboardSource.file(picture: pixels)
+                                }
+                                send([file])
+                            }
+                            wide("Choose a file", systemImage: "folder", id: "clip.pickFile", enabled: true) { picking = true }
+                        }
+                    }
 
                     if !model.clipboardHistory.isEmpty {
                         Text("Recent")
@@ -931,13 +951,15 @@ struct ClipboardPanel: View {
                         ForEach(model.clipboardHistory) { item in
                             Button {
                                 if item.toComputer {
+                                    picture = nil
                                     text = item.text
                                 } else {
                                     model.copyRemoteToDevice(item.text)
+                                    sent(String(localized: "Copied"))
                                 }
                             } label: {
                                 HStack(spacing: 10) {
-                                    Image(systemName: item.toComputer ? (item.typed ? "keyboard" : "arrow.up.forward") : "arrow.down.backward")
+                                    Image(systemName: item.toComputer ? "arrow.up.forward" : "arrow.down.backward")
                                         .foregroundStyle(item.toComputer ? MatTheme.gateText : .orange)
                                         .frame(width: 20)
                                     Text(verbatim: item.text.replacingOccurrences(of: "\n", with: " ⏎ "))
@@ -959,8 +981,72 @@ struct ClipboardPanel: View {
                 .padding(.bottom, 12)
             }
         }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result, !urls.isEmpty else { return }
+            Task { @MainActor in
+                // copied off the main thread: a file in the cloud comes first, a large one takes a moment
+                let files = await Task.detached { urls.compactMap { try? ClipboardSource.file(at: $0) } }.value
+                if files.isEmpty {
+                    say(String(localized: "The file could not be read."))
+                } else {
+                    send(files)
+                }
+            }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("clipboardPanel")
+    }
+
+    private func send(_ files: [ClipboardFile]) {
+        model.sendClipboard(files: files, paste: pasteAfter)
+        sent((pasteAfter ? String(localized: "Pasted") : String(localized: "On the computer’s clipboard")) + ": " + files.map(\.name).joined(separator: ", "))
+    }
+
+    /// Done: the picture is what one looks at again.
+    private func sent(_ word: String? = nil) {
+        editing = false
+        if let word { say(word) }
+        done()
+    }
+
+    private func preview(_ picture: UIImage) -> some View {
+        Image(uiImage: picture)
+            .resizable()
+            .scaledToFit()
+            .frame(maxHeight: 132)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(alignment: .topTrailing) {
+                Button {
+                    self.picture = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title2)
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .black.opacity(0.6))
+                        .padding(6)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Remove the picture"))
+                .accessibilityIdentifier("clip.dropPicture")
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("clip.picture")
+    }
+
+    private func wide(_ title: LocalizedStringKey, systemImage: String, id: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.5)
+        .accessibilityIdentifier(id)
     }
 
     private func tile(_ title: LocalizedStringKey, systemImage: String, id: String, enabled: Bool, action: @escaping () -> Void) -> some View {

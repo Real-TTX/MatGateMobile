@@ -374,6 +374,67 @@ final class MatgateScreenTests: XCTestCase {
         backend.close()
     }
 
+    /// Matgate's page: begin, the pieces of 192 KB in their order, end.
+    func testFilesGoInPieces() async throws {
+        let (backend, channel, _) = try await connectedBackend(extra: ["clipFiles": true, "clipImage": "dib", "audio": true])
+        XCTAssertTrue(backend.capabilities.isSuperset(of: [.clipboardFiles, .clipboardPictures, .sound]))
+        let large = Data((0..<(MatgateScreenBackend.filePiece + 10)).map { UInt8(truncatingIfNeeded: $0) })
+        backend.setClipboard(files: [ClipboardFile(name: "a.txt", data: Data("Hallo".utf8)), ClipboardFile(name: "leer", data: Data()),
+                                     ClipboardFile(name: "b.bin", data: large)], paste: false)
+        let sent = await channel.waitForSent(5)
+        XCTAssertEqual(sent.map(\.op), ["screen.clip.begin", "screen.clip.chunk", "screen.clip.chunk", "screen.clip.chunk", "screen.clip.end"])
+        let id = try XCTUnwrap(sent[0].data["id"])
+        XCTAssertTrue(sent.allSatisfy { $0.data["id"] == id })
+        XCTAssertEqual(sent[0].data["kind"], "files")
+        XCTAssertEqual(sent[0].data["paste"], false)
+        XCTAssertEqual(sent[0].data["files"], .array([.object(["name": "a.txt", "size": 5]), .object(["name": "leer", "size": 0]),
+                                                      .object(["name": "b.bin", "size": .int(Int64(large.count))])]))
+        XCTAssertEqual(sent[1].payload, Array("Hallo".utf8))
+        XCTAssertEqual(sent[2].data["index"], 2)
+        XCTAssertEqual(sent[3].data["offset"], .int(Int64(MatgateScreenBackend.filePiece)))
+        XCTAssertEqual(sent[2].payload + sent[3].payload, Array(large))
+        backend.close()
+    }
+
+    /// A picture as what the session takes: a Windows bitmap, a PNG – or not at all.
+    func testAPictureGoesAsTheSessionTakesIt() async throws {
+        let picture = try XCTUnwrap(ClipboardPicture(width: 1, height: 1, rgba: [1, 2, 3, 255], png: Data([7, 7])))
+        for (takes, payload) in [("dib", picture.dib()), ("png", [7, 7])] {
+            let (backend, channel, _) = try await connectedBackend(extra: ["clipImage": .string(takes)])
+            backend.setClipboard(picture: picture, paste: true)
+            let sent = await channel.waitForSent(3)
+            XCTAssertEqual(sent[0].data["kind"], "image")
+            XCTAssertEqual(sent[0].data["paste"], true)
+            XCTAssertEqual(sent[1].payload, payload)
+            backend.close()
+        }
+        let (backend, channel, _) = try await connectedBackend(extra: ["clipImage": "none", "clipFiles": false])
+        XCTAssertTrue(backend.capabilities.isDisjoint(with: [.clipboardFiles, .clipboardPictures, .sound]))
+        backend.setClipboard(picture: picture, paste: true)
+        backend.setClipboard(files: [ClipboardFile(name: "a", data: Data([1]))], paste: true)
+        backend.setClipboard("x", paste: true)
+        let sent = await channel.waitForSent(1)
+        XCTAssertEqual(sent.map(\.op), ["screen.clip.set"])
+        backend.close()
+    }
+
+    func testSoundIsAskedForOnceAndOnlyWhereThereIsSome() async throws {
+        let (backend, channel, _) = try await connectedBackend(extra: ["audio": true])
+        XCTAssertTrue(backend.setSound(true))
+        XCTAssertTrue(backend.setSound(true))
+        XCTAssertTrue(backend.setSound(false))
+        let sent = await channel.waitForSent(2)
+        XCTAssertEqual(sent, [ScreenMessage(op: "screen.audio", data: ["on": true, "codec": "pcm"], payload: []),
+                              ScreenMessage(op: "screen.audio", data: ["on": false], payload: [])])
+        backend.close()
+        let (silent, quiet, _) = try await connectedBackend()
+        XCTAssertTrue(silent.setSound(true))
+        silent.requestFullUpdate()
+        let only = await quiet.waitForSent(1)
+        XCTAssertEqual(only.map(\.op), ["screen.key"])
+        silent.close()
+    }
+
     func testResizingIsSentOnceAfterTheLastChange() async throws {
         let (backend, channel, _) = try await connectedBackend()
         backend.resize(to: PixelSize(width: 800, height: 600))

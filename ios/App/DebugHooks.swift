@@ -35,7 +35,7 @@ enum DebugHooks {
             UserDefaults.standard.removeObject(forKey: TerminalModel.fontSizeKey)
             // nor the session bar of an earlier run (its sides, keys and edge)
             for key in [SessionBarLayout.leftKey, SessionBarLayout.rightKey, SessionBarLayout.keysKey, SessionBarLayout.edgeKey, SessionBarLayout.positionKey, Preferences.barPlacement,
-                        Preferences.safeArea, ConnectionsAs.home, ConnectionsAs.library, Folded.key] {
+                        Preferences.safeArea, Preferences.sound, Preferences.keyboardFit, Preferences.pasteAfter, ConnectionsAs.home, ConnectionsAs.library, Folded.key] {
                 UserDefaults.standard.removeObject(forKey: key)
             }
             let folder = throwaway()

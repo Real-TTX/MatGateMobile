@@ -95,6 +95,9 @@ public struct BackendCapabilities: OptionSet, Sendable, Hashable {
     /// Only watching: no input goes through (a session on Matgate with "Nur lesen").
     public static let watchOnly = BackendCapabilities(rawValue: 16)
     public static let secureAttention = BackendCapabilities(rawValue: 32)
+    /// Files and pictures of this device reach the other computer's clipboard.
+    public static let clipboardFiles = BackendCapabilities(rawValue: 64)
+    public static let clipboardPictures = BackendCapabilities(rawValue: 128)
 }
 
 public struct SessionStats: Sendable, Equatable {
@@ -205,6 +208,11 @@ public protocol ScreenBackend: AnyObject, Sendable {
     func resize(to size: PixelSize)
     /// Puts text on the remote clipboard; `paste`: and presses Ctrl+V.
     func setClipboard(_ text: String, paste: Bool)
+    /// The same with files (`.clipboardFiles`) and with a picture (`.clipboardPictures`).
+    func setClipboard(files: [ClipboardFile], paste: Bool)
+    func setClipboard(picture: ClipboardPicture, paste: Bool)
+    /// The other computer's sound on or off; false: this connection cannot switch it on, a new one can (RDP asks for it when it connects).
+    @discardableResult func setSound(_ on: Bool) -> Bool
     /// Ctrl+Alt+Del.
     func secureAttention()
     /// Asks for the whole picture again (after the app comes back).
@@ -219,6 +227,9 @@ public protocol ScreenBackend: AnyObject, Sendable {
 public extension ScreenBackend {
     func requestFullUpdate() {}
     func setQuality(_ quality: Quality) {}
+    func setClipboard(files: [ClipboardFile], paste: Bool) {}
+    func setClipboard(picture: ClipboardPicture, paste: Bool) {}
+    @discardableResult func setSound(_ on: Bool) -> Bool { true }
     /// What the connection carried and its round trip (a direct RDP or VNC connection: `NetworkStream`); nil where the backend does not
     /// count (Matgate reports `.stats` itself, the demo invents none).
     func traffic() async -> Traffic? { nil }

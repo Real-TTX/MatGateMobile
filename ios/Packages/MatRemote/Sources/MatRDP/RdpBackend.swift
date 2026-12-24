@@ -2,8 +2,8 @@ import Foundation
 import MatRemoteCore
 
 // Matgate Mat.Remote/RdpBackend.cs: RDP for a screen session – MatGate's own RDP client plus what a viewer needs around it: asking for a password
-// when the server wants one, the text clipboard in both directions, sound (when the connection wants it), and a desktop that follows the size of
-// the viewer's window (DisplayControl). Pictures and files on the clipboard are later (docs/MATGATE.md, Deferred).
+// when the server wants one, the clipboard (text in both directions, pictures and files to the remote desktop), sound (when the session wants it),
+// and a desktop that follows the size of the viewer's window (DisplayControl). Pictures and files copied over there are later (docs/MATGATE.md, Deferred).
 public final class RdpBackend: ScreenBackend, @unchecked Sendable {
     /// Where to connect and with what (C#: ScreenTarget + RdpOptions). Empty user name or password = none given (the host is asked).
     public struct Target: Sendable {
@@ -39,6 +39,8 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
     /// How often the host is asked again after a refused sign-in (the C#'s `attempt < 3`).
     static let maxLogonRetries = 3
     static let textFormat = ClipboardFormats.unicodeText
+    /// The most the remote side gets of a file with one request (C#: 4 MB).
+    static let maxFilePiece = 4 * 1024 * 1024
 
     public let name = "rdp"
     public let framebuffer = Framebuffer()
@@ -55,6 +57,7 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
     private var connecting: RdpClient?
     private var clipboard: ClipboardChannel?
     private var display: DisplayControlChannel?
+    private var sound: SoundChannel?
     private var keysDown: Set<Int> = []
     private var buttonsDown = 0
     private var userClosed = false
@@ -63,9 +66,36 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
     /// Certificates the host trusted while this backend connects: a second connection (the sign-in asked again) does not ask again.
     private var trustedNow: Set<String> = []
 
-    // What the viewer put on the clipboard: 0 nothing, 1 text.
-    private var localKind = 0
-    private var localText = ""
+    // What the viewer put on the clipboard.
+    private enum Local {
+        case nothing
+        case text(String)
+        /// A Windows bitmap (CF_DIB).
+        case picture([UInt8])
+        case files([ClipboardFile])
+
+        var format: ClipFormat? {
+            switch self {
+            case .nothing: return nil
+            case .text: return ClipFormat(RdpBackend.textFormat)
+            case .picture: return ClipFormat(ClipboardFormats.dib)
+            case .files: return ClipFormat(FileGroupDescriptor.defaultFormatId, FileGroupDescriptor.formatName)
+            }
+        }
+
+        /// The data of a format the remote desktop asks for; nil: not what is announced.
+        func data(_ format: UInt32) -> [UInt8]? {
+            guard format == self.format?.id else { return nil }
+            switch self {
+            case .nothing: return nil
+            case .text(let text): return ClipboardText.encode(text)
+            case .picture(let dib): return dib
+            case .files(let files): return try? FileGroupDescriptor.encode(files.map { ClipFile(name: $0.name, size: Int64($0.data.count)) })
+            }
+        }
+    }
+
+    private var local = Local.nothing
     private var pastePending = false
     private var requestedFormat: UInt32 = 0
 
@@ -93,8 +123,7 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
     private var followsViewer: Bool { target.resolution.lowercased() == "auto" }
 
     public var capabilities: BackendCapabilities {
-        var capabilities: BackendCapabilities = [.clipboardText, .secureAttention]
-        if target.sound { capabilities.insert(.sound) }
+        var capabilities: BackendCapabilities = [.clipboardText, .clipboardFiles, .clipboardPictures, .secureAttention, .sound]
         if followsViewer, lock.withLock({ display })?.isReady == true { capabilities.insert(.canResize) }
         return capabilities
     }
@@ -188,8 +217,8 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
             })
             try? client.addChannel(clipboard)
             try? client.addChannel(dynamic)
-            if target.sound {
-                let sound = SoundChannel()
+            let sound: SoundChannel? = target.sound ? SoundChannel() : nil
+            if let sound {
                 sound.onSamples = { [weak self] pcm, rate, channels in
                     self?.lock.withLock({ self?.host })?.event(.audio(pcm: pcm, rate: rate, channels: channels))
                 }
@@ -204,6 +233,7 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
                 self.connecting = client
                 self.clipboard = clipboard
                 self.display = display
+                self.sound = sound
             }
             do {
                 try await client.connect()
@@ -511,12 +541,13 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
         clipboard.onFormatsAcknowledged = { [weak self] accepted in self?.acknowledged(accepted) }
         clipboard.onDataRequested = { [weak self] format in self?.remotePastes(format) }
         clipboard.onDataReceived = { [weak self] data in self?.remoteData(data) }
+        clipboard.onFileContentsRequested = { [weak self] request in try self?.remoteReads(request) }
     }
 
     /// Tells the remote desktop what this side has on its clipboard.
     private func announce() {
         let (clipboard, formats): (ClipboardChannel?, [ClipFormat]) = lock.withLock {
-            (self.clipboard, localKind == 1 ? [ClipFormat(Self.textFormat)] : [])
+            (self.clipboard, local.format.map { [$0] } ?? [])
         }
         do {
             try clipboard?.announceFormats(formats)
@@ -526,7 +557,7 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
     }
 
     /// Something was copied on the remote desktop: fetch the text right away, so the viewer has it when pasting. (C#: a picture or a file list
-    /// too – they reach this device later.)
+    /// too – those reach this device later.)
     private func remoteCopied(_ formats: [ClipFormat]) {
         let text = formats.contains { $0.id == Self.textFormat }
         if RdpClient.tracing {
@@ -534,7 +565,7 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
         }
         let clipboard: ClipboardChannel? = lock.withLock {
             // The remote side owns the clipboard now.
-            localKind = 0
+            local = .nothing
             requestedFormat = text ? Self.textFormat : 0
             return self.clipboard
         }
@@ -547,7 +578,7 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
     private func acknowledged(_ accepted: Bool) {
         let (paste, announced, host): (Bool, Bool, ScreenHost?) = lock.withLock {
             defer { pastePending = false }
-            return (pastePending, localKind != 0, self.host)
+            return (pastePending, local.format != nil, self.host)
         }
 
         if !announced {
@@ -572,9 +603,34 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
     /// The remote desktop pastes: it asks for what this side announced.
     private func remotePastes(_ format: UInt32) {
         let (clipboard, data): (ClipboardChannel?, [UInt8]?) = lock.withLock {
-            (self.clipboard, format == Self.textFormat && localKind == 1 ? ClipboardText.encode(localText) : nil)
+            (self.clipboard, local.data(format))
         }
         clipboard?.sendData(data)
+    }
+
+    /// The remote desktop reads a file this side offered (Explorer copying it in): its size, or a piece of it.
+    private func remoteReads(_ request: FileContentsRequest) throws {
+        let (clipboard, data): (ClipboardChannel?, Data?) = lock.withLock {
+            guard case .files(let files) = local, files.indices.contains(request.index) else { return (self.clipboard, nil) }
+            return (self.clipboard, files[request.index].data)
+        }
+        guard let clipboard else { return }
+        guard let data else {
+            clipboard.sendFileContents(request.streamId, nil)
+            return
+        }
+        if request.isSizeRequest {
+            try clipboard.sendFileSize(request.streamId, Int64(data.count))
+        } else {
+            clipboard.sendFileContents(request.streamId, Self.piece(of: data, offset: request.offset, count: request.count))
+        }
+    }
+
+    /// The bytes asked for, fewer where the file ends (nothing beyond it).
+    static func piece(of data: Data, offset: Int64, count: Int) -> [UInt8] {
+        guard offset >= 0, offset < Int64(data.count), count > 0 else { return [] }
+        let from = data.startIndex + Int(offset)
+        return [UInt8](data[from..<min(data.endIndex, from + min(count, maxFilePiece))])
     }
 
     private func remoteData(_ data: [UInt8]?) {
@@ -590,6 +646,26 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
 
     /// What the viewer pasted, to the remote clipboard (and Ctrl+V there once the remote side has it).
     public func setClipboard(_ text: String, paste: Bool) {
+        offer(.text(text), paste: paste)
+    }
+
+    public func setClipboard(files: [ClipboardFile], paste: Bool) {
+        guard !files.isEmpty else { return }
+        offer(.files(files), paste: paste)
+    }
+
+    public func setClipboard(picture: ClipboardPicture, paste: Bool) {
+        offer(.picture(picture.dib()), paste: paste)
+    }
+
+    /// The sound of a connection that asked for it is switched at once; one that did not needs a new connection.
+    @discardableResult public func setSound(_ on: Bool) -> Bool {
+        guard let sound = lock.withLock({ self.sound }) else { return !on }
+        sound.isEnabled = on
+        return true
+    }
+
+    private func offer(_ content: Local, paste: Bool) {
         let (clipboard, host): (ClipboardChannel?, ScreenHost?) = lock.withLock { (client == nil ? nil : self.clipboard, self.host) }
         guard clipboard != nil else {
             host?.event(.status("clipfailed", message: nil))
@@ -597,8 +673,7 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
         }
 
         lock.withLock {
-            localText = text
-            localKind = 1
+            local = content
             pastePending = paste
         }
 

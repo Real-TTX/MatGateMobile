@@ -37,9 +37,9 @@ final class AppearanceTests: XCTestCase {
         item("display").tap()
         sleep(1)
         shot("04-display")
-        let quality = item("quality"), whole = item("wholePicture")
+        let first = item("resolution"), whole = item("wholePicture")
         let panel = app.popovers.firstMatch.exists ? app.popovers.firstMatch.frame : app.windows.firstMatch.frame
-        XCTAssertTrue(quality.frame.minY > panel.minY && whole.frame.maxY < panel.maxY, "all of the panel is in sight: \(quality.frame) \(whole.frame) in \(panel)")
+        XCTAssertTrue(first.frame.minY > panel.minY && whole.frame.maxY < panel.maxY, "all of the panel is in sight: \(first.frame) \(whole.frame) in \(panel)")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96)).tap()
         sleep(1)
         for (button, panel, close, name) in [("bar.keys", "keyPanel", "panel.close", "05-keys"), ("bar.clipboard", "clipboardPanel", "clip.close", "06-clipboard")] {

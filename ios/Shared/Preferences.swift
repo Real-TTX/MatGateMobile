@@ -36,6 +36,11 @@ enum Preferences {
     static let cmdKey = "keyboard.cmdKey"
     /// Text of the remote computer may reach the other devices of the person (Universal Clipboard); off: this device only.
     static let universalClipboard = "clipboard.universal"
+    /// The computer's sound comes out of this device (false, the default).
+    static let sound = "screen.sound"
+    /// The picture ends where the on-screen keyboard begins, and an "auto" desktop takes that size (Matgate's page: keyboardResize); false, the default:
+    /// the keyboard lies over the picture.
+    static let keyboardFit = "screen.keyboardFit"
     /// "Zum PC" of the clipboard card presses Strg+V on the computer after the text arrived (true, the default).
     static let pasteAfter = "clipboard.pasteAfter"
 }

@@ -7,8 +7,8 @@ import MatRemoteCore
 /// 4-byte header length, a JSON header and a payload); the picture comes as "screen.tiles" – pieces of the screen, BGRX rows in zlib – each
 /// acknowledged at once, which paces Matgate. Keys and pointer go as "screen.input" in the engine's own form; for a connection the user may only
 /// watch, Matgate passes nothing on (and this backend sends nothing). Matgate asks for a login it does not have ("screen.auth"): the answer goes to
-/// Matgate, never into the app's keychain. The clipboard as text both ways; the quality and the size change while it runs ("screen.config").
-/// Sound is not asked for this round. The session ends with the socket.
+/// Matgate, never into the app's keychain. The clipboard as text both ways, pictures and files to the remote desktop ("screen.clip.begin", pieces, "screen.clip.end");
+/// the quality and the size change while it runs ("screen.config"), the sound comes when it is asked for ("screen.audio"). The session ends with the socket.
 public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
     public let name = "matgate"
     public let framebuffer = Framebuffer()
@@ -27,6 +27,11 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
     private var closing = false
     private var _watchOnly = false
     private var _colours = 0
+    /// What Matgate said this session takes (screen.ready): files, how a picture ("dib", "png" or "none"), whether it has sound.
+    private var _files = false
+    private var _pictures = "none"
+    private var _sound = false
+    private var soundWanted = false
     private var _received: Int64 = 0
     private var authCancelled = false
     private var fit: PixelSize
@@ -97,7 +102,14 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
 
     /// Under the lock.
     var currentCapabilities: BackendCapabilities {
-        desk == nil ? Self.capabilities(watchOnly: _watchOnly) : DeskScreen.capabilities(watching: deskMode == DeskModes.view)
+        if desk != nil { return DeskScreen.capabilities(watching: deskMode == DeskModes.view) }
+        var capabilities = Self.capabilities(watchOnly: _watchOnly)
+        if _sound { capabilities.insert(.sound) }
+        if !_watchOnly {
+            if _files { capabilities.insert(.clipboardFiles) }
+            if _pictures != "none" { capabilities.insert(.clipboardPictures) }
+        }
+        return capabilities
     }
 
     /// Under the lock: a desk session that only watches sends nothing to the other computer.
@@ -235,6 +247,66 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
         post("screen.clip.set", ["kind": "text", "paste": .bool(paste)], payload: Array(text.utf8))
     }
 
+    /// The bytes of one piece of a file (Matgate's page: CHUNK).
+    static let filePiece = 192 * 1024
+
+    public func setClipboard(files: [ClipboardFile], paste: Bool) {
+        guard !files.isEmpty, lock.withLock({ _files }) else { return }
+        upload(files, kind: "files", paste: paste)
+    }
+
+    public func setClipboard(picture: ClipboardPicture, paste: Bool) {
+        switch lock.withLock({ _pictures }) {
+        case "dib": upload([ClipboardFile(name: "image.dib", data: Data(picture.dib()))], kind: "image", paste: paste)
+        case "none": break
+        default: upload([ClipboardFile(name: "Bild.png", data: picture.png)], kind: "image", paste: paste)
+        }
+    }
+
+    /// The files in pieces, each once the network took the one before.
+    private func upload(_ files: [ClipboardFile], kind: String, paste: Bool) {
+        guard desk == nil, lock.withLock({ ready && !_watchOnly && endReason == nil }) else { return }
+        let id = ScreenJSON.string(UUID().uuidString.lowercased())
+        Task { [weak self] in
+            await self?.postAndWait("screen.clip.begin", ["id": id, "kind": .string(kind), "paste": .bool(paste), "files": .array(files.map {
+                .object(["name": .string($0.name), "size": .int(Int64($0.data.count))])
+            })])
+            for (index, file) in files.enumerated() {
+                var offset = 0
+                while offset < file.data.count {
+                    guard let self, !self.over else { return }
+                    let from = file.data.startIndex + offset
+                    let piece = [UInt8](file.data[from..<min(file.data.endIndex, from + Self.filePiece)])
+                    await self.postAndWait("screen.clip.chunk", ["id": id, "index": .int(Int64(index)), "offset": .int(Int64(offset))], payload: piece)
+                    offset += piece.count
+                }
+            }
+            await self?.postAndWait("screen.clip.end", ["id": id])
+        }
+    }
+
+    private var over: Bool { lock.withLock { endReason != nil } }
+
+    private func postAndWait(_ op: String, _ data: [String: ScreenJSON], payload: [UInt8] = []) async {
+        if over { return }
+        await channel.sendAndWait(ScreenWire.encode(op, data, payload: payload))
+    }
+
+    /// Matgate sends the sound only while it is asked for; asked before the session is there, it goes with screen.ready.
+    @discardableResult public func setSound(_ on: Bool) -> Bool {
+        let ask: Bool = lock.withLock {
+            guard soundWanted != on else { return false }
+            soundWanted = on
+            return ready && _sound
+        }
+        if ask { postSound(on) }
+        return true
+    }
+
+    private func postSound(_ on: Bool) {
+        post("screen.audio", on ? ["on": true, "codec": "pcm"] : ["on": false])
+    }
+
     public func secureAttention() {
         guard lock.withLock({ ready && !_watchOnly && !watchingDesk && endReason == nil }) else { return }
         post("screen.sas", [:])
@@ -317,22 +389,26 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
         case "screen.ready":
             let watchOnly = data.flag("watchOnly")
             let resized = TileDecoder.allocate(framebuffer, width: data.number("width"), height: data.number("height"))
-            let (waiter, fitLater): (CheckedContinuation<Void, Error>?, PixelSize?) = lock.withLock {
+            let (waiter, fitLater, sound): (CheckedContinuation<Void, Error>?, PixelSize?, Bool) = lock.withLock {
                 _watchOnly = watchOnly
                 _colours = data.number("colours")
+                _files = data.flag("clipFiles")
+                _pictures = data.text("clipImage") ?? "none"
+                _sound = data.flag("audio")
                 ready = true
                 let waiter = readyWaiter
                 readyWaiter = nil
                 let fitLater = pendingFit
                 pendingFit = nil
                 if let fitLater { fit = fitLater }
-                return (waiter, fitLater)
+                return (waiter, fitLater, _sound && soundWanted)
             }
             if let resized { emit(.resized(resized)) }
             emit(.capabilities(lock.withLock { currentCapabilities }))
             if desk != nil { setDeskPhase(.open) }
             waiter?.resume()
             if let fitLater { postFit(fitLater) }
+            if sound { postSound(true) }
         case "screen.monitor":
             if let resized = TileDecoder.allocate(framebuffer, width: data.number("width"), height: data.number("height")) {
                 emit(.resized(resized))

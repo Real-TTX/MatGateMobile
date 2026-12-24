@@ -22,6 +22,8 @@ struct BackendRequest: Sendable, Equatable {
     /// "auto" (the view's size), "native" or "WxH".
     var resolution = "auto"
     var ignoreCertificate = false
+    /// The remote desktop is asked for its sound (RDP asks when it connects).
+    var sound = false
     /// The view in desktop pixels (`SessionModel.fitSize`).
     var size: PixelSize
     /// A session on Matgate: the server, the connection's id there and the device token.
@@ -49,7 +51,7 @@ enum SessionBackends {
             let target = RdpBackend.Target(host: request.host, port: request.port > 0 ? request.port : 3389, userName: request.userName,
                                            password: request.password, domain: request.domain, keyboardLayout: request.keyboardLayout,
                                            quality: request.quality, resolution: request.resolution, ignoreCertificate: request.ignoreCertificate,
-                                           clientName: "MatGate")
+                                           clientName: "MatGate", sound: request.sound)
             return RdpBackend(target: target, initialSize: request.initialSize)
         case .vnc:
             return VncBackend(target: VncBackend.Target(host: request.host, port: request.port > 0 ? request.port : 5900,
@@ -92,6 +94,8 @@ struct SessionContext {
     var networkIsExpensive: @MainActor () -> Bool
     /// How a terminal is made (SSH, the demo shell; the tests give a fake).
     var makeTerminal: @MainActor (TerminalRequest) -> TerminalBackend = TerminalBackends.make
+    /// The loudspeaker of a session (the tests give a fake).
+    var makeSound: @MainActor () -> SoundOutput = { SoundPlayer() }
     /// The server and token of a signed-in desk server and whether it knows the modes (nil: signed out or gone).
     var desk: @Sendable (UUID) async -> (server: URL, token: String, modeAware: Bool)? = { _ in nil }
     /// A desk server said 401: the device is signed out there.

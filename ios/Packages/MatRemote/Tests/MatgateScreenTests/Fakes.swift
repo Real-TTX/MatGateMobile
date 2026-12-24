@@ -146,11 +146,12 @@ final class RecordingHost: ScreenHost, @unchecked Sendable {
 }
 
 /// A backend over a fake channel, connected: Matgate's side sends screen.ready (with `ready`) once connect waits for it.
-func connectedBackend(ready: [String: ScreenJSON] = ["width": 4, "height": 2, "colours": 32], host: RecordingHost = RecordingHost())
+func connectedBackend(ready: [String: ScreenJSON] = ["width": 4, "height": 2, "colours": 32], extra: [String: ScreenJSON] = [:],
+                      host: RecordingHost = RecordingHost())
     async throws -> (MatgateScreenBackend, FakeChannel, RecordingHost) {
     let channel = FakeChannel()
     let backend = MatgateScreenBackend(url: URL(string: "ws://matgate.test/app/api/screen/x")!, channel: channel, fit: PixelSize(width: 1280, height: 720))
-    channel.push("screen.ready", ready)
+    channel.push("screen.ready", ready.merging(extra) { $1 })
     try await backend.connect(host: host)
     return (backend, channel, host)
 }
