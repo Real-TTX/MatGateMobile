@@ -12,6 +12,7 @@ struct PhoneRootView: View {
         TabView(selection: $tab) {
             NavigationStack {
                 HomeView()
+                    .environment(\.showConnections) { tab = "library" }
             }
             .browsing()
             .tabItem { Label { Text(verbatim: "Home") } icon: { Image(systemName: "house") } }
@@ -69,39 +70,45 @@ private struct PhoneSession: View {
     }
 }
 
-/// The library on the phone: the favourites, the own library, one section per Matgate; a search over all of them.
+/// "Verbindungen" on the phone, as Matgate's page lists them: the favourites, what was used last, then every folder as a group that unfolds in place – the own
+/// ones first, then server by server; a search over all of them.
 struct LibraryHome: View {
+    private static let recentCount = 5
+
     @Environment(AppModel.self) private var model
-    @Environment(LibraryEditor.self) private var editor
     @AppStorage(ConnectionsAs.library) private var tiles = false
     @State private var search = ""
 
     var body: some View {
         let tree = model.tree
+        let recent = model.recent(tree, limit: Self.recentCount, favorites: true)
         List {
             if !search.isEmpty {
                 SearchResults(term: search)
             } else {
                 if !tree.favorites.isEmpty {
-                    Section("Favorites") {
+                    ConnectionGroup("favorites", String(localized: "Favorites"), symbol: "star", colour: PageLook.star, count: tree.favorites.count) {
                         Connections(entries: tree.favorites, tiles: tiles, showsFolder: true)
                     }
                 }
-
-                Section {
-                    ScopeRows(folders: tree.own.folders, connections: tree.own.connections)
-                    if tree.own.count == 0 && tree.own.folders.isEmpty {
-                        EmptyLibraryRow()
+                if !recent.isEmpty {
+                    ConnectionGroup("recent", String(localized: "Recent"), symbol: "clock", colour: Color(.secondaryLabel), count: recent.count) {
+                        Connections(entries: recent, tiles: tiles, showsFolder: true)
                     }
-                } header: {
-                    Text("On this device")
                 }
-                TilesBelowFolders(folders: tree.own.folders, connections: tree.own.connections)
+
+                if !model.servers.isEmpty { SourceTitle(title: tree.own.title) }
+                Levels(section: tree.own, tiles: tiles)
+                if tree.own.count == 0 && tree.own.folders.isEmpty {
+                    Section { EmptyLibraryRow() }
+                }
 
                 // server by server: its connections, then its remote support
                 ForEach(model.servers) { server in
                     if let section = tree.sections.first(where: { $0.account?.id == server.matgate?.id && $0.account != nil }) {
-                        MatgateSection(section: section)
+                        SourceTitle(title: section.title)
+                        Levels(section: section, tiles: tiles)
+                        if let account = section.account { MatgateState(account: account, isEmpty: section.count == 0) }
                     }
                     if let account = server.desk {
                         DeskSection(account: account)
@@ -109,51 +116,216 @@ struct LibraryHome: View {
                 }
             }
         }
-        .matReadableWidth()
+        .listSectionSpacing(.compact)
+        .gatePage()
         .navigationTitle("Connections")
-        .navigationDestination(for: LibraryScope.self) { ScopeView(scope: $0) }
         .navigationDestination(for: DeskPage.self) { DeskPageView(page: $0) }
-        .searchable(text: $search, prompt: Text("Name, address, user"))
+        .pageSearch(text: $search, prompt: "Search")
         .refreshable { await model.refreshAll(force: true) }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                AddMenu(folderID: nil)
-            }
-            ToolbarItem(placement: .topBarLeading) {
                 ViewSwitch(tiles: $tiles)
             }
+            ToolbarItem(placement: .primaryAction) {
+                AddMenu(folderID: nil)
+            }
+        }
+    }
+
+    /// Whose connections follow.
+    private struct SourceTitle: View {
+        let title: String
+
+        var body: some View {
+            Section {} header: {
+                Text(verbatim: title)
+                    .font(.title3.bold())
+                    .foregroundStyle(Color.primary)
+                    .textCase(nil)
+                    .headingInsets()
+                    .accessibilityAddTraits(.isHeader)
+            }
+        }
+    }
+
+    /// Every folder of a section and what is in none, one group after the other; a folder in a folder follows it with its path.
+    private struct Levels: View {
+        let section: TreeSection
+        let tiles: Bool
+        @AppStorage(Folded.key) private var folded = ""
+
+        private struct Level: Identifiable {
+            let folder: TreeFolder
+            let title: String
+            var id: UUID { folder.id }
+        }
+
+        private func levels(_ folders: [TreeFolder], _ path: String) -> [Level] {
+            folders.flatMap { folder -> [Level] in
+                let title = path.isEmpty ? folder.name : path + " / " + folder.name
+                let level = Level(folder: folder, title: title)
+                return Folded.contains(folder.id.uuidString, in: folded) ? [level] : [level] + levels(folder.folders, title)
+            }
+        }
+
+        var body: some View {
+            ForEach(levels(section.folders, "")) { level in
+                ConnectionGroup(level.folder.id.uuidString, level.title, symbol: "folder", colour: MatTheme.gateText, count: level.folder.count, scope: level.folder.scope) {
+                    if level.folder.connections.isEmpty && level.folder.folders.isEmpty {
+                        Text("No connections here.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Connections(entries: level.folder.connections, tiles: tiles)
+                    }
+                }
+            }
+            if !section.connections.isEmpty {
+                if section.folders.isEmpty {
+                    Section { Connections(entries: section.connections, tiles: tiles) }
+                } else {
+                    ConnectionGroup("loose." + section.id, String(localized: "No folder"), symbol: "tray", colour: Color(.secondaryLabel), count: section.connections.count) {
+                        Connections(entries: section.connections, tiles: tiles)
+                    }
+                }
+            }
+        }
+    }
+
+    /// A group of connections: its heading folds it.
+    private struct ConnectionGroup<Content: View>: View {
+        let id: String
+        let title: String
+        let symbol: String
+        let colour: Color
+        let count: Int
+        let scope: LibraryScope?
+        @ViewBuilder let content: () -> Content
+        @AppStorage(Folded.key) private var folded = ""
+
+        init(_ id: String, _ title: String, symbol: String, colour: Color, count: Int, scope: LibraryScope? = nil, @ViewBuilder content: @escaping () -> Content) {
+            self.id = id
+            self.title = title
+            self.symbol = symbol
+            self.colour = colour
+            self.count = count
+            self.scope = scope
+            self.content = content
+        }
+
+        var body: some View {
+            let open = !Folded.contains(id, in: folded)
+            Section {
+                if open { content() }
+            } header: {
+                GroupHeading(title: title, symbol: symbol, colour: colour, count: count, open: open, scope: scope) {
+                    withAnimation(.snappy(duration: 0.25)) { folded = Folded.toggled(id, in: folded) }
+                }
+            }
+        }
+    }
+
+    private struct GroupHeading: View {
+        @Environment(AppModel.self) private var model
+        @Environment(LibraryEditor.self) private var editor
+        let title: String
+        let symbol: String
+        let colour: Color
+        let count: Int
+        let open: Bool
+        let scope: LibraryScope?
+        let toggle: () -> Void
+
+        var body: some View {
+            Group {
+                if case .own(let id?) = scope, let folder = model.data.folder(id) {
+                    // the own folders: a long press offers what one can do with them
+                    Menu {
+                        Button("New connection", systemImage: "desktopcomputer") { editor.newConnection(in: id) }
+                        Button("New folder", systemImage: "folder.badge.plus") { editor.newFolder(in: id) }
+                        Divider()
+                        Button("Rename folder", systemImage: "pencil") { editor.rename(folder) }
+                        Button("Delete folder", systemImage: "trash", role: .destructive) { editor.deleteFolder = folder }
+                    } label: {
+                        label
+                    } primaryAction: {
+                        toggle()
+                    }
+                    .menuStyle(.button)
+                } else {
+                    Button(action: toggle) { label }
+                }
+            }
+            .buttonStyle(.plain)
+            .textCase(nil)
+            .headingInsets()
+            .accessibilityLabel(Text(verbatim: title))
+            .accessibilityValue(open ? Text("Unfolded") : Text("Folded"))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier(scope == nil ? "group" : "folder")
+        }
+
+        private var label: some View {
+            HStack(spacing: 9) {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .bold))
+                    .rotationEffect(.degrees(open ? 0 : -90))
+                    .foregroundStyle(Color(.secondaryLabel))
+                Image(systemName: symbol)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(colour)
+                Text(verbatim: title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Text(verbatim: "\(count)")
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(Color(.secondaryLabel))
+            }
+            .frame(minHeight: 32)
+            .contentShape(Rectangle())
         }
     }
 }
 
-/// A section of a Matgate on the phone: its folders and connections, or why there are none.
-struct MatgateSection: View {
+/// The groups of the list that are folded, kept on this device.
+enum Folded {
+    static let key = "connections.folded"
+
+    static func contains(_ id: String, in folded: String) -> Bool {
+        folded.split(separator: "|").contains { $0 == id }
+    }
+
+    static func toggled(_ id: String, in folded: String) -> String {
+        var ids = folded.split(separator: "|").map(String.init)
+        if let index = ids.firstIndex(of: id) { ids.remove(at: index) } else { ids.append(id) }
+        return ids.joined(separator: "|")
+    }
+}
+
+/// Why a Matgate shows no connections, or none that are fresh.
+struct MatgateState: View {
     @Environment(AppModel.self) private var model
-    let section: TreeSection
+    let account: MatgateAccount
+    let isEmpty: Bool
 
     var body: some View {
-        Section {
-            ScopeRows(folders: section.folders, connections: section.connections)
-            if let account = section.account {
-                if let problem = model.problems[account.id] {
-                    Label(problem, systemImage: "exclamationmark.triangle")
-                        .font(.footnote)
-                        .foregroundStyle(.orange)
-                } else if section.count == 0 && model.refreshing.contains(account.id) {
+        if let problem = model.problems[account.id] {
+            Section {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+            }
+        } else if isEmpty {
+            Section {
+                if model.refreshing.contains(account.id) {
                     ProgressView()
-                } else if section.count == 0 {
+                } else {
                     Text("No connections in this MatGate.")
                         .foregroundStyle(.secondary)
                 }
             }
-        } header: {
-            Label {
-                Text(verbatim: section.title)
-            } icon: {
-                Image(systemName: "server.rack")
-            }
         }
-        TilesBelowFolders(folders: section.folders, connections: section.connections)
     }
 }
 
@@ -219,7 +391,7 @@ struct ScopeView: View {
                 TilesBelowFolders(folders: contents.folders, connections: contents.connections)
             }
         }
-        .matReadableWidth()
+        .gatePage()
         .navigationTitle(Text(verbatim: title(tree)))
         .searchable(text: $search, prompt: Text("Name, address, user"))
         .refreshable { await model.refreshAll(force: true) }
@@ -359,10 +531,14 @@ struct ConnectionRow: View {
     let entry: ConnectionEntry
     var showsFolder = false
     var folderPath = ""
+    /// When it was opened last ("Zuletzt" on Home): at the right, the address left out.
+    var used: Date?
+    /// What a tap does instead of only opening it.
+    var tapped: (() -> Void)?
 
     var body: some View {
         Button {
-            model.open(entry)
+            if let tapped { tapped() } else { model.open(entry) }
         } label: {
             HStack(spacing: 12) {
                 ConnectionIcon(entry: entry)
@@ -371,24 +547,27 @@ struct ConnectionRow: View {
                         Text(verbatim: entry.name)
                             .foregroundStyle(entry.isSupported ? Color.primary : Color.secondary)
                             .lineLimit(1)
+                        if model.sessions.session(entry.id) != nil { LiveDot() }
                         if entry.isFavorite {
                             Image(systemName: "star.fill")
                                 .font(.caption)
-                                .foregroundStyle(.yellow)
+                                .foregroundStyle(PageLook.star)
                                 .accessibilityLabel(Text("Favorite"))
                         }
                     }
-                    Text(verbatim: subtitle)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    ConnectionNote(entry: entry)
+                    if used == nil {
+                        Text(verbatim: subtitle)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        ConnectionNote(entry: entry)
+                    }
                 }
                 Spacer(minLength: 0)
-                if model.sessions.session(entry.id) != nil {
-                    Image(systemName: "dot.radiowaves.left.and.right")
-                        .foregroundStyle(MatTheme.gateText)
-                        .accessibilityLabel(Text("Open"))
+                if let used {
+                    Text(verbatim: used.whenUsed)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
             .contentShape(Rectangle())
@@ -532,7 +711,7 @@ struct SessionsList: View {
                 ContentUnavailableView {
                     Label("No open sessions", systemImage: "rectangle.on.rectangle")
                 } description: {
-                    Text("Tap a connection to open it. Its session keeps running while you look at the library.")
+                    Text("Tap a connection to open it.")
                 }
             } else {
                 ScrollView {
@@ -540,9 +719,10 @@ struct SessionsList: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                 }
-                .background(Color(.systemGroupedBackground))
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(PageLook.ground.ignoresSafeArea())
         .navigationTitle("Sessions")
     }
 }

@@ -7,6 +7,11 @@ import XCTest
 final class IPadScreenshotTests: IPadScreenshotCase {
     override var prefix: String { "MATGATE_" }
 
+    override func setUp() {
+        super.setUp()
+        _ = XCUIApplication.noWaitForCrashReports
+    }
+
     private func launchDemo(_ look: String, narrow: Bool = false) -> XCUIApplication {
         launch(look, narrow: narrow, extra: ["MATGATE_DEMO": "1", "MATGATE_NO_BROWSER": "1"])
     }

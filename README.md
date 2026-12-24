@@ -17,7 +17,13 @@ Until 13.12.2026 the app lived in MatMobile (archived; history kept).
 ## MatGate for iOS
 
 <p align="center">
-  <img src="docs/images/10-library.png" width="190" alt="The connections: favourites, on this device, a Matgate">
+  <img src="docs/images/05-home.png" width="190" alt="Home: a field for names and addresses, the kinds, the favourites, the last ones">
+  <img src="docs/images/05b-home-dark.png" width="190" alt="Home, dark">
+  <img src="docs/images/10-library.png" width="190" alt="The connections: favourites, the last ones, on this device, a MatGate">
+  <img src="docs/images/17-sessions.png" width="190" alt="The open sessions">
+</p>
+
+<p align="center">
   <img src="docs/images/30-session.png" width="190" alt="A session: the remote desktop with the toolbar">
   <img src="docs/images/31-keyboard.png" width="190" alt="The keyboard with the key bar: Esc, Tab, Strg, Alt, Windows">
   <img src="docs/images/34-session-across.png" width="190" alt="A session held across">
@@ -35,7 +41,6 @@ Until 13.12.2026 the app lived in MatMobile (archived; history kept).
   <img src="docs/images/11-library-matgate.png" width="190" alt="The connections of a Matgate">
   <img src="docs/images/14-form.png" width="190" alt="A connection: RDP or VNC, host, user, password in the keychain">
   <img src="docs/images/33-display.png" width="190" alt="Quality and resolution of a session">
-  <img src="docs/images/17-sessions.png" width="190" alt="The open sessions">
   <img src="docs/images/18-settings.png" width="190" alt="The settings: Matgate, touch, keyboard">
 </p>
 
@@ -59,7 +64,7 @@ on the device; a **Matgate** is an add-on – its connections beside your own, t
 
 | | |
 |---|---|
-| **Library** | Folders and connections (RDP, VNC, SSH) on this device in ThixGate's `library.json` format – ThixGate's other protocols are kept and shown, not opened. Favourites, a search over everything, context menus and swipes. |
+| **Library** | Folders and connections (RDP, VNC, SSH) on this device in ThixGate's `library.json` format – ThixGate's other protocols are kept and shown, not opened. Home has the order of Matgate's page: one field that searches and takes an address, what is open, favourites, used last. Context menus and swipes. |
 | **Matgate** | Sign in with a code you allow on Matgate's page (`/app/device`) – tried live against a test Matgate; its library (read again only when it changed, the address checked at `/health` first) as a section of its own, folders included. A Matgate that signs the device out drops its connections here. |
 | **Sessions** | One per connection, several at once; full screen on the iPhone, in the sidebar or in a window of its own on the iPad. The picture drawn with Metal, touch as a trackpad or a finger, one half transparent bar (folded: unfold, keyboard, paste) with the actions and the keys Ctrl/Alt/Win/Esc/F-keys, over the picture or beside it around the Dynamic Island, a hardware keyboard, mouse and trackpad on the iPad, the clipboard both ways; certificates trusted on first use; reconnects after a lost network or the background. |
 | **Engines** | `ios/Packages/MatRemote`, Swift ports of Matgate's `Mat.Remote` with its unit tests: `MatRemoteCore` (the contract, the framebuffer, TCP with STARTTLS through Network.framework, keys, touch, reconnecting), `MatRDP` (NTLM/CredSSP, bitmaps, orders, channels, the RDP client), `MatVNC` (RFB 3.3–3.8, VeNCrypt, Tight/ZRLE …), `MatgateScreen` (a session on Matgate). Tested with `swift test` on the Mac, live against throwaway xrdp, FreeRDP (NLA), TigerVNC and Matgate. |

@@ -58,7 +58,7 @@ final class SessionManager {
             models[target.id] = model
             sessions.append(Session(target: target, opened: model.opened))
             if sessions.count > softCap {
-                capWarning = String(localized: "\(sessions.count) sessions are open. Each one costs memory, battery and data – end the ones you no longer need.")
+                capWarning = String(localized: "\(sessions.count) sessions are open. End the ones you no longer need.")
             }
             model.startSoon()
             watchNetwork()
@@ -96,7 +96,7 @@ final class SessionManager {
         terminals[target.id] = terminal
         sessions.append(Session(target: target, opened: terminal.opened))
         if sessions.count > softCap {
-            capWarning = String(localized: "\(sessions.count) sessions are open. Each one costs memory, battery and data – end the ones you no longer need.")
+            capWarning = String(localized: "\(sessions.count) sessions are open. End the ones you no longer need.")
         }
         terminal.startSoon()
     }

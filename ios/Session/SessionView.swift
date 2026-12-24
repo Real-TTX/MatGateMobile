@@ -593,7 +593,7 @@ struct SessionScreen: View {
         case DeskScreen.deniedPrefix + DeskDeniedReasons.gone: return String(localized: "The other computer is no longer connected to the server.")
         case DeskScreen.deniedPrefix + DeskDeniedReasons.timeout: return String(localized: "Nobody answered at the other computer.")
         case DeskScreen.deniedPrefix + DeskDeniedReasons.viewUnsupported:
-            return String(localized: "The other computer cannot do “View only” (an older program). Connect to control it instead.")
+            return String(localized: "The other computer cannot do “View only”. Connect to control it.")
         case DeskScreen.errorPrefix + "noscreen": return String(localized: "The other computer does not share its screen.")
         case DeskScreen.errorPrefix + "cancelled": return String(localized: "The connection was canceled.")
         default:
@@ -725,36 +725,22 @@ struct DisplayPanel: View {
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("scaleValue")
                     }
-                    HStack(spacing: 6) {
-                        ForEach(SessionModel.scales, id: \.self) { step in
-                            let chosen = model.scale == step
-                            Button {
-                                slider = Double(step)
-                                model.setScale(step)
-                            } label: {
-                                Text(verbatim: "\(step)")
-                                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                                    .lineLimit(1)
-                                    .fixedSize()
-                                    .frame(maxWidth: .infinity, minHeight: 34)
-                                    .foregroundStyle(chosen ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                                    .background(chosen ? AnyShapeStyle(MatTheme.gate) : AnyShapeStyle(.quaternary), in: Capsule())
-                                    .contentShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(Text(verbatim: "\(step) %"))
-                            .accessibilityAddTraits(model.scale == step ? .isSelected : [])
-                            .accessibilityIdentifier("scale-\(step)")
-                        }
-                    }
                     Slider(value: $slider, in: 25...300, step: 5) { editing in
                         if !editing { model.setScale(Int(slider)) }
                     }
                     .accessibilityIdentifier("scaleSlider")
-                    Text("Smaller: more room on the computer, everything smaller.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Picker(selection: Binding(get: { model.scale }, set: { slider = Double($0); model.setScale($0) })) {
+                        ForEach(SessionModel.scales, id: \.self) { step in
+                            Text(verbatim: "\(step) %").tag(step)
+                        }
+                    } label: { EmptyView() }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("scaleSteps")
+                    if model.desktopSize != .zero {
+                        Text("Resolution of the computer: \(String(model.desktopSize.width)) × \(String(model.desktopSize.height))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             row("Numbers in the picture", systemImage: "chart.xyaxis.line", id: "perfSize") {

@@ -804,7 +804,7 @@ struct PassphraseSheet: View {
                         .accessibilityIdentifier("passphraseSend")
                 }
             }
-            .matReadableWidth()
+            .gatePage()
         }
         .onAppear { focused = true }
         .tint(MatTheme.gateText)
@@ -849,10 +849,10 @@ struct HostKeySheet: View {
                                 .foregroundStyle(changed ? .red : .orange)
                         }
                         if changed {
-                            Text("This server shows another host key than the one you trusted. Someone could be listening in between. Only go on if you know why it changed (a reinstalled server, new keys).")
+                            Text("This server’s host key has changed. Someone could be listening in. Only go on if you know why.")
                                 .foregroundStyle(.red)
                         } else {
-                            Text("You have not connected to this server before. Trust it if the fingerprint is the one of your server (ssh-keygen -lf on the server shows it).")
+                            Text("Trust this server only if the fingerprint is right (ssh-keygen -lf on the server shows it).")
                         }
                     }
                     .padding(.vertical, 4)
@@ -904,7 +904,7 @@ struct HostKeySheet: View {
             }
             .navigationTitle(changed ? Text("Warning") : Text("Host key"))
             .navigationBarTitleDisplayMode(.inline)
-            .matReadableWidth()
+            .gatePage()
         }
         .interactiveDismissDisabled(changed)
         .tint(changed ? .red : MatTheme.gateText)

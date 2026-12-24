@@ -29,7 +29,7 @@ final class BarButtonsTests: XCTestCase {
         // back on Home, where the session was opened; the second connection is in the library
         if app.tabBars.buttons["Verbindungen"].waitForExistence(timeout: 5) { app.tabBars.buttons["Verbindungen"].tap() }
         let second = app.staticTexts["Laptop Ben"].firstMatch
-        for _ in 0..<4 where !(second.exists && second.isHittable) { app.swipeUp() }
+        for _ in 0..<6 where !(second.exists && second.isHittable) { app.swipeUp() }
         guard second.waitForExistence(timeout: 5) else { return XCTFail("no second connection: \(app.staticTexts.allElementsBoundByIndex.prefix(40).map(\.label))") }
         second.tap()
         until("the second session is live", 20) { self.probe("phase") == "live" }
@@ -65,7 +65,7 @@ final class BarButtonsTests: XCTestCase {
         item("toLibrary").tap()
         if app.tabBars.buttons["Verbindungen"].waitForExistence(timeout: 5) { app.tabBars.buttons["Verbindungen"].tap() }
         let row = app.staticTexts["NAS-Konsole"].firstMatch
-        for _ in 0..<4 where !(row.exists && row.isHittable) { app.swipeUp() }
+        for _ in 0..<6 where !(row.exists && row.isHittable) { app.swipeUp() }
         guard row.waitForExistence(timeout: 5) else { return XCTFail("no terminal in the demo library") }
         row.tap()
         let trust = app.buttons["Vertrauen"].firstMatch
@@ -410,7 +410,7 @@ final class BarButtonsTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-sessionBar.placement", placement]
         app.launchEnvironment["MATGATE_DEMO"] = "1"
-        app.launch()
+        app.launch(for: self)
         let anna = app.staticTexts["Arbeitsplatz Anna"].firstMatch
         XCTAssertTrue(anna.waitForExistence(timeout: 30), "the library")
         anna.tap()

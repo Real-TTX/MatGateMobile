@@ -7,7 +7,7 @@
 "gate.example.com" = "gate.example.com";
 "Continue" = "Weiter";
 "Your code" = "Dein Code";
-"Open MatGate, check that it shows this code and allow the device. The app goes on by itself." = "Öffne MatGate, prüfe, dass es diesen Code zeigt, und erlaube das Gerät. Die App macht dann von selbst weiter.";
+"Open MatGate, compare the code and allow the device." = "Öffne MatGate, vergleiche den Code und erlaube das Gerät.";
 "Open MatGate" = "MatGate öffnen";
 "The code expired. Please sign in again." = "Der Code ist abgelaufen. Bitte melde dich erneut an.";
 "This MatGate cannot sign in a device with a code yet (it is too old for the app)." = "Dieses MatGate kann ein Gerät noch nicht mit einem Code anmelden (es ist zu alt für die App).";
@@ -23,7 +23,6 @@
 "Sessions" = "Sitzungen";
 "Settings" = "Einstellungen";
 "Favorites" = "Favoriten";
-"Recently used" = "Zuletzt verwendet";
 "Show as a list" = "Als Liste zeigen";
 "Show as tiles" = "Als Kacheln zeigen";
 "Favorite" = "Favorit";
@@ -63,7 +62,7 @@
 "Add to favorites" = "Zu Favoriten";
 "Remove from favorites" = "Aus Favoriten entfernen";
 "No open sessions" = "Keine offenen Sitzungen";
-"Tap a connection to open it. Its session keeps running while you look at the library." = "Tippe auf eine Verbindung, um sie zu öffnen. Ihre Sitzung läuft weiter, während du in der Bibliothek bist.";
+"Tap a connection to open it." = "Tippe auf eine Verbindung, um sie zu öffnen.";
 "Disconnect" = "Trennen";
 "The session has ended" = "Die Sitzung ist beendet";
 "Session" = "Sitzung";
@@ -71,7 +70,6 @@
 "To the library" = "Zur Bibliothek";
 
 /* The form */
-"Edit connection" = "Verbindung bearbeiten";
 "Name" = "Name";
 "Protocol" = "Protokoll";
 "Address (computer name or IP)" = "Adresse (Rechnername oder IP)";
@@ -84,9 +82,10 @@
 "Saved" = "Gespeichert";
 "Save in the keychain" = "Im Schlüsselbund speichern";
 "Sign-in" = "Anmeldung";
-"A password typed here is saved in this device's keychain and never leaves it. Switched off, MatGate asks for it at every connection." = "Ein hier eingetipptes Passwort wird im Schlüsselbund dieses Geräts gespeichert und verlässt es nie. Ausgeschaltet fragt MatGate bei jeder Verbindung danach.";
+"The password stays on this device." = "Das Passwort bleibt auf diesem Gerät.";
+"MatGate asks for the password at every connection." = "MatGate fragt bei jeder Verbindung nach dem Passwort.";
 "Folder" = "Ordner";
-"No folder" = "Kein Ordner";
+"No folder" = "Ohne Ordner";
 "Quality" = "Qualität";
 "Automatic" = "Automatisch";
 "Medium" = "Mittel";
@@ -94,16 +93,15 @@
 "Fast (16 bits)" = "Schnell (16 Bit)";
 "Resolution" = "Auflösung";
 "Fit to window" = "An Fenster anpassen";
-"Scale" = "Maßstab";
+"Scale" = "Skalierung";
 "The computer's" = "Die des Rechners";
 "Keyboard layout" = "Tastaturlayout";
 "Do not check the certificate" = "Zertifikat nicht prüfen";
 "VNC without encryption: only in your own network or through a VPN." = "VNC ohne Verschlüsselung: nur im eigenen Netz oder über ein VPN.";
 "Without the check MatGate does not notice when another computer answers at this address." = "Ohne Prüfung merkt MatGate nicht, wenn unter dieser Adresse ein anderer Rechner antwortet.";
-"The first time MatGate shows the certificate and asks; a changed certificate is a warning." = "Beim ersten Mal zeigt MatGate das Zertifikat und fragt; ein geändertes Zertifikat ist eine Warnung.";
 "Notes" = "Notizen";
 "In MatGate for Windows and macOS this connection goes through the MatGate server." = "In MatGate für Windows und macOS läuft diese Verbindung über den MatGate-Server.";
-"Save" = "Sichern";
+"Save" = "Speichern";
 "Cancel" = "Abbrechen";
 
 /* The keyboard layouts */
@@ -147,7 +145,7 @@
 "Dark" = "Dunkel";
 "Keep to the safe area" = "Sicheren Bereich einhalten";
 "Safe area" = "Sicherer Bereich";
-"On: the remote picture stays clear of the Dynamic Island, the rounded corners and the home indicator. Off: it fills the whole screen. With the resolution “This screen” the remote computer gets the size of the area used. Also in the display menu of a session." = "An: Das Bild des entfernten Rechners bleibt frei von Dynamic Island, abgerundeten Ecken und Home-Balken. Aus: Es füllt den ganzen Bildschirm. Mit der Auflösung „Dieser Bildschirm“ bekommt der entfernte Rechner die Größe der genutzten Fläche. Auch im Anzeige-Menü einer Sitzung.";
+"The safe area keeps the picture clear of the Dynamic Island and the round corners." = "Der sichere Bereich hält das Bild frei von Dynamic Island und runden Ecken.";
 "Numbers in the picture" = "Zahlen im Bild";
 "Corner" = "Ecke";
 "Off" = "Aus";
@@ -160,7 +158,6 @@
 "Latency" = "Latenz";
 "Data rate" = "Datenrate";
 "Measuring…" = "Messe …";
-"Numbers in the picture: the pictures shown a second on this device; a session on MatGate adds the frames sent, the latency and the data rate. Large shows the last minute as a graph." = "Zahlen im Bild: die Bilder, die dieses Gerät pro Sekunde zeigt; eine Sitzung über MatGate zeigt dazu die gesendeten Bilder, die Latenz und die Datenrate. „Groß“ zeigt die letzte Minute als Graph.";
 "Touch" = "Touch";
 "Pointer" = "Zeiger";
 "Trackpad" = "Trackpad";
@@ -174,7 +171,7 @@
 "Short (0.4 s)" = "Kurz (0,4 s)";
 "Normal (0.55 s)" = "Normal (0,55 s)";
 "Long (0.85 s)" = "Lang (0,85 s)";
-"Automatic: a trackpad on a phone, tapping directly on a tablet. Each connection can choose its own in the session." = "Automatisch: auf einem Telefon ein Trackpad, auf einem Tablet direktes Tippen. Jede Verbindung kann in der Sitzung ihr eigenes wählen.";
+"Automatic: trackpad on the phone, tapping directly on the tablet." = "Automatisch: Trackpad am Telefon, direktes Tippen am Tablet.";
 "Keyboard" = "Tastatur";
 "Command key" = "Befehlstaste";
 "Ctrl" = "Strg";
@@ -182,7 +179,7 @@
 "With a hardware keyboard: ⌘C becomes Ctrl+C on the remote computer." = "Mit einer Hardware-Tastatur: ⌘C wird auf dem entfernten Rechner zu Strg+C.";
 "Clipboard" = "Zwischenablage";
 "Allow Universal Clipboard" = "Universal Clipboard erlauben";
-"Text copied on the remote computer comes into the clipboard of this device; with Universal Clipboard also onto your other devices. MatGate reads the clipboard only when you paste." = "Text, der auf dem entfernten Rechner kopiert wird, kommt in die Zwischenablage dieses Geräts; mit Universal Clipboard auch auf deine anderen Geräte. MatGate liest die Zwischenablage nur, wenn du einfügst.";
+"Copied text then also reaches your other Apple devices." = "Kopierter Text kommt dann auch auf deine anderen Apple-Geräte.";
 "Certificates" = "Zertifikate";
 "Trusted certificates" = "Vertraute Zertifikate";
 "Licences" = "Lizenzen";
@@ -195,7 +192,7 @@
 "Done" = "Fertig";
 "OK" = "OK";
 "No trusted certificates yet" = "Noch keine vertrauten Zertifikate";
-"When MatGate meets a certificate for the first time it shows it and asks you." = "Wenn MatGate ein Zertifikat zum ersten Mal sieht, zeigt es dir das Zertifikat und fragt dich.";
+"MatGate asks you about every new certificate." = "MatGate fragt dich bei jedem neuen Zertifikat.";
 "Trusted %@" = "Vertraut seit %@";
 "Forget" = "Vergessen";
 "Forget all" = "Alle vergessen";
@@ -207,7 +204,7 @@
 
 /* the session */
 "Many sessions" = "Viele Sitzungen";
-"%lld sessions are open. Each one costs memory, battery and data – end the ones you no longer need." = "%lld Sitzungen sind offen. Jede kostet Speicher, Akku und Daten – beende die, die du nicht mehr brauchst.";
+"%lld sessions are open. End the ones you no longer need." = "%lld Sitzungen sind offen. Beende die, die du nicht mehr brauchst.";
 "Show the toolbar" = "Werkzeugleiste zeigen";
 "This session is shown in another window." = "Diese Sitzung wird in einem anderen Fenster gezeigt.";
 "Show it here" = "Hier zeigen";
@@ -241,8 +238,7 @@
 "Hide keyboard" = "Tastatur ausblenden";
 "Show keyboard" = "Tastatur einblenden";
 "Key bar always" = "Tastenleiste immer";
-"Always show the key bar" = "Tastenleiste immer zeigen";
-"Always show the key bar: with the keyboard right above it, without it at the bottom edge – with the button that shows or hides the keyboard. Also in the display menu of a session." = "Tastenleiste immer zeigen: mit Tastatur direkt darüber, ohne Tastatur am unteren Rand – mit dem Knopf, der die Tastatur ein- und ausblendet. Auch im Anzeigemenü einer Sitzung.";
+"Always show the terminal’s key bar" = "Tastenleiste im Terminal immer zeigen";
 "Touchpad" = "Touchpad";
 "Direct touch" = "Direkt tippen";
 "Ctrl+Alt+Del" = "Strg+Alt+Entf";
@@ -251,14 +247,14 @@
 "User name" = "Benutzername";
 "Sign in" = "Anmelden";
 "The sign-in was refused. Check the user name and password." = "Die Anmeldung wurde abgelehnt. Prüfe Benutzername und Passwort.";
-"MatGate asks for this sign-in. It goes to MatGate and is not kept on this device." = "Das MatGate fragt nach dieser Anmeldung. Sie geht an das MatGate und wird auf diesem Gerät nicht gespeichert.";
+"MatGate asks for this sign-in. This device does not keep it." = "MatGate fragt nach dieser Anmeldung. Dieses Gerät merkt sie sich nicht.";
 "Save password" = "Passwort speichern";
 "In the keychain of this device; it never leaves it." = "Im Schlüsselbund dieses Geräts; es verlässt das Gerät nie.";
 "The certificate has changed" = "Das Zertifikat hat sich geändert";
 "Unknown certificate" = "Unbekanntes Zertifikat";
-"This computer shows another certificate than the one you trusted. Someone could be listening in between. Only go on if you know why it changed (a new certificate, a reinstalled computer)." = "Dieser Computer zeigt ein anderes Zertifikat als das, dem du vertraut hast. Jemand könnte dazwischen mithören. Mach nur weiter, wenn du weißt, warum es sich geändert hat (ein neues Zertifikat, ein neu installierter Computer).";
-"This device trusts the certificate, but you have not connected to this computer before." = "Dieses Gerät vertraut dem Zertifikat, aber du hast dich mit diesem Computer noch nie verbunden.";
-"This device cannot check who the computer is. Trust it if the fingerprint is the one of your computer." = "Dieses Gerät kann nicht prüfen, wer der Computer ist. Vertraue ihm, wenn der Fingerabdruck der deines Computers ist.";
+"This computer’s certificate has changed. Someone could be listening in. Only go on if you know why." = "Das Zertifikat dieses Computers hat sich geändert. Jemand könnte mithören. Mach nur weiter, wenn du weißt, warum.";
+"You are connecting to this computer for the first time." = "Du verbindest dich zum ersten Mal mit diesem Computer.";
+"Trust this computer only if the fingerprint is right." = "Vertraue diesem Computer nur, wenn der Fingerabdruck stimmt.";
 "Certificate" = "Zertifikat";
 "Issued to" = "Ausgestellt für";
 "Issued by" = "Ausgestellt von";
@@ -275,11 +271,11 @@
 "Remove key" = "Schlüssel entfernen";
 "Import key file" = "Schlüsseldatei importieren";
 "Import another key file" = "Andere Schlüsseldatei importieren";
-"The key file of MatGate for Windows and macOS is not on this device. Import it here (Ed25519 or ECDSA); until then MatGate signs in with the password." = "Die Schlüsseldatei von MatGate für Windows und macOS liegt nicht auf diesem Gerät. Importiere sie hier (Ed25519 oder ECDSA); bis dahin meldet sich MatGate mit dem Passwort an.";
-"A private key (Ed25519 or ECDSA, OpenSSH or PEM; with a passphrase too) stays in the keychain of this device. The first time MatGate shows the server's host key and asks; a changed host key is a warning." = "Ein privater Schlüssel (Ed25519 oder ECDSA, OpenSSH oder PEM; auch mit Passphrase) bleibt im Schlüsselbund dieses Geräts. Beim ersten Mal zeigt MatGate den Hostschlüssel des Servers und fragt; ein geänderter Hostschlüssel ist eine Warnung.";
+"The key is not on this device yet. Import it here." = "Der Schlüssel ist noch nicht auf diesem Gerät. Importiere ihn hier.";
+"Ed25519 or ECDSA; the key stays on this device." = "Ed25519 oder ECDSA; der Schlüssel bleibt auf diesem Gerät.";
 "The file is no private key." = "Die Datei ist kein privater Schlüssel.";
 "This is a public key. MatGate needs the private key (the file without .pub)." = "Das ist ein öffentlicher Schlüssel. MatGate braucht den privaten Schlüssel (die Datei ohne .pub).";
-"%@ keys are not supported yet; use an Ed25519 or ECDSA key. MatGate signs in with the password meanwhile." = "%@-Schlüssel kann MatGate noch nicht; nimm einen Ed25519- oder ECDSA-Schlüssel. Bis dahin meldet sich MatGate mit dem Passwort an.";
+"MatGate cannot use %@ keys. Take an Ed25519 or ECDSA key." = "%@-Schlüssel kann MatGate nicht. Nimm einen Ed25519- oder ECDSA-Schlüssel.";
 "The key cannot be read." = "Der Schlüssel lässt sich nicht lesen.";
 "Checking the host key…" = "Prüfe den Hostschlüssel…";
 "Connected as %@" = "Verbunden als %@";
@@ -314,13 +310,12 @@
 "Unlock" = "Entsperren";
 "The host key has changed" = "Der Hostschlüssel hat sich geändert";
 "Unknown host key" = "Unbekannter Hostschlüssel";
-"This server shows another host key than the one you trusted. Someone could be listening in between. Only go on if you know why it changed (a reinstalled server, new keys)." = "Dieser Server zeigt einen anderen Hostschlüssel als den, dem du vertraut hast. Jemand könnte dazwischen mithören. Mach nur weiter, wenn du weißt, warum er sich geändert hat (ein neu installierter Server, neue Schlüssel).";
-"You have not connected to this server before. Trust it if the fingerprint is the one of your server (ssh-keygen -lf on the server shows it)." = "Mit diesem Server warst du noch nicht verbunden. Vertraue ihm, wenn der Fingerabdruck der deines Servers ist (ssh-keygen -lf auf dem Server zeigt ihn).";
+"This server’s host key has changed. Someone could be listening in. Only go on if you know why." = "Der Hostschlüssel dieses Servers hat sich geändert. Jemand könnte mithören. Mach nur weiter, wenn du weißt, warum.";
+"Trust this server only if the fingerprint is right (ssh-keygen -lf on the server shows it)." = "Vertraue diesem Server nur, wenn der Fingerabdruck stimmt (ssh-keygen -lf auf dem Server zeigt ihn).";
 "Host key" = "Hostschlüssel";
 "Type" = "Typ";
 "Fingerprint" = "Fingerabdruck";
 "Trust the new host key" = "Dem neuen Hostschlüssel vertrauen";
-"Smaller: more room on the computer, everything smaller." = "Kleiner: mehr Platz auf dem PC, alles wird kleiner.";
 
 /* Databases and websites of a MatGate (docs/MATGATE.md › 17) */
 "Read only: MatGate runs no statement that changes something." = "Nur lesen: MatGate führt keine Anweisung aus, die etwas ändert.";
@@ -345,7 +340,7 @@
 "shortened" = "gekürzt";
 "Row %lld" = "Zeile %lld";
 "Type a statement and run it." = "Schreib eine Anweisung und führ sie aus.";
-"MatGate has no login stored for this database. What you type is used only while the database is open." = "MatGate hat für diese Datenbank keine Anmeldung gespeichert. Was du eingibst, gilt nur, solange die Datenbank offen ist.";
+"What you type is used only while the database is open." = "Deine Eingabe gilt nur, solange die Datenbank offen ist.";
 "Sign in to the database" = "An der Datenbank anmelden";
 "Sign in to the database." = "Anmeldung an der Datenbank nötig.";
 "Read only" = "Nur lesen";
@@ -377,7 +372,6 @@
 "Session bar" = "Leiste der Sitzung";
 "Over the picture" = "Über dem Bild";
 "Beside the picture" = "Neben dem Bild";
-"Session bar: over the picture, half transparent – or beside it, around the Dynamic Island, so it covers nothing. Without an island the picture gets a little smaller." = "Leiste der Sitzung: halb durchsichtig über dem Bild – oder daneben, rund um die Dynamic Island, dann verdeckt sie nichts. Ohne Dynamic Island wird das Bild etwas kleiner.";
 "Reset" = "Zurücksetzen";
 "Request control" = "Steuerung anfordern";
 "Asked…" = "Angefragt …";
@@ -392,8 +386,6 @@
 "The clipboard of a desk session comes later. Typing works." = "Die Zwischenablage einer Desk-Sitzung kommt später. Eintippen geht.";
 "This session has no clipboard. Typing works." = "Diese Sitzung hat keine Zwischenablage. Eintippen geht.";
 "Keys above the keyboard" = "Tasten über der Tastatur";
-"Keys above the keyboard: Esc, Tab, Ctrl and the others in a desktop session – chosen in the session under Keys › Customize." = "Tasten über der Tastatur: Esc, Tab, Strg und die anderen in einer Desktop-Sitzung – ausgewählt in der Sitzung unter Tasten › Anpassen.";
-"Always show the key bar: the terminal's, with the keyboard right above it, without it at the bottom edge." = "Tastenleiste immer zeigen: die des Terminals, mit Tastatur direkt darüber, ohne am unteren Rand.";
 
 /* Desk (docs/MATGATE.md › 18) */
 "Desk" = "Desk";
@@ -409,7 +401,7 @@
 "Desk ID" = "Desk-ID";
 "The ID the other computer shows in QuickDesk or MatDesk – nine digits." = "Die ID, die der andere PC in QuickDesk oder MatDesk zeigt – neun Ziffern.";
 "Mode" = "Modus";
-"View only: you watch, the person at the computer keeps the mouse and keyboard. You can ask for control later." = "Nur ansehen: Du schaust zu, die Person am PC behält Maus und Tastatur. Die Steuerung kannst du später anfordern.";
+"You only watch. You can ask for control later." = "Du schaust nur zu. Die Steuerung kannst du später anfordern.";
 "Keep in “My computers”" = "In „Meine Computer“ merken";
 "Nobody is waiting." = "Niemand wartet.";
 "Waiting" = "Wartend";
@@ -422,7 +414,7 @@
 "No saved computers yet. “New connection” can keep one here." = "Noch keine gemerkten Computer. „Neue Verbindung“ kann einen hier merken.";
 "What is it about? (optional)" = "Worum geht es? (optional)";
 "Create invitation" = "Einladung erstellen";
-"The person opens the link, starts QuickDesk and appears in your queue – without a password." = "Die Person öffnet den Link, startet QuickDesk und erscheint in deiner Warteschlange – ohne Kennwort.";
+"The person opens the link and appears in your queue." = "Die Person öffnet den Link und erscheint in deiner Warteschlange.";
 "New invitation" = "Neue Einladung";
 "Valid invitations" = "Gültige Einladungen";
 "None." = "Keine.";
@@ -450,7 +442,7 @@
 "The desk server answered with an error (%lld)." = "Der Desk-Server hat mit einem Fehler geantwortet (%lld).";
 "The desk server signed this device out." = "Der Desk-Server hat dieses Gerät abgemeldet.";
 "The password was wrong. Try again – after three failed tries the other computer locks for 30 seconds." = "Das Kennwort war falsch. Versuch es noch einmal – nach drei Fehlversuchen sperrt der andere PC für 30 Sekunden.";
-"The password of the session that QuickDesk or MatDesk shows at the other computer. It goes only there." = "Das Sitzungskennwort, das QuickDesk oder MatDesk am anderen PC zeigt. Es geht nur dorthin.";
+"The password QuickDesk or MatDesk shows at the other computer." = "Das Kennwort, das QuickDesk oder MatDesk am anderen PC zeigt.";
 "The other computer asks for its password…" = "Der andere PC fragt nach seinem Kennwort …";
 "Waiting for the person at the other computer to allow it…" = "Warte, bis die Person am anderen PC zulässt …";
 "Allowed – the picture opens…" = "Zugelassen – das Bild öffnet sich …";
@@ -459,7 +451,7 @@
 "This computer is being controlled by someone else right now." = "Dieser PC wird gerade von jemand anderem gesteuert.";
 "The other computer is no longer connected to the server." = "Der andere PC ist nicht mehr mit dem Server verbunden.";
 "Nobody answered at the other computer." = "Am anderen PC hat niemand geantwortet.";
-"The other computer cannot do “View only” (an older program). Connect to control it instead." = "Der andere PC kann „Nur ansehen“ nicht (ein älteres Programm). Verbinde dich stattdessen zum Steuern.";
+"The other computer cannot do “View only”. Connect to control it." = "Der andere PC kann „Nur ansehen“ nicht. Verbinde dich zum Steuern.";
 "The other computer does not share its screen." = "Der andere PC gibt seinen Bildschirm nicht frei.";
 "The connection was canceled." = "Die Verbindung wurde abgebrochen.";
 "The access was declined." = "Der Zugriff wurde abgelehnt.";
@@ -482,3 +474,21 @@
 "Your connections are there." = "Deine Verbindungen sind da.";
 "Sign in for remote support" = "Für die Fernwartung anmelden";
 "This server offers remote support as well." = "Dieser Server bietet auch Fernwartung.";
+
+/* Home and the list of connections, as on the page of MatGate */
+"Good morning" = "Guten Morgen";
+"Good afternoon" = "Guten Tag";
+"Good evening" = "Guten Abend";
+"Search or enter an address" = "Suchen oder Adresse eingeben";
+"Search" = "Suchen";
+"Connect with %@" = "Mit %@ verbinden";
+"Quick connect" = "Schnell verbinden";
+"All" = "Alle";
+"Show" = "Anzeigen";
+"Create" = "Anlegen";
+"since %@" = "seit %@";
+"Today" = "Heute";
+"Yesterday" = "Gestern";
+"Unfolded" = "Aufgeklappt";
+"Folded" = "Zugeklappt";
+"Resolution of the computer: %@ × %@" = "Auflösung des Rechners: %@ × %@";

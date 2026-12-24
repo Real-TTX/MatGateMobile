@@ -8,6 +8,7 @@ final class ScreenshotTests: XCTestCase {
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
 
     override func setUp() {
+        _ = XCUIApplication.noWaitForCrashReports
         continueAfterFailure = false
     }
 
@@ -33,7 +34,7 @@ final class ScreenshotTests: XCTestCase {
         app.launchEnvironment["MATGATE_NO_BROWSER"] = "1"
         // a test that failed while held across leaves the device that way
         XCUIDevice.shared.orientation = .portrait
-        app.launch()
+        app.launch(for: self)
         // MatGate starts with Home; these tours begin in the library
         if demo || live {
             let library = app.tabBars.buttons["Verbindungen"].exists ? app.tabBars.buttons["Verbindungen"] : app.tabBars.buttons["Connections"]
@@ -122,18 +123,20 @@ final class ScreenshotTests: XCTestCase {
         shot(app, "10-library\(suffix)")
 
         // the Matgate below the own library
-        app.swipeUp()
+        reach(app.staticTexts["MatGate Büro"].firstMatch, in: app)
         sleep(1)
         shot(app, "11-library-matgate\(suffix)")
-        app.swipeDown()
+        for _ in 0..<3 { app.swipeDown() }
 
         // a folder
-        let office = app.staticTexts["Büro"].firstMatch
+        let office = app.descendants(matching: .any).matching(identifier: "folder").firstMatch
+        reach(office, in: app)
         expect(office, in: app, "12-folder\(suffix)")
         office.tap()
-        expect(item(app, "connection"), in: app, "12-folder\(suffix)")
         sleep(1)
         shot(app, "12-folder\(suffix)")
+        office.tap()
+        for _ in 0..<3 { app.swipeDown() }
 
         // the form of a connection of the folder (its context menu: Bearbeiten)
         item(app, "connection").press(forDuration: 1.2)
@@ -248,7 +251,7 @@ final class ScreenshotTests: XCTestCase {
         let scaleBefore = probe(screen)["size"]?.split(separator: "x").compactMap { Int($0) } ?? []
         controls(app)
         item(app, "display").tap()
-        let step100 = app.buttons["scale-100"].firstMatch
+        let step100 = app.segmentedControls["scaleSteps"].buttons["100 %"].firstMatch
         XCTAssertTrue(step100.waitForExistence(timeout: 5), "the panel with the scale")
         sleep(1)
         shot(app, "33-display\(suffix)")
@@ -262,7 +265,7 @@ final class ScreenshotTests: XCTestCase {
             XCTAssertLessThan(scaleAfter[1], scaleBefore[1], "100 % is a smaller desktop than 50 %: \(scaleBefore) → \(scaleAfter)")
         }
         // back to 50 % (the scale is kept per connection: the next run starts there again), then the whole picture closes the panel
-        app.buttons["scale-50"].firstMatch.tap()
+        app.segmentedControls["scaleSteps"].buttons["50 %"].firstMatch.tap()
         sleep(2)
         app.buttons["wholePicture"].firstMatch.tap()
         XCTAssertTrue(step100.waitForNonExistence(timeout: 5))
@@ -869,10 +872,8 @@ final class ScreenshotTests: XCTestCase {
     /// and its result; its website ("Router-Verwaltung") in the web view. 50…55.
     func test16DataViews() throws {
         let app = launch(demo: true)
-        // the demo Matgate's connections are below the own library: a lazy list makes their rows only when they come near the screen
-        expect(app.staticTexts["MatGate Büro"].firstMatch, in: app, "50-library")
-        app.swipeUp()
-        app.swipeUp()
+        // the demo Matgate's connections are below the own library
+        expect(item(app, "connection"), in: app, "50-library")
         openConnection(app, "Warenwirtschaft")
         let database = item(app, "database")
         expect(database, in: app, "50-database")
@@ -1021,10 +1022,19 @@ final class ScreenshotTests: XCTestCase {
         XCTFail("\(name): no \(text) – \(terminal.value as? String ?? "no value")")
     }
 
+    /// Swipes until something of the list stands in the upper part of the page: a lazy list makes its rows only near the screen, and the last of them lie
+    /// behind the bar at the bottom.
+    private func reach(_ element: XCUIElement, in app: XCUIApplication) {
+        let end = app.windows.firstMatch.frame.height * 0.7
+        for _ in 0..<8 where !(element.exists && element.frame.maxY < end) { app.swipeUp(velocity: .slow) }
+    }
+
     private func openConnection(_ app: XCUIApplication, _ name: String) {
         let row = app.staticTexts[name].firstMatch
-        expect(row, in: app, "open-\(name)", timeout: 30)
-        for _ in 0..<6 where !row.isHittable { app.swipeUp() }
+        // a long list makes its rows only near the screen
+        _ = row.waitForExistence(timeout: 3)
+        for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp() }
+        expect(row, in: app, "open-\(name)", timeout: 10)
         row.tap()
     }
 

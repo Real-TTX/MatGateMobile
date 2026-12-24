@@ -28,6 +28,8 @@ struct SessionTarget: Identifiable, Hashable, Codable, Sendable {
     var deskAccountID: UUID?
     var deskId: String?
     var deskMode: String?
+    /// Opened by its address alone: in no list, so nothing of it (a password) is kept. Optional: a target kept by an older version has no such field.
+    var quick: Bool?
 
     /// A computer of a desk server.
     init(deskAccount: UUID, deskId: String, name: String, mode: String) {
