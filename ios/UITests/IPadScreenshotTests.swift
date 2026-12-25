@@ -299,19 +299,26 @@ final class IPadScreenshotTests: IPadScreenshotCase {
         item(app, "connection").tap()
         expect(item(app, "disconnect"), in: app, "ipad-04b-reopen-\(look)")
         XCUIDevice.shared.orientation = .portrait
-        // turned upright the line folds by itself: the tabs with the keyboard and paste
         XCTAssertTrue(item(app, "sessionTabs").waitForExistence(timeout: 10), "the line folds by itself")
-        XCTAssertTrue(item(app, "disconnect").waitForNonExistence(timeout: 3), "the actions are away")
         sleep(1)
-        shot(app, "ipad-05-session-upright-\(look)")
-        // upright beside the sidebar the one line changes: the actions in the place of the tabs, the picture keeps its height
-        let height = item(app, "sessionScreen").frame.height
-        item(app, "bar.menu").tap()
-        XCTAssertTrue(item(app, "disconnect").waitForExistence(timeout: 3), "the actions of the changed line")
-        XCTAssertFalse(item(app, "sessionTabs").exists, "in the place of the tabs")
-        sleep(1)
-        shot(app, "ipad-05b-session-upright-actions-\(look)")
-        XCTAssertEqual(item(app, "sessionScreen").frame.height, height, "the picture stays as it is")
+        if app.windows.firstMatch.frame.width >= 860 {
+            // a 13-inch iPad has room for everything upright as well (`padWide`): nothing folds
+            XCTAssertTrue(item(app, "disconnect").exists, "tabs and actions in one line")
+            XCTAssertFalse(item(app, "bar.menu").exists, "nothing to unfold")
+            shot(app, "ipad-05-session-upright-\(look)")
+        } else {
+            // turned upright the line folds by itself: the tabs with the keyboard and paste
+            XCTAssertTrue(item(app, "disconnect").waitForNonExistence(timeout: 3), "the actions are away")
+            shot(app, "ipad-05-session-upright-\(look)")
+            // the one line changes: the actions in the place of the tabs, the picture keeps its height
+            let height = item(app, "sessionScreen").frame.height
+            item(app, "bar.menu").tap()
+            XCTAssertTrue(item(app, "disconnect").waitForExistence(timeout: 3), "the actions of the changed line")
+            XCTAssertFalse(item(app, "sessionTabs").exists, "in the place of the tabs")
+            sleep(1)
+            shot(app, "ipad-05b-session-upright-actions-\(look)")
+            XCTAssertEqual(item(app, "sessionScreen").frame.height, height, "the picture stays as it is")
+        }
         item(app, "disconnect").tap()
         XCTAssertTrue(item(app, "sessionScreen").waitForNonExistence(timeout: 5), "Trennen ends it")
         sleep(1)
