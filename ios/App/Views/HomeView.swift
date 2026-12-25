@@ -39,8 +39,10 @@ struct HomeView: View {
             }
         }
         .gatePage()
+        // on a wide screen the kinds stand right below the field, as they do on a phone
+        .contentMargins(.top, wide ? 12 : nil, for: .scrollContent)
         .navigationTitle(Text(verbatim: greeting))
-        .navigationBarTitleDisplayMode(.large)
+        .pageTitle()
         .pageSearch(text: $typed, isPresented: $searching, prompt: "Search or enter an address")
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()

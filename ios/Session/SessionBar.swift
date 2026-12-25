@@ -88,6 +88,39 @@ struct BarCell: ViewModifier {
     }
 }
 
+/// Back to Home from the iPad's session, which has the whole screen; the session goes on.
+struct HomeButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "house")
+                .font(BarStyle.symbol)
+                .modifier(BarCell())
+        }
+        .buttonStyle(BarButtonStyle())
+        .accessibilityLabel(Text(verbatim: "Home"))
+        .accessibilityIdentifier("toHome")
+    }
+}
+
+/// The iPad's one line above a session: its height, and at its start clear of the buttons of a window (iPadOS 26: a window that does not fill the screen
+/// has them in its upper corner).
+struct PadLine: ViewModifier {
+    func body(content: Content) -> some View {
+        Group {
+            if #available(iOS 26.0, *) {
+                content.containerCornerOffset(.leading, sizeToFit: true)
+            } else {
+                content
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: BarStrip.lineHeight)
+        .frame(maxWidth: .infinity)
+    }
+}
+
 /// The button that unfolds and folds the bar.
 struct BarUnfoldButton: View {
     @Binding var shown: Bool
