@@ -128,8 +128,9 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   docs/MATGATE.md › 7: the ONE bar, never hidden – folded `bar.menu`, `switchSession` (the number → `OpenSessionsSheet`, the cards of `Session/OpenSessions.swift`), `bar.keyboard`, `bar.paste`; unfolded also `toLibrary`/`display`/
   `disconnect` and `bar.keys`/`clipboard`/`pointer`/`wholePicture`/`secureAttention`; `SessionBarHost` over the picture, `SessionBarStrip` beside it around the
   island – a terminal's as well; the SAME bar as Matgate's page on a phone (Matgate `Web/HtmlViews.PhoneBar.cs`, 24.12.2026): change both –; panels `keyPanel` (sticky modifiers in `SessionModel.sticky`) and `ClipboardPanel` – Zum PC / Aufs iPhone / Als Tastendrücke eintippen / the
-  session's history –; `BarCustomizeView`); `SessionBarLayout` (`sessionBar.*` defaults). `SessionView` (phone: full screen; iPad: the tabs
-  `sessionTabs` in the one line above the session, "In neuem Fenster öffnen"; one view shows a session at a time – `claim`; a window that closes hands it back to the tab on screen; black only behind the picture – painted into
+  session's history –; `BarCustomizeView`); `SessionBarLayout` (`sessionBar.*` defaults). `SessionView` (phone: full screen, `onLibrary:`; iPad: the whole screen
+  as well since 25.12.2026, `onHome:` – no status bar, sidebar or page's bar (`LibrarySplitView.showsSession`), Home and the tabs `sessionTabs` in the one line above the session (`PadLine`),
+  both closures always by their names, "In neuem Fenster öffnen"; one view shows a session at a time – `claim`; a window that closes hands it back to the tab on screen; black only behind the picture – painted into
   the safe areas it greyed the light window under iPadOS 26's glass). DEBUG: `MATGATE_DEMO` opens every
   invented connection as `DemoBackend` ("NAS-Konsole" as `DemoTerminal`, an invented shell that asks an invented host key); `MATGATE_LIVE_VNC` (+ `_PASSWORD`), `MATGATE_LIVE_RDP_TLS` (+ `_USER`, `_PASSWORD`) and `MATGATE_LIVE_SSH` (+ `_USER`, `_PASSWORD`) add "Live VNC"/"Live
   RDP"/"Live SSH" to the demo library (`DebugHooks.liveConnections`).
@@ -157,9 +158,9 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
 - **Safe area** (11.12.2026, user: "dass man die SAFE SPACES … nicht mitverwendet! Option!"): `Preferences.safeArea` (`screen.safeArea`, default
   on) – Einstellungen › Bildschirm "Sicheren Bereich einhalten" and the same switch ("Sicherer Bereich") in the display panel of the phone's session: on, the picture keeps
   clear of the Dynamic Island, the rounded corners and the home indicator (until then the phone drew under them); off, the whole screen. The phone's
-  full screen only (also an iPad's narrow window): the iPad's split view already reaches the bottom edge, and `ignoresSafeArea(.container, edges:
-  .bottom)` there made the picture 20 points SHORTER. The keyboard never shrinks the picture by its height (the whole session page `ignoresSafeArea(.keyboard)` – SwiftUI kept the keyboard's height after it went, 21.12.2026 –, the bar lifts itself by `SessionModel.keyboardTop`, `KeyboardLift`; on the
-  iPad it resized an "auto" desktop each time – the split view still takes the home indicator's 20 points then). "auto" follows the area used (the
+  full screen only (also an iPad's narrow window): on the iPad the picture always reaches the lower edge (25.12.2026, the home indicator goes by
+  itself; `PadHeightTests` measures it). The keyboard never shrinks the picture by its height (the whole session page `ignoresSafeArea(.keyboard)` – SwiftUI kept the keyboard's height after it went, 21.12.2026 –, the bar lifts itself by `SessionModel.keyboardTop`, `KeyboardLift`; on the
+  iPad it resized an "auto" desktop each time). "auto" follows the area used (the
   view's bounds → `viewSizeChanged`; the DEBUG probe has `view=WxH`). Tests `test12SafeArea` (iPhone 13 mini – the smallest width – and 18 Pro:
   the desktop grows when it is off, upright and across; the key bar one line high on both pages) and the iPad's `test5SafeArea`.
 - **Light and dark** (24.12.2026, owner: "Dark Bright Theme ist noch nicht gut umgesetzt"; docs/MATGATE.md › 8): `Preferences.appearance` ("" as the device –

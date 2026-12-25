@@ -61,7 +61,8 @@ private struct PhoneSession: View {
     var body: some View {
         ZStack {
             if let session = chosen ?? last {
-                SessionView(session: session, manager: model.sessions) { model.sessions.presented = nil }
+                // by its name: a closure without one went to the last parameter (`onHome`), and the phone took the iPad's layout
+                SessionView(session: session, manager: model.sessions, onLibrary: { model.sessions.presented = nil })
             }
         }
         .onChange(of: chosen, initial: true) { _, session in
@@ -119,6 +120,7 @@ struct LibraryHome: View {
         .listSectionSpacing(.compact)
         .gatePage()
         .navigationTitle("Connections")
+        .pageTitle()
         .navigationDestination(for: DeskPage.self) { DeskPageView(page: $0) }
         .pageSearch(text: $search, prompt: "Search")
         .refreshable { await model.refreshAll(force: true) }
@@ -393,6 +395,7 @@ struct ScopeView: View {
         }
         .gatePage()
         .navigationTitle(Text(verbatim: title(tree)))
+        .pageTitle()
         .searchable(text: $search, prompt: Text("Name, address, user"))
         .refreshable { await model.refreshAll(force: true) }
         .toolbar {
