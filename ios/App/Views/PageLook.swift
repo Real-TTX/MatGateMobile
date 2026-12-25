@@ -27,9 +27,23 @@ extension View {
         modifier(PageSearch(text: text, isPresented: isPresented, prompt: prompt))
     }
 
+    /// A page's own title: large below the bar on a phone, on a wide screen as large but IN the bar, beside its buttons – the line of its own took 52 points
+    /// of an iPad that is only 820 high held across (owner, 25.12.2026: "iPad … fehlt viel Platz in der Höhe").
+    func pageTitle() -> some View {
+        modifier(PageTitle())
+    }
+
     /// The heading of a group in line with the edge of its card.
     func headingInsets() -> some View {
         listRowInsets(EdgeInsets(top: 10, leading: 4, bottom: 8, trailing: 4))
+    }
+}
+
+private struct PageTitle: ViewModifier {
+    @WideLayout private var wide
+
+    func body(content: Content) -> some View {
+        content.toolbarTitleDisplayMode(wide ? .inlineLarge : .large)
     }
 }
 

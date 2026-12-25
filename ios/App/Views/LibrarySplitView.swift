@@ -10,15 +10,24 @@ enum SidebarItem: Hashable {
 }
 
 /// MatGate on a wide screen (an iPad, its app in a large window): the sidebar – Home, Offene Sitzungen, Favoriten, Auf diesem Gerät with its folders, one
-/// section per Matgate – beside a level of the library or a session (docs/MATGATE.md › 8).
+/// section per Matgate – beside a level of the library; a session has the whole screen (docs/MATGATE.md › 8).
 struct LibrarySplitView: View {
     @Environment(AppModel.self) private var model
     @Environment(LibraryEditor.self) private var editor
     @State private var selection: SidebarItem? = .home
     @State private var settings = false
+    /// The sidebar: away while a session is shown, afterwards as it was. Held across or upright the system decides anew: it writes what "automatic" is
+    /// into the binding, and upright that is "away" – it stayed away after the iPad was turned.
+    @State private var columns: NavigationSplitViewVisibility = .automatic
+    @State private var columnsBefore: NavigationSplitViewVisibility = .automatic
+
+    private var showsSession: Bool {
+        if case .session = selection { return true }
+        return false
+    }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             sidebar
         } detail: {
             NavigationStack {
@@ -27,6 +36,21 @@ struct LibrarySplitView: View {
                     .navigationDestination(for: DeskPage.self) { DeskPageView(page: $0) }
             }
             .id(selection)
+        }
+        // a session has the screen for itself: no status bar, no bar of the page, no sidebar – its one line leads back
+        .statusBarHidden(showsSession)
+        .persistentSystemOverlays(showsSession ? .hidden : .automatic)
+        .onChange(of: showsSession) { _, shows in
+            if shows {
+                columnsBefore = columns
+                columns = .detailOnly
+            } else {
+                columns = columnsBefore
+            }
+        }
+        .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { _ in
+            columnsBefore = .automatic
+            if !showsSession { columns = .automatic }
         }
         .browsing()
         .onChange(of: model.sessions.presented) { _, id in
@@ -178,9 +202,9 @@ struct LibrarySplitView: View {
                 .environment(\.showConnections) { selection = .scope(.own(folder: nil)) }
         case .session(let id):
             if let session = model.sessions.session(id) {
-                SessionView(session: session, manager: model.sessions)
+                SessionView(session: session, manager: model.sessions, onHome: { selection = .home })
                     .navigationTitle(Text(verbatim: session.target.name))
-                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar(.hidden, for: .navigationBar)
             } else {
                 ContentUnavailableView("The session has ended", systemImage: "rectangle.slash")
             }

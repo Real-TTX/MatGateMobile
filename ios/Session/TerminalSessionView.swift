@@ -16,6 +16,7 @@ struct TerminalScreen: View {
     @Binding var showSessions: Bool
     var onLibrary: (() -> Void)?
     var inWindow = false
+    var onHome: (() -> Void)?
 
     @Environment(\.openWindow) private var openWindow
     @Environment(\.supportsMultipleWindows) private var multipleWindows
@@ -38,13 +39,13 @@ struct TerminalScreen: View {
                 VStack(spacing: 0) {
                     // one line, as a desktop's (`SessionScreen.padBar`): the tabs, then the terminal's few actions
                     HStack(spacing: 6) {
+                        if let onHome { HomeButton(action: onHome) }
                         if !inWindow {
                             SessionTabStrip(manager: manager, selected: model.id)
                         }
                         toolbar
                     }
-                    .padding(.horizontal, 10)
-                    .frame(height: BarStrip.lineHeight)
+                    .modifier(PadLine())
                     .background(SwiftUI.Color(BarStyle.line))
                     screen
                 }

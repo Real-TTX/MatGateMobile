@@ -72,12 +72,12 @@ on the device; a **Matgate** is an add-on – its connections beside your own, t
 | **Databases and websites** | From Matgate 0.80.0 on a Matgate's databases (SQL Server, MySQL/MariaDB, PostgreSQL) open in a database browser – tables, rows, your own statements – and its websites in the app's web view, both through Matgate with its stored login (docs/MATGATE.md › 17). |
 | **Settings** | Matgate accounts, touch, keyboard, clipboard, the certificates this device trusts (trust on first use), the licences. |
 
-**On the iPad** the tabs become a sidebar: the open sessions, favourites, the folders on this device and one section per Matgate. A session shows
-beside the sidebar with one line above it for the tabs and the actions, or in a window of its own (Stage Manager, an external display); a mouse, trackpad and hardware
+**On the iPad** the tabs become a sidebar: the open sessions, favourites, the folders on this device and one section per Matgate. A session has
+the whole screen with one line above it – Home, the tabs, the actions –, or a window of its own (Stage Manager, an external display); a mouse, trackpad and hardware
 keyboard work as on a computer (⌘ as Ctrl, chosen in the settings).
 
 <p align="center">
-  <img src="docs/images/ipad/matgate-04c-tabs-light.jpg" width="400" alt="iPad across: the sidebar and two sessions as tabs">
+  <img src="docs/images/ipad/matgate-04c-tabs-light.jpg" width="400" alt="iPad across: a session on the whole screen, two of them as tabs">
   <img src="docs/images/ipad/matgate-01-library-across-light.jpg" width="400" alt="The connections in the sidebar and a folder">
 </p>
 <p align="center">

@@ -22,6 +22,8 @@ final class HomeTests: XCTestCase {
         app.launchEnvironment["MATGATE_APPEARANCE"] = appearance
         app.launchEnvironment["MATGATE_NO_BROWSER"] = "1"
         app.launch(for: self)
+        // the iPad with its sidebar
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
     }
 
     /// Home is first: favourites and what was used last as tiles; the long press offers the actions of that tile; a tap opens it.
@@ -94,6 +96,8 @@ final class HomeTests: XCTestCase {
         sleep(1)
         shot("home-address")
         for name in ["Abbrechen", "Schließen"] where app.buttons[name].firstMatch.exists { app.buttons[name].firstMatch.tap(); break }
+        // the iPad's field has no "Abbrechen": emptied, the page is back
+        if !item("home.kind.vnc").waitForExistence(timeout: 2) { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8)) }
         let chip = item("home.kind.vnc")
         XCTAssertTrue(chip.waitForExistence(timeout: 5))
         chip.tap()

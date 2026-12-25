@@ -249,6 +249,7 @@ struct DeskConnectView: View {
         }
         .gatePage()
         .navigationTitle("New connection")
+        .pageTitle()
         .onAppear { focused = true }
     }
 
@@ -304,6 +305,7 @@ struct DeskQueueView: View {
         }
         .gatePage()
         .navigationTitle("Queue")
+        .pageTitle()
         .refreshable { await model.refreshDesk(account.id) }
         .task(id: account.id) {
             while !Task.isCancelled {
@@ -438,6 +440,7 @@ struct DeskComputersView: View {
         }
         .gatePage()
         .navigationTitle("My computers")
+        .pageTitle()
         .alert(Text("Delete “\(deleting?.name ?? "")”?"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button("Delete", role: .destructive) { if let deleting { delete(deleting) } }
             Button("Cancel", role: .cancel) {}
@@ -539,6 +542,7 @@ struct DeskInvitesView: View {
         }
         .gatePage()
         .navigationTitle("Invitations")
+        .pageTitle()
         .alert(Text("Withdraw the invitation “\(withdrawing?.code ?? "")”?"), isPresented: Binding(get: { withdrawing != nil }, set: { if !$0 { withdrawing = nil } })) {
             Button("Withdraw", role: .destructive) { if let withdrawing { withdraw(withdrawing) } }
             Button("Cancel", role: .cancel) {}

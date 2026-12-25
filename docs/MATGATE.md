@@ -359,6 +359,11 @@ transparent"). It took over the phone's toolbar and the small bar of 20.12.2026 
     verkleinert das Bild … nur eine Leiste, die sich halt verändert") in place of the tab strip and the header below it: from 860 points on the tabs, the
     state and every action; narrower it changes – folded the tabs, the keyboard and paste, unfolded (`bar.menu`) the actions in the place of the tabs. Its
     height never changes, so the picture does not either. A terminal's tabs and its few actions share one line the same way.
+    **That line is all** (25.12.2026, the owner: "iPad-Ansicht ist blöd, fehlt viel Platz in der Höhe"): `LibrarySplitView` hides the status bar, the page's bar
+    and the sidebar while a session is shown, the picture reaches the lower edge below the home indicator, and the line begins with "Home" (`toHome`), which
+    brings all of that back. On an 11-inch iPad held across the picture went from 890 × 684 to 1210 × 790 points. `PadLine` keeps clear of the buttons of a
+    window (iPadOS 26). `PadHeightTests` measures it. Whether a session is a phone's is `onLibrary != nil`: `SessionView` takes `onLibrary:` and `onHome:` by
+    their names, never as a closure behind the brackets (that one went to `onHome`, and the iPhone had the iPad's line).
 - The whole session page leaves SwiftUI's keyboard area out (`ignoresSafeArea(.keyboard)` on the page): after the keyboard went, SwiftUI kept its height
   (21.12.2026). The input view says where a DOCKED keyboard begins in the window (`SessionModel.keyboardTop`, from the keyboard's notifications; a floating
   iPad keyboard counts as none) and `KeyboardLift` lifts a bar at the bottom and the panels by what it covers.
@@ -458,7 +463,9 @@ Sticky modifiers drop after the next key or text. Layout: one scrolling row on i
   (`Controls/KindSign`). **Change all three.**
 - **iPad.**
   - `NavigationSplitView`. "Home" first (`HomeView`, also the first tab of the phone); every list of connections shows rows or tiles (`ViewSwitch`, kept in `ConnectionsAs`). Sidebar sections: "Offene Sitzungen", "Favoriten", "Auf diesem Gerät" (folder tree), one section per Matgate account.
-  - The detail column shows the tabs in the one line above the active session.
+  - The tabs are in the one line above the active session, which has the whole screen (› 7). Turning the iPad gives the sidebar back to the system
+    (`columns = .automatic`): it writes into the binding what "automatic" means upright, and that stayed.
+  - A page's title stands IN the bar (`pageTitle()`: `inlineLarge`), not in a line of its own below it.
   - "In neuem Fenster öffnen" → `openWindow(id: "session", value: SessionID)` on `WindowGroup(id: "session", for: SessionID.self)`, with `UIApplicationSupportsMultipleScenes = YES`. This gives real Stage Manager and Split View windows.
   - External display: Stage Manager's extended display lets windows be dragged there for free. A dedicated `UIWindowSceneSessionRoleExternalDisplayNonInteractive` scene is deferred.
   - Views only attach to the manager, so moving a session between tab and window keeps it alive.

@@ -13,16 +13,18 @@ struct SessionView: View {
     var onLibrary: (() -> Void)?
     /// A window of its own (no tab strip).
     var inWindow = false
+    /// The iPad: back to Home, the first button of its line – the session has the whole screen, without the sidebar and the page's bar.
+    var onHome: (() -> Void)?
     /// The cards of the open sessions lie over the session: here, so that they stay while the session below them changes.
     @State private var showSessions = false
 
     var body: some View {
         Group {
             if let terminal = manager.terminal(session.id) {
-                TerminalScreen(model: terminal, manager: manager, showSessions: $showSessions, onLibrary: onLibrary, inWindow: inWindow)
+                TerminalScreen(model: terminal, manager: manager, showSessions: $showSessions, onLibrary: onLibrary, inWindow: inWindow, onHome: onHome)
                     .id(session.id)
             } else if let model = manager.model(session.id) {
-                SessionScreen(model: model, manager: manager, showSessions: $showSessions, onLibrary: onLibrary, inWindow: inWindow)
+                SessionScreen(model: model, manager: manager, showSessions: $showSessions, onLibrary: onLibrary, inWindow: inWindow, onHome: onHome)
                     .id(session.id)
             } else {
                 ContentUnavailableView("The session has ended", systemImage: "rectangle.slash")
@@ -41,6 +43,7 @@ struct SessionScreen: View {
     @Binding var showSessions: Bool
     var onLibrary: (() -> Void)?
     var inWindow = false
+    var onHome: (() -> Void)?
 
     @Environment(\.openWindow) private var openWindow
     @Environment(\.supportsMultipleWindows) private var multipleWindows
@@ -242,8 +245,9 @@ struct SessionScreen: View {
                         onLibrary()
                     }
                 }
+                if let onHome { HomeButton(action: onHome) }
                 SessionNameLine(model: model)
-                    .padding(.leading, onLibrary == nil ? 10 : 2)
+                    .padding(.leading, onLibrary == nil && onHome == nil ? 10 : 2)
                 DeskModeLabel(model: model)
                 if withFolded {
                     if !inWindow { sessionsButton }
@@ -279,11 +283,13 @@ struct SessionScreen: View {
         VStack(spacing: 0) {
             if placement == .beside { padBar }
             // the keyboard does not shrink the picture by its height (it resized an "auto" desktop each time it came; 20 points still go –
-            // docs/MATGATE.md › 8). The split view's detail reaches the bottom edge already: the safe area setting is the phone's.
+            // docs/MATGATE.md › 8). It reaches the lower edge, also below the home indicator, which goes by itself (25.12.2026: 20 points): the safe area
+            // setting is the phone's.
             ZStack {
                 screen
                     .modifier(KeyboardLift(top: keyboardFit ? model.keyboardTop : nil))
                     .ignoresSafeArea(.keyboard)
+                    .ignoresSafeArea(.container, edges: .bottom)
                     .overlay(alignment: (PerfCorner(rawValue: perfCorner) ?? .topLeft).alignment) {
                         perfOverlay?.padding(8).padding(.top, perfTop)
                     }
@@ -298,12 +304,14 @@ struct SessionScreen: View {
         .ignoresSafeArea(.keyboard)
     }
 
-    /// The iPad's one line above the picture – the only thing that takes space from it (owner 21.12.2026: "nur die obere Leiste verkleinert das Bild … nur
+    /// The iPad's one line above the picture, at the upper edge of the screen – the only thing that takes space from it (25.12.2026: the status bar, the page's
+    /// bar and the sidebar are away while a session is shown; they took 82 points of the height; owner 21.12.2026: "nur die obere Leiste verkleinert das Bild … nur
     /// eine Leiste, die sich halt verändert"): wide enough, the tabs and every action; else it changes – folded the tabs, the keyboard and paste,
     /// unfolded the actions in their place. Its height never changes, so the picture does not either.
     private var padBar: some View {
         let actions = padWide || model.controlsShown
         return HStack(spacing: 4) {
+            if let onHome { HomeButton(action: onHome) }
             if !actions || padWide {
                 if inWindow { Spacer(minLength: 0) } else { SessionTabStrip(manager: manager, selected: model.id) }
             }
@@ -325,9 +333,7 @@ struct SessionScreen: View {
                 BarUnfoldButton(shown: $model.controlsShown, symbols: ("chevron.left", "chevron.right"))
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: BarStrip.lineHeight)
-        .frame(maxWidth: .infinity)
+        .modifier(PadLine())
         .background(Color(BarStyle.line))
         .onGeometryChange(for: Bool.self) { $0.size.width >= 860 } action: { padWide = $0 }
         // turned upright the line has to change: unfolded it was only because there was room for everything

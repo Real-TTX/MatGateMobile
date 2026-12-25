@@ -2,7 +2,7 @@ import MatTestSupport
 import XCTest
 
 /// The iPad's layout with the invented library (`MATGATE_DEMO=1`; `SCREENSHOT_CLASS=IPadScreenshotTests`, on the simulator "MatGate iPad Pro 13 (M5)"):
-/// the sidebar (Offene Sitzungen, Favoriten, Auf diesem Gerät with its folders, the Matgate) beside a level of the library, a session in the detail,
+/// the sidebar (Offene Sitzungen, Favoriten, Auf diesem Gerät with its folders, the Matgate) beside a level of the library, a session over the whole screen,
 /// the settings as a sheet – held across and upright, light and dark – and a narrow window with the tabs of the phone (`MATGATE_NARROW=1`).
 final class IPadScreenshotTests: IPadScreenshotCase {
     override var prefix: String { "MATGATE_" }
@@ -55,6 +55,7 @@ final class IPadScreenshotTests: IPadScreenshotCase {
             expect(item(app, "connection"), in: app, "ipad-40-terminal-\(look)")
             item(app, "connection").tap()
             waitForPicture(app, "ipad-40-terminal-\(look)")
+            home(app)
             item(app, "sidebar.own").tap()
             let row = app.staticTexts["NAS-Konsole"].firstMatch
             expect(row, in: app, "ipad-40-terminal-\(look)")
@@ -213,6 +214,13 @@ final class IPadScreenshotTests: IPadScreenshotCase {
         sleep(1)
     }
 
+    /// From a session back to Home, where the sidebar is.
+    private func home(_ app: XCUIApplication) {
+        item(app, "toHome").tap()
+        XCTAssertTrue(item(app, "sidebar.session").waitForExistence(timeout: 5), "the session goes on, it is in the sidebar")
+        sleep(1)
+    }
+
     /// Waits until the session is live and shows a picture (the DEBUG probe of its screen: frames > 0, more than 5 % not one colour).
     private func waitForPicture(_ app: XCUIApplication, _ name: String, timeout: TimeInterval = 30) {
         let screen = item(app, "sessionScreen")
@@ -256,17 +264,21 @@ final class IPadScreenshotTests: IPadScreenshotCase {
         sleep(1)
         shot(app, "ipad-03-matgate-across-\(look)")
 
-        // a session in the detail, then upright
+        // a session, then upright
         item(app, "sidebar.own").tap()
         expect(item(app, "connection"), in: app, "ipad-04-session-across-\(look)")
         item(app, "connection").tap()
         expect(item(app, "disconnect"), in: app, "ipad-04-session-across-\(look)")
-        XCTAssertTrue(item(app, "sidebar.session").waitForExistence(timeout: 5), "the session is in the sidebar")
+        XCTAssertFalse(item(app, "sidebar.home").exists && item(app, "sidebar.home").isHittable, "the session has the whole screen")
         waitForPicture(app, "ipad-04-session-across-\(look)")
         sleep(1)
         shot(app, "ipad-04-session-across-\(look)")
 
-        // a second session from the favourites: the tab strip above the session shows both
+        // Home and back by the sidebar, then a second session from the favourites: the tab strip above the session shows both
+        home(app)
+        item(app, "sidebar.session").tap()
+        expect(item(app, "disconnect"), in: app, "ipad-04-session-again-\(look)")
+        home(app)
         item(app, "sidebar.favorite").tap()
         expect(item(app, "sessionTabs"), in: app, "ipad-04c-tabs-\(look)")
         waitForPicture(app, "ipad-04c-tabs-\(look)")
@@ -280,7 +292,8 @@ final class IPadScreenshotTests: IPadScreenshotCase {
         sleep(1)
         item(app, "disconnect").tap()
         sleep(1)
-        // back to the library and the same connection again: its running session shows (the second open once left the folder on screen)
+        // its end leads to Home; the first connection again: its running session shows (the second open once left the folder on screen)
+        expect(item(app, "sidebar.own"), in: app, "ipad-04b-reopen-\(look)")
         item(app, "sidebar.own").tap()
         expect(item(app, "connection"), in: app, "ipad-04b-reopen-\(look)")
         item(app, "connection").tap()
@@ -300,7 +313,7 @@ final class IPadScreenshotTests: IPadScreenshotCase {
         shot(app, "ipad-05b-session-upright-actions-\(look)")
         XCTAssertEqual(item(app, "sessionScreen").frame.height, height, "the picture stays as it is")
         item(app, "disconnect").tap()
-        XCTAssertTrue(item(app, "sidebar.session").waitForNonExistence(timeout: 5), "Trennen ends it")
+        XCTAssertTrue(item(app, "sessionScreen").waitForNonExistence(timeout: 5), "Trennen ends it")
         sleep(1)
         shot(app, "ipad-06-library-upright-\(look)")
         XCUIDevice.shared.orientation = .landscapeLeft
