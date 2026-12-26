@@ -173,8 +173,6 @@ final class FTPTLSStream: ByteStream, @unchecked Sendable {
     let base: ByteStream
     private let engine: FTPTLSEngine
     private let lock = NSLock()
-    /// The server showed no certificate because it took the session of an earlier connection.
-    private(set) var resumed = true
 
     init(base: ByteStream, options: FTPTLSOptions) throws {
         self.base = base
@@ -196,7 +194,6 @@ final class FTPTLSStream: ByteStream, @unchecked Sendable {
             case .done: return
             case .needsInput: try await ftpTimed(seconds, closing: base) { try await self.feed() }
             case .certificate:
-                resumed = false
                 guard let trust = lock.withLock({ engine.peerTrust() }) else { throw FileError(.certificate, "The server showed no certificate.") }
                 try await check(trust)
             }

@@ -56,7 +56,6 @@ final class FTPControl: @unchecked Sendable {
     private(set) var stream: ByteStream
     /// The address the connection goes to: the data connections go there too.
     let address: String
-    let opened = Date()
     private(set) var isTLS = false
     /// Answers so far (without a farewell's 421): an operation without one met a dead connection.
     private(set) var answers = 0
