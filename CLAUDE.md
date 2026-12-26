@@ -63,6 +63,11 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
     (`xterm-256color`) and a shell, `resize` = window change, `exit N`/signal = `.remoteClosed("exit N")` (never reconnected by itself).
     `SSHPrivateKey`: OpenSSH files (bcrypt_pbkdf ported from OpenBSD – `BcryptPBKDF`, `BlowfishConstants` from π – AES CTR/CBC), PKCS#8, SEC1;
     Ed25519 and ECDSA only – SwiftNIO SSH signs nothing else: RSA is refused with words, no keyboard-interactive (docs/MATGATE.md › 16).
+    `SSHConnection` is what the terminal and SFTP share (TCP, host key, sign-in, one session channel). `SFTPFileSystem` (`RemoteFileSystem` of
+    `MatFiles`) is our own SFTP 3 client: `SFTPWire` (packets; a server's lengths are checked, ≤ 256 KB a packet), `SFTPSession` (requests by number,
+    30 s of silence = dead), 64 × 32 KB on the way, one new connection by itself without questions, an overwrite through a neighbour `.matgate-….part`
+    and posix-rename (else in place), a move never with it. Tests: `FakeSSHServer` (SwiftNIO SSH's server and a tree in memory on the loopback),
+    `LiveSFTPTests` (`MATGATE_LIVE_FILES`, `_PASSWORD`, `_KEY` = the path of a key file on the Mac).
   - **The contract**: `ScreenBackend` (`connect(host:)`, `run() -> EndReason`, `send(RemoteInput)`, `resize(to:)`, `setClipboard(_:paste:)`,
     `secureAttention()`, `requestFullUpdate()`, `setQuality(_:)`, `close()`, `framebuffer`, `capabilities`), `ScreenHost` (`credentials`, `trust`,
     `event`), `RemoteInput` (the browser's `t` = m/b/w/k/u/r), `BackendEvent`, `EndReason`, `ScreenError`. The app talks to the engines only through it.
