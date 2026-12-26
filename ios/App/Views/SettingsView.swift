@@ -1,8 +1,14 @@
 import MatKit
 import SwiftUI
 
-/// The settings: the app at the top (logo, name, version – never a server), the Matgates, the screen, touch, keyboard, clipboard, certificates, licences.
+/// The settings: the app at the top (logo, name, version – never a server), the Matgates, the screen, touch, keyboard, clipboard, certificates, the maker's
+/// pages and the licences.
 struct SettingsView: View {
+    /// The pages of the maker (App Store Connect has the same addresses): there without an account and without a server.
+    static let privacyPolicy = URL(string: "https://matthix.de/datenschutz#matgate-app")!
+    static let help = URL(string: "https://matthix.de/app-support#matgate")!
+    static let imprint = URL(string: "https://matthix.de/impressum")!
+
     @Environment(AppModel.self) private var model
     @AppStorage(Preferences.appearance) private var appearance = ""
     @AppStorage(Preferences.safeArea) private var safeArea = true
@@ -117,10 +123,18 @@ struct SettingsView: View {
             }
 
             Section {
+                Link("Privacy policy", destination: Self.privacyPolicy)
+                    .accessibilityIdentifier("privacyPolicy")
+                Link("Help and support", destination: Self.help)
+                    .accessibilityIdentifier("help")
+                Link("Imprint", destination: Self.imprint)
+                    .accessibilityIdentifier("imprint")
                 NavigationLink("Licences") {
                     LicencesView()
                 }
                 .accessibilityIdentifier("licences")
+            } header: {
+                Text("About")
             }
         }
         .gatePage()
