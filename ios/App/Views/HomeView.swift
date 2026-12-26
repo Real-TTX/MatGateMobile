@@ -78,7 +78,12 @@ struct HomeView: View {
     }
 
     private var greeting: String {
+        #if DEBUG
+        // (the pictures of the App Store: the hour of their status bar)
+        let hour = ProcessInfo.processInfo.environment["MATGATE_HOUR"].flatMap(Int.init) ?? Calendar.current.component(.hour, from: Date())
+        #else
         let hour = Calendar.current.component(.hour, from: Date())
+        #endif
         let hello = (4..<11).contains(hour) ? String(localized: "Good morning")
             : (11..<18).contains(hour) ? String(localized: "Good afternoon") : String(localized: "Good evening")
         let name = model.firstName
