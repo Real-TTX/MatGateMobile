@@ -38,6 +38,8 @@ final class AppModel {
     var notice: String?
     /// A database or website of a Matgate open in the database browser or the web view (full screen over the library; docs/MATGATE.md › 17).
     var browsing: BrowseTarget?
+    /// The files that are open, full screen over the library (`FileBrowserView`).
+    var files: FilesTarget?
 
     /// Connections opened by their address alone (Home's field): in no list, as long as the app runs.
     private var quick: [UUID: RemoteConnection] = [:]
