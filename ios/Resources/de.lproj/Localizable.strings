@@ -509,3 +509,19 @@
 "Unfolded" = "Aufgeklappt";
 "Folded" = "Zugeklappt";
 "Resolution of the computer: %@ × %@" = "Auflösung des Rechners: %@ × %@";
+
+/* File connections: SFTP, FTP, SMB, WebDAV */
+"Remote access" = "Fernzugriff";
+"Files" = "Dateien";
+"Address or URL (https://…)" = "Adresse oder URL (https://…)";
+"Start folder (e.g. /home/anna)" = "Startordner (z. B. /home/anna)";
+"Start folder (optional)" = "Startordner (optional)";
+"Share/folder (empty: all shares)" = "Freigabe/Ordner (leer: alle Freigaben)";
+"Security" = "Sicherheit";
+"Encryption" = "Verschlüsselung";
+"%@ without encryption: only in your own network or through a VPN." = "%@ ohne Verschlüsselung: nur im eigenen Netz oder über ein VPN.";
+"The address is not valid (https://server/path, without a user name and without “?”)." = "Die Adresse ist ungültig (https://server/pfad, ohne Benutzername und ohne „?“).";
+"The start folder is not valid (at most 500 characters, without “..”)." = "Der Startordner ist ungültig (höchstens 500 Zeichen, ohne „..“).";
+"This MatGate server needs an update" = "Dieser MatGate-Server braucht ein Update";
+"Open files" = "Dateien öffnen";
+"Opens the files" = "Öffnet die Dateien";

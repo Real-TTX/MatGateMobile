@@ -42,11 +42,24 @@ enum ConnectionEntry: Identifiable, Hashable, Sendable {
         }
     }
 
-    /// RDP, VNC and SSH open; the others are shown, not opened ("in MatGate noch nicht"). An SSH connection of a Matgate opens as a terminal on
-    /// Matgate from Matgate 0.75.0 on (`MatgateAccount.hasTerminals`; docs/MATGATE.md › 16) – an older one has none for a device token.
+    /// Desktops, terminals and files open; the others are shown, not opened ("in MatGate noch nicht"). An SSH connection of a Matgate opens as a
+    /// terminal on Matgate from Matgate 0.75.0 on (`MatgateAccount.hasTerminals`; docs/MATGATE.md › 16) – an older one has none for a device token –,
+    /// its files from 0.102.0 on (`hasFiles`; › 19).
     var isSupported: Bool {
-        if case .matgate(_, let item) = self, protocolKind.isTerminal { return item.opensTerminal }
+        if case .matgate(_, let item) = self {
+            if protocolKind.isTerminal { return item.opensTerminal }
+            if protocolKind.isFiles { return item.opensFiles }
+        }
         return protocolKind.isSupported || opensInApp
+    }
+
+    /// The files of a server: they open in the file browser (`AppModel.files`), not as a session.
+    var opensFiles: Bool { protocolKind.isFiles && isSupported }
+
+    /// Not opened only because this Matgate is too old for it: a newer one opens it for the app.
+    var needsNewerMatgate: Bool {
+        guard case .matgate = self, !isSupported else { return false }
+        return protocolKind.isTerminal || protocolKind.isFiles || protocolKind.isDatabase || protocolKind.isWebsite
     }
 
     /// A database or website of a Matgate from Matgate 0.80.0 on: it opens in the app's database browser or web view – not as a session
@@ -61,9 +74,7 @@ enum ConnectionEntry: Identifiable, Hashable, Sendable {
         switch self {
         case .local(let connection): return connection.address
         case .matgate(_, let item):
-            let host = item.host.contains(":") ? "[\(item.host)]" : item.host
-            let kind = item.protocolKind ?? .other(item.protocolName)
-            return item.port > 0 && item.port != kind.defaultPort ? "\(host):\(item.port)" : host
+            return RemoteConnection.address(item.host, item.port, item.protocolKind ?? .other(item.protocolName))
         }
     }
 
@@ -256,6 +267,7 @@ struct LibraryTree: Sendable {
             var item = item
             item.opensTerminal = account.hasTerminals
             item.opensData = account.hasDataViews
+            item.opensFiles = account.hasFiles
             return item
         }.filter { $0.protocolKind != nil && (term.isEmpty || ConnectionEntry.matgate(account: account.id, item: $0).matches(term)) }
         if !term.isEmpty && items.isEmpty {

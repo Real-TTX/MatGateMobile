@@ -70,13 +70,26 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
 - **Library** (`Shared/Library.swift`, `LibraryStore.swift`): ThixGate's `library.json` (ThixGate `src/ThixGate.Core/Models/Library.cs`, written by
   System.Text.Json with its defaults and string enums): PascalCase keys (read in any case), lowercase GUIDs, `null` written, moments as .NET writes them
   (`NetDate` keeps the text it came as while unchanged – seven digits of a second, the offset), enums by name (numbers read too). `RemoteFolder`,
-  `RemoteConnection` with ALL of ThixGate's fields (monitors, drives, key file, URL … kept) and MatGate's own `PointerMode`/`CmdKey`/`GfxVideo` (written
+  `RemoteConnection` with ALL of ThixGate's fields (monitors, drives, key file, URL … kept) and MatGate's own `PointerMode`/`CmdKey`/`GfxVideo`/`FtpPlain` (written
   only when set), unknown keys of every record in `others`; `LibraryData` keeps ThixGate's credentials, tombstones and sync marks as they came.
-  `RemoteProtocol`: `rdp`, `vnc`, `ssh` (`isTerminal`), `other(name)` – ThixGate's other protocols are kept and shown dimmed ("In MatGate noch nicht"); an SSH connection keeps `KeyFile` (the NAME of the key here, its text in the vault). `LibraryRules` =
+  `RemoteProtocol`: `rdp`, `vnc` (`isScreen`), `ssh` (`isTerminal`), `sftp`, `ftp`, `smb`, `webdav` (`isFiles`), `other(name)` – ThixGate's other protocols are kept and shown dimmed ("In MatGate noch nicht"); an SSH or SFTP connection (`hasKey`) keeps `KeyFile` (the NAME of the key here, its text in the vault). `LibraryRules` =
   ThixGate's `Normalize` + `Validate` (name ≤ 120, its host pattern, port, resolution `auto|native|WxH`, notes ≤ 4000, folders: no twin names on a
   level, no folder in itself) with English keys (German "du"); `NextStamp`; deleting a folder moves its content up; deletes leave ThixGate's tombstones.
   `LibraryStore` is an actor writing atomically into `MatGate/` of the app group; a broken file is kept as `library.json.broken-<time>`. A connection
   made in MatGate checks its certificate (`ignoreCertificate` false; ThixGate's default stays true for read files).
+- **File connections in the library** (26.12.2026, owner: "MatGate Mobile fehlt SMB, WEBDAV, FTP, SFTP"; docs/MATGATE.md › 19): the fields as ThixGate's –
+  `RootPath` = the root of the connection ("/home/anna", SMB "share/folder") –; WebDAV's `Host` may be a whole URL (`LibraryRules.isWebAddress`: http/https,
+  no user, no query; it has its own port, so `Port` is 0), a name alone is https at 443 and http at any other port (Matgate's `WebDavBaseUri`);
+  `FtpPlain` = never TLS. `LibraryRules.normalize` empties what the kind does not have (a changed kind keeps nothing hidden of the one before).
+  `isUnencrypted`/`skipsCertificate` make the badges and the hints of the form. Never a `SessionTarget`: `AppModel.open` and `connect(to:as:)` set
+  `AppModel.files` (`FilesTarget`), `fileTarget(for:)` gives the engine's `FileTarget` with the password, key and passphrase of the vault. A Matgate's open
+  from Matgate 0.102.0 on (`MatgateAccount.hasFiles` → item `opensFiles` → `ConnectionEntry.opensFiles`); what an older Matgate has not for the app
+  (terminal, database, website, files: `needsNewerMatgate`) says "Dieser MatGate-Server braucht ein Update". The kinds: `ProtocolPicker` (a menu in the
+  two groups of Matgate's form, signs as pictures of `ProtocolSign`), Home's row `WrappingRow` in the order of Matgate's page (`QuickAddress.kinds`);
+  `QuickAddress` reads sftp://, ftp://, smb://, dav(s)://, "smb nas", `\\server\share` with the path as the start folder. DEBUG: "Netzlaufwerk" (SMB) and
+  "Webserver" (SFTP) of the demo, "Zentrale Ablage" (WebDAV) of its Matgate; `MATGATE_LIVE_FILES=host` (+ `_PASSWORD`, user demo) adds "Live SFTP/FTP/SMB/
+  WebDAV" (ports 14861, 14862, 14864, 14866; `DebugHooks.liveIDs` go to their server also in the demo). Tests `FileConnectionTests`, `QuickAddressTests`,
+  UI `FileFormTests`.
 - **Tree** (`Shared/LibraryTree.swift`): ThixGate's `LibraryService.Tree` – own folders, then connections, by name; then one section per SIGNED-IN
   Matgate from the copy of its library (the folders of the library and the paths of its connections, protocols ThixGate knows), Matgates by name; a search
   keeps the matches and the folders above them. Matgate folder ids = ThixGate's `LibraryTreeRow.MatgateFolderId` (SHA-256 of `"{accountId:N}/{path.lower}"`,
@@ -104,9 +117,9 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   (`LibraryHome`: Favoriten, Auf diesem Gerät, one section per Matgate, a search over all; `ScopeView` = a level; the session full screen), wide
   (`@WideLayout`): `LibrarySplitView` – sidebar Home, Offene Sitzungen, Favoriten, Auf diesem Gerät (folder tree, `OutlineGroup`), one section per Matgate, the
   settings as a sheet; detail = a `ScopeView` or the session. `ConnectionRow` (tap = connect; context menu Verbinden, In neuem Fenster öffnen (iPad),
-  Bearbeiten, Favorit, Löschen; swipes; badges Unverschlüsselt (VNC), Zertifikat nicht geprüft, Nur ansehen, In MatGate noch nicht). `LibraryEditor` +
-  `libraryEditing()` (the form, folder names, the questions before deleting – presented at the root of the window). `ConnectionForm` (name, RDP/VNC,
-  host, port, user, domain (RDP), password + "Im Schlüsselbund speichern" – typing a password switches it on unless it was set by hand (11.12.2026:
+  Bearbeiten, Favorit, Löschen; swipes; badges Unverschlüsselt (VNC, FTP without TLS, WebDAV over http), Zertifikat nicht geprüft, Nur ansehen, In MatGate noch nicht). `LibraryEditor` +
+  `libraryEditing()` (the form, folder names, the questions before deleting – presented at the root of the window). `ConnectionForm` (name, kind,
+  host, port, start folder (files), user, domain (RDP, SMB), password + "Im Schlüsselbund speichern" – typing a password switches it on unless it was set by hand (11.12.2026:
   a typed password was thrown away with the switch off and asked for again) –, folder, quality, resolution, keyboard layout and certificate (RDP), notes,
   favourite). `SettingsView` (`MatAppHeader` – logo, name, version only –, `ServersSection`: MatGate and MatDesk servers in one list → `ServerView` (`Shared/ServerEntry.swift` joins accounts of one address), Touch, Tastatur, Zwischenablage – the keys
   in `Shared/Preferences.swift` –, Zertifikate → `KnownHostsView`, Über: the pages on matthix.de (`privacyPolicy`, `help`, `imprint`), Lizenzen → `LicencesView`). Every Form/List `.matReadableWidth()`.
@@ -143,7 +156,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   characters follows the view (turning, keyboard, text size 9–28 pt `terminal.fontSize`) → a window change. `TerminalKeyBarView`: Esc, Tab, Ctrl/Alt
   sticky (SwiftTerm's modifiers), arrows, | ~ / -, page 2 Pos1/Ende/Bild/Entf/F1–F12 (iPad: one row of all), `UIPasteControl` →
   `paste(itemProviders:)` (bracketed), hide. "Neu verbinden" = a new shell under "— Neue Verbindung —"; no reconnect by itself (a new connection is
-  a new shell); suspended when iOS's time is up, connected again on return. The form: SSH with the section Schlüssel (import a file, paste, remove;
+  a new shell); suspended when iOS's time is up, connected again on return. The form: SSH and SFTP with the section Schlüssel (import a file, paste, remove;
   `Vault` `key:<uuid>`, `passphrase:<uuid>`; `AppModel.save(…, key: KeyChange)`). A Matgate's SSH connections open as a terminal ON Matgate from Matgate
   0.75.0 on (`MatgateAccount.hasTerminals` → `opensTerminal`; `MatgateScreen/MatgateTerminal` on `/app/api/ssh/{id}/terminal`: Matgate's login or its
   questions in the terminal, no sheets; the background detaches, the return gets the same shell when Matgate keeps it; docs/MATGATE.md › 16); older
@@ -203,7 +216,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   toolbar stays while it is open (it hid and closed the `Menu` under the finger). Tests `test13Performance`/`test14PerformanceDark` (39…39c),
   the iPad's `test6Performance`/`test7PerformanceDark` (ipad-50, ipad-51).
 - DEBUG hooks (`App/DebugHooks.swift`): `MATGATE_RESET=1` (a first start; everything in a throwaway folder and memory), `MATGATE_HOUR=9` (the hour of the greeting), `MATGATE_DEMO=1` (an invented
-  library – Büro, Zuhause/Werkstatt, RDP, VNC, an SSH one – and the invented Matgate "Matgate Büro" with its library, never refreshed; seeded anew each
+  library – Büro, Zuhause/Werkstatt, RDP, VNC, an SSH, an SMB and an SFTP one – and the invented Matgate "Matgate Büro" with its library, never refreshed; seeded anew each
   start), `MATGATE_SERVER` + `MATGATE_TOKEN` (the test Matgate as account `DebugHooks.testAccountID`, kept only with `MATGATE_KEEP=1`),
   `MATGATE_APPEARANCE`, `MATGATE_NARROW=1`, `MATGATE_NO_BROWSER=1` (the sign-in opens no page: the tests allow the code themselves),
   `MATGATE_NAME`/`MATGATE_ACCOUNT` (the test account's name and person). `testflight.sh` refuses a Release binary with `MATGATE_(RESET|KEEP|HOUR|SERVER|

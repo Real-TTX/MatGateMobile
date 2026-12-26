@@ -47,13 +47,12 @@ struct KindLook {
         case .rdp: return KindLook("rdp", 0x2F7CF6, 0x5B9BFF)
         case .vnc: return KindLook("vnc", 0xB04BE0, 0xCF7BF5)
         case .ssh: return KindLook("ssh", 0x7A5CF0, 0xA08BFF)
+        case .sftp: return KindLook("sftp", 0xE8890C, 0xF5A53A)
+        case .ftp: return KindLook("ftp", 0xD9662B, 0xF0935F)
+        case .smb: return KindLook("smb", 0x12A06A, 0x3FCB92)
+        case .webdav: return KindLook("webdav", 0x0F9F9A, 0x45C9C3)
         case .other(let name):
             switch name {
-            case "Ssh": return KindLook("ssh", 0x7A5CF0, 0xA08BFF)
-            case "Sftp": return KindLook("sftp", 0xE8890C, 0xF5A53A)
-            case "Ftp": return KindLook("ftp", 0xD9662B, 0xF0935F)
-            case "Smb": return KindLook("smb", 0x12A06A, 0x3FCB92)
-            case "WebDav": return KindLook("webdav", 0x0F9F9A, 0x45C9C3)
             case "Web": return KindLook("website", 0x0B93C9, 0x3BB8EA)
             case "MsSql": return KindLook("database", 0xE0483E, 0xF5776E, tag: "MS")
             case "MySql": return KindLook("database", 0x0B8A9E, 0x3FBDD0, tag: "My")
