@@ -109,7 +109,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   host, port, user, domain (RDP), password + "Im Schlüsselbund speichern" – typing a password switches it on unless it was set by hand (11.12.2026:
   a typed password was thrown away with the switch off and asked for again) –, folder, quality, resolution, keyboard layout and certificate (RDP), notes,
   favourite). `SettingsView` (`MatAppHeader` – logo, name, version only –, `ServersSection`: MatGate and MatDesk servers in one list → `ServerView` (`Shared/ServerEntry.swift` joins accounts of one address), Touch, Tastatur, Zwischenablage – the keys
-  in `Shared/Preferences.swift` –, Zertifikate → `KnownHostsView`, Lizenzen → `LicencesView`). Every Form/List `.matReadableWidth()`.
+  in `Shared/Preferences.swift` –, Zertifikate → `KnownHostsView`, Über: the pages on matthix.de (`privacyPolicy`, `help`, `imprint`), Lizenzen → `LicencesView`). Every Form/List `.matReadableWidth()`.
 - **Sessions** (`Session/`, docs/MATGATE.md › 6–8): `SessionManager` (one `SessionModel` per target, kept across scenes; `open(_:present:)`,
   `close`, `sessions`, `presented`, `session(_:)`, `model(_:)`; soft caps 4/8 = `capWarning`; the background task and `NWPathMonitor` – a new path
   reconnects live sessions). `SessionContext` injects everything (connections, Matgate tokens, vault, known hosts, defaults, `SessionClock`,
@@ -202,11 +202,11 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   red, the data rate); its dot takes the latency's colour. The display is a panel (`DisplayPanel` in a popover, with the scale of "fit to window"): the
   toolbar stays while it is open (it hid and closed the `Menu` under the finger). Tests `test13Performance`/`test14PerformanceDark` (39…39c),
   the iPad's `test6Performance`/`test7PerformanceDark` (ipad-50, ipad-51).
-- DEBUG hooks (`App/DebugHooks.swift`): `MATGATE_RESET=1` (a first start; everything in a throwaway folder and memory), `MATGATE_DEMO=1` (an invented
+- DEBUG hooks (`App/DebugHooks.swift`): `MATGATE_RESET=1` (a first start; everything in a throwaway folder and memory), `MATGATE_HOUR=9` (the hour of the greeting), `MATGATE_DEMO=1` (an invented
   library – Büro, Zuhause/Werkstatt, RDP, VNC, an SSH one – and the invented Matgate "Matgate Büro" with its library, never refreshed; seeded anew each
   start), `MATGATE_SERVER` + `MATGATE_TOKEN` (the test Matgate as account `DebugHooks.testAccountID`, kept only with `MATGATE_KEEP=1`),
   `MATGATE_APPEARANCE`, `MATGATE_NARROW=1`, `MATGATE_NO_BROWSER=1` (the sign-in opens no page: the tests allow the code themselves),
-  `MATGATE_NAME`/`MATGATE_ACCOUNT` (the test account's name and person). `testflight.sh` refuses a Release binary with `MATGATE_(RESET|KEEP|SERVER|
+  `MATGATE_NAME`/`MATGATE_ACCOUNT` (the test account's name and person). `testflight.sh` refuses a Release binary with `MATGATE_(RESET|KEEP|HOUR|SERVER|
   TOKEN|NO_BROWSER|APPEARANCE|NARROW|DEMO|RENDER|LIVE_…)` or `gate.example.invalid`.
 - **Live variables** (only for the TEST Matgate and the throwaway targets of `docs/MATGATE.md` › 15; never a real Matgate): the app's tests read
   `MATGATE_SERVER` + `MATGATE_TOKEN` (`LiveMatgateAPITests`; `MATGATE_REVOKE_DEVICE` names the device it signs in and revokes) and

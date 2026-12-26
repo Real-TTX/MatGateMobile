@@ -503,7 +503,7 @@ Sticky modifiers drop after the next key or text. Layout: one scrolling row on i
   - `info.schmoldt.matgate.matgate`, account `<accountId>`: `mgd_` tokens.
   - Never in JSON, UserDefaults, logs or screenshots. Matgate `screen.auth` answers are never stored.
 - **First start.** `WelcomeView` with "Auf diesem Gerät starten" (empty library, no account) and "Mit Matgate anmelden".
-- **Settings.** First section `MatAppHeader(logo: Image("Logo"), name: "MatGate", lines: [version])`, then "Server" – ONE list of MatGate and MatDesk servers, as on the desktop (24.12.2026; `Shared/ServerEntry.swift`: a Matgate and a desk account with the same address are one server; nothing stored as such) –, Touch, Tastatur, Zwischenablage, Zertifikate (manage known hosts), Lizenzen.
+- **Settings.** First section `MatAppHeader(logo: Image("Logo"), name: "MatGate", lines: [version])`, then "Server" – ONE list of MatGate and MatDesk servers, as on the desktop (24.12.2026; `Shared/ServerEntry.swift`: a Matgate and a desk account with the same address are one server; nothing stored as such) –, Touch, Tastatur, Zwischenablage, Zertifikate (manage known hosts), Über (the maker's pages on matthix.de: Datenschutz, Hilfe, Impressum – Apple's guideline 5.1.1(i) wants the privacy policy within easy reach in the app, here without an account –, and Lizenzen).
 
 ---
 
