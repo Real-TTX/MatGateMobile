@@ -817,7 +817,7 @@ the split view). The own library's databases and websites (ThixGate's) stay dimm
 - **Throwaway** (13.12.2026): ve-docker-2 `~/matgate-dbweb-test` – Matgate of the branch at `10.10.238.204:14850` (admin@example.com / Start12345), a
   PostgreSQL `shop` (240 customers), a MariaDB `lager`, an nginx page; the connections "Test PostgreSQL", "… ohne Passwort", "Test MariaDB", "Test
   Website" in "Labor". `docker compose down -v` there removes it.
-- Not yet: editing rows, designing tables, export, a plan (Matgate's page has them); files (SFTP, SMB …); the own library's databases and websites.
+- Not yet: editing rows, designing tables, export, a plan (Matgate's page has them); the own library's databases and websites.
 
 ## 18. Desk (remote support by Desk-ID)
 
@@ -852,3 +852,51 @@ A port of MatGate Desktop's connection type "Desk" (`DeskServers.cs`, `MatgateSc
   `docs/images/desk`).
 - Not yet: the H.264 picture (tiles only), the desk clipboard, files, sound, USB, LAN/PyroWave, anonymous connections without an account, saved
   computers' groups and profiles beyond the list.
+
+## 19. Files (SFTP, FTP, SMB, WebDAV)
+
+26.12.2026, the owner: "MatGate Mobile fehlt SMB, WEBDAV, FTP, SFTP". An own connection of these kinds is opened by this device itself; one of a Matgate
+goes through Matgate (0.102.0), whose login stays there. Both show the same browser, full screen over the library.
+
+**The contract** (`MatFiles/RemoteFileSystem.swift`; its doc comments are the requirements): `RemoteFileSystem` – connect, list, download, upload, createFolder,
+delete, move, capabilities, close –, `RemoteFile`, `FileTarget` (Matgate's `Mat.Remote/Files/FileTarget.cs`), `FileHost` (what a server asks), `FileError` with a
+`kind` the app says in the person's language, `FilePath`. Paths are virtual: "/" is the root of the connection, "..", "." and control characters are refused.
+Everything is streamed from and to files; a dropped connection is opened again by the engine once, without asking.
+
+**The engines** (`Packages/MatRemote`): `MatSSH.SFTPFileSystem` over the terminal's sign-in, `MatFiles.FTPFileSystem` and `WebDAVFileSystem`, `MatSMB.SMBFileSystem`
+(SMBClient, MIT, its own product). `Session/Files/FileSystems.swift` picks one by the kind of the connection.
+
+**Through Matgate** (`Session/Files/MatgateFiles.swift`): the endpoints of the web's file manager for the device token, `/app/api/files/{id}/`
+- `GET list?path=` → `{path, parentPath, readOnly, entries: [{name, path, isDirectory, size, modifiedAt}]}`; `GET download?path=`. A "+" in a path is sent as `%2B`.
+- `POST upload`: multipart, the fields `path` (the folder) and `overwrite` before the part `file` (the name as it is and as `filename*`). The body is a file on
+  disk while it goes. `POST mkdir {path, name}`, `rename {path, name}`, `move` and `copy {paths, destinationPath}`, `delete {paths}`.
+- 401 = the device was signed out (`AppModel.filesSignedOut`: the browser closes, the account asks to sign in again), 409 `exists`, 404 `notFound`, 403 `readOnly`,
+  400 `{error}` = Matgate's own words, shown as they are.
+- Matgate renames in place or moves with the name kept. Both at once is a rename and a move; the rename is taken back when the move fails.
+
+**The model** (`FilesModel.swift`, `FileTransfers.swift`; `FilesContext` injects what it needs):
+- Connecting uses the sheets, the keychain and the known hosts of the sessions: a host key under `ssh://host:port` (shared with the terminal), a certificate under
+  `host:port`; known silently, unknown asks, changed warns. "Speichern" only for a connection that is in the library. What was typed serves a second try.
+- Folders are kept as read, shown at once when one comes back to them, and read again after 15 s, after a change and when pulled. Sorted folders first, by name (as
+  the Files app: numbers count as numbers), date or size; the order and "Versteckte Dateien" are kept (`files.sort`, `files.sort.reversed`, `files.hidden`).
+- One queue per connection, one file after another. What is through leaves it, what failed stays with its reason until it is tried again or hidden. The screen
+  stays on; when iOS's time in the background is up, the running file goes back into the queue and starts anew when the app returns.
+- A name that is taken: Ersetzen (two folders: Zusammenführen), Beide behalten ("name 2.ext"), Überspringen, "Für alle" while more may follow. A move never
+  replaces. A name taken after the folder was looked at is asked about when the upload meets it.
+- Copying: a Matgate copies itself; else every file comes to this device and goes back. A move the server cannot do (from one share to another) is such a copy and
+  then a delete. Links to folders are not followed into: they may lead in a circle; a folder with such a link is copied without it and not moved that way.
+- `FileTemp`: tmp/MatGateFiles, a folder per open browser, protected while the device is locked, removed when the browser closes and emptied at the start.
+
+**The browser** (`FileBrowserView.swift`, `FileFolderPage.swift`, `FileSheets.swift`, `FilePreview.swift`): a `NavigationStack` with a level per folder. In the bar
+Schließen at the left, "+" (Neuer Ordner, Fotos – the originals –, Dateien – also folders) and "…" (Auswählen, the order, Versteckte Dateien) at the right. A tap
+fetches a file and shows it with QuickLook; what QuickLook does not know is shown as text when its first 4 KB are text, else it offers to save it. A long press:
+Öffnen, Teilen, In Dateien sichern, Umbenennen (the name without its extension is selected), Verschieben, Kopieren, Info, Löschen (an alert). Selecting puts the
+actions for several at the bottom. The line at the bottom is what is on its way; a tap opens the list. On the iPad files can be dropped in and dragged out.
+"Unverschlüsselt" and "Nur lesen" stand once, over the first folder; there without actions that change something, as on the level of the shares of an SMB server.
+
+**Demo and tests**: `DemoFiles` (DEBUG) is an invented tree for the file connections of `MATGATE_DEMO` – not for the live targets ("Live …") –;
+`MATGATE_FILES_DEMO=1` opens it at the start, `MATGATE_FILES_SLOW=1` makes every file take eight seconds,
+`MATGATE_FILES_PLAIN=1` is a connection without encryption. `FilesModelTests` (on `MemoryFiles`), `MatgateFilesTests`
+(on `MatgateStub`), UI `FilesTests` (`SCREENSHOT_CLASS=FilesTests scripts/mac.sh screenshots`).
+
+Not yet: packing and unpacking archives, copying from one connection to another, editing a text, transfers that go on while the app is closed.

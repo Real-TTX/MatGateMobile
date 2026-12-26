@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-/// What the file protocols need of a connection besides reading and writing (FTP: its second connections).
+/// What the file protocols need of a connection besides reading and writing (FTP: its second connections; SMB: the address for its library).
 public extension NetworkStream {
     /// The address of the other side ("10.0.0.5", "fe80::1%en0"); nil before the connection stands or when the system does not say. FTP opens its
     /// data connections to it, not to the name again: a name with several addresses would lead to another machine.

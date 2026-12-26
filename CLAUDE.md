@@ -173,6 +173,14 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   (databases → objects → rows 100 a page / SQL with every result and Stopp; `ResultGrid`; a login asked on 401 `needsLogin`, sent as headers, kept
   only while open) and `WebsiteView` (a ticket per opening, `WKWebView` with a non-persistent store, a DEBUG-readable trace as the accessibility value).
   The own library's databases and websites stay dimmed. Tests `MatgateDataTests`, `test16DataViews` (50…55), `test17LiveData`, iPad `test8DataViews`.
+- **Files** (26.12.2026, owner: "MatGate Mobile fehlt SMB, WEBDAV, FTP, SFTP"; docs/MATGATE.md › 19): `AppModel.files` (`FilesTarget`) full screen
+  (`View.browsingFiles()` beside `.browsing()`), everything in `Session/Files/`. `FileSystems.make` → the engine of an own connection (`MatSSH.SFTPFileSystem`,
+  `MatFiles.FTPFileSystem`/`WebDAVFileSystem`, `MatSMB.SMBFileSystem`), `MatgateFiles` (`/app/api/files/{id}/…`, Matgate 0.102.0) or DEBUG `DemoFiles` – all behind the
+  contract `MatFiles.RemoteFileSystem` (its comments are requirements). `FilesModel` (the connection with the sessions' sheets and known hosts, folders, names that are
+  taken) and `FileTransfers` (the queue, one at a time; every file that comes or goes is one, also a copy) do the work, the pages only show it;
+  `FilesPages` holds the sheets, questions and pickers, which stand once at the stack, not at a row. New work on a file goes through `enqueue`, never past the
+  queue; files on this device only below `FileTemp`. Errors are said by `FileError.words`. Tests `FilesModelTests`, `MatgateFilesTests`, UI `FilesTests`
+  (`MATGATE_FILES_DEMO`, `MATGATE_FILES_SLOW`; also in the pattern of `testflight.sh`).
 - **Safe area** (11.12.2026, user: "dass man die SAFE SPACES … nicht mitverwendet! Option!"): `Preferences.safeArea` (`screen.safeArea`, default
   on) – Einstellungen › Bildschirm "Sicheren Bereich einhalten" and the same switch ("Sicherer Bereich") in the display panel of the phone's session: on, the picture keeps
   clear of the Dynamic Island, the rounded corners and the home indicator (until then the phone drew under them); off, the whole screen. The phone's
@@ -225,7 +233,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   start), `MATGATE_SERVER` + `MATGATE_TOKEN` (the test Matgate as account `DebugHooks.testAccountID`, kept only with `MATGATE_KEEP=1`),
   `MATGATE_APPEARANCE`, `MATGATE_NARROW=1`, `MATGATE_NO_BROWSER=1` (the sign-in opens no page: the tests allow the code themselves),
   `MATGATE_NAME`/`MATGATE_ACCOUNT` (the test account's name and person). `testflight.sh` refuses a Release binary with `MATGATE_(RESET|KEEP|HOUR|SERVER|
-  TOKEN|NO_BROWSER|APPEARANCE|NARROW|DEMO|RENDER|LIVE_…)` or `gate.example.invalid`.
+  TOKEN|NO_BROWSER|APPEARANCE|NARROW|DEMO|RENDER|LIVE_…)`, `MATGATE_FILES_…` or `gate.example.invalid`.
 - **Live variables** (only for the TEST Matgate and the throwaway targets of `docs/MATGATE.md` › 15; never a real Matgate): the app's tests read
   `MATGATE_SERVER` + `MATGATE_TOKEN` (`LiveMatgateAPITests`; `MATGATE_REVOKE_DEVICE` names the device it signs in and revokes) and
   `MATGATE_SIGNIN_SERVER` (`MatgateSignInTests`); `MATGATE_LIVE_SSH` (+ `_USER`, `_PASSWORD`; `test10LiveSSH`; the engine's `LiveSSHTests` also
