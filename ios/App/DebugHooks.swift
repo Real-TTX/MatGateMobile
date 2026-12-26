@@ -177,11 +177,16 @@ enum DebugHooks {
 
 /// The invented library of the screenshots (`MATGATE_DEMO=1`): no real host, no real person.
 enum DemoLibrary {
+    /// The invented names in the language of the app (the pictures of the App Store are taken in both).
+    static func text(_ german: String, _ english: String) -> String {
+        Locale.preferredLanguages.first?.hasPrefix("en") == true ? english : german
+    }
+
     static func library() -> LibraryData {
         let now = Date()
-        let office = RemoteFolder(id: UUID(uuidString: "11111111-0000-4000-8000-000000000001")!, name: "Büro")
-        let home = RemoteFolder(id: UUID(uuidString: "11111111-0000-4000-8000-000000000002")!, name: "Zuhause")
-        let lab = RemoteFolder(id: UUID(uuidString: "11111111-0000-4000-8000-000000000003")!, name: "Werkstatt", parentId: home.id)
+        let office = RemoteFolder(id: UUID(uuidString: "11111111-0000-4000-8000-000000000001")!, name: DemoLibrary.text("Büro", "Office"))
+        let home = RemoteFolder(id: UUID(uuidString: "11111111-0000-4000-8000-000000000002")!, name: DemoLibrary.text("Zuhause", "Home"))
+        let lab = RemoteFolder(id: UUID(uuidString: "11111111-0000-4000-8000-000000000003")!, name: DemoLibrary.text("Werkstatt", "Workshop"), parentId: home.id)
 
         func connection(_ name: String, _ kind: RemoteProtocol, _ host: String, folder: RemoteFolder?, user: String = "", favorite: Bool = false,
                         port: Int = 0, notes: String = "", used: TimeInterval? = nil) -> RemoteConnection {
@@ -201,14 +206,14 @@ enum DemoLibrary {
 
         var data = LibraryData(folders: [office, home, lab])
         data.connections = [
-            connection("Arbeitsplatz Anna", .rdp, "192.168.10.21", folder: office, user: "anna", favorite: true, notes: "Der Rechner am Fenster", used: 3600),
-            connection("Buchhaltung", .rdp, "buchhaltung.local", folder: office, user: "anna"),
-            connection("Terminalserver", .rdp, "ts01.buero.local", folder: office, user: "anna", port: 3390, used: 7200),
-            connection("Mediacenter", .vnc, "192.168.1.40", folder: home, favorite: true, used: 86_400),
+            connection(DemoLibrary.text("Arbeitsplatz Anna", "Anna’s desk"), .rdp, "192.168.10.21", folder: office, user: "anna", favorite: true, notes: DemoLibrary.text("Der Rechner am Fenster", "The computer by the window"), used: 3600),
+            connection(DemoLibrary.text("Buchhaltung", "Accounts"), .rdp, "buchhaltung.local", folder: office, user: "anna"),
+            connection(DemoLibrary.text("Terminalserver", "Terminal server"), .rdp, "ts01.buero.local", folder: office, user: "anna", port: 3390, used: 7200),
+            connection(DemoLibrary.text("Mediacenter", "Media centre"), .vnc, "192.168.1.40", folder: home, favorite: true, used: 86_400),
             connection("Raspberry Pi", .vnc, "raspberrypi.local", folder: lab, port: 5901, used: 172_800),
-            connection("3D-Drucker", .vnc, "192.168.1.77", folder: lab),
-            connection("Laptop Ben", .rdp, "laptop-ben.local", folder: nil, user: "ben"),
-            connection("NAS-Konsole", .ssh, "nas.local", folder: nil, user: "admin"),
+            connection(DemoLibrary.text("3D-Drucker", "3D printer"), .vnc, "192.168.1.77", folder: lab),
+            connection(DemoLibrary.text("Laptop Ben", "Ben’s laptop"), .rdp, "laptop-ben.local", folder: nil, user: "ben"),
+            connection(DemoLibrary.text("NAS-Konsole", "NAS console"), .ssh, "nas.local", folder: nil, user: "admin"),
         ]
         return data
     }
@@ -216,9 +221,9 @@ enum DemoLibrary {
     static func account() -> MatgateAccount {
         // the invented Matgate opens its database and website with the invented answers of DemoData (its version stays the one of the screenshots)
         MatgateAccount.demoWithData = DebugHooks.demoAccountID
-        var account = MatgateAccount(id: DebugHooks.demoAccountID, name: "MatGate Büro", serverUrl: "https://gate.example.invalid")
+        var account = MatgateAccount(id: DebugHooks.demoAccountID, name: DemoLibrary.text("MatGate Büro", "MatGate Office"), serverUrl: "https://gate.example.invalid")
         account.userName = "anna"
-        account.displayName = "Anna Beispiel"
+        account.displayName = DemoLibrary.text("Anna Beispiel", "Anna Sample")
         account.deviceId = "demo"
         account.lastVersion = "0.74.0"
         account.libraryRevision = "demo-1"
@@ -228,7 +233,7 @@ enum DemoLibrary {
 
     static func deskAccount() -> DeskAccount {
         DeskAccount(id: DebugHooks.demoDeskID, name: "Support", serverUrl: "https://desk.example.invalid", kind: "matdesk", version: "0.9.0",
-                    features: ["screen", "viewmode", "computers", "invites"], userName: "anna", displayName: "Anna Beispiel", deviceId: "demo")
+                    features: ["screen", "viewmode", "computers", "invites"], userName: "anna", displayName: DemoLibrary.text("Anna Beispiel", "Anna Sample"), deviceId: "demo")
     }
 
     /// The hosts of the invented desk server: two QuickDesk hosts waiting (one with a note, one taken by a colleague) and an installed device.
@@ -246,25 +251,25 @@ enum DemoLibrary {
     static func matgateLibrary() -> MatgateLibrary {
         var user = MatgateLibraryUser()
         user.userName = "anna"
-        user.displayName = "Anna Beispiel"
+        user.displayName = DemoLibrary.text("Anna Beispiel", "Anna Sample")
         return MatgateLibrary(
             revision: "demo-1",
             user: user,
-            folders: [MatgateFolderItem(path: "Server"), MatgateFolderItem(path: "Server/Linux", parent: "Server"), MatgateFolderItem(path: "Kunden")],
+            folders: [MatgateFolderItem(path: "Server"), MatgateFolderItem(path: "Server/Linux", parent: "Server"), MatgateFolderItem(path: DemoLibrary.text("Kunden", "Customers"))],
             connections: [
-                MatgateConnectionItem(id: UUID(uuidString: "22222222-0000-4000-8000-000000000001")!, name: "Dateiserver", protocolName: "rdp", host: "fs01.intern",
+                MatgateConnectionItem(id: UUID(uuidString: "22222222-0000-4000-8000-000000000001")!, name: DemoLibrary.text("Dateiserver", "File server"), protocolName: "rdp", host: "fs01.intern",
                                       folder: "Server", hasStoredLogin: true),
-                MatgateConnectionItem(id: UUID(uuidString: "22222222-0000-4000-8000-000000000002")!, name: "Build-Server", protocolName: "vnc", host: "build.intern",
+                MatgateConnectionItem(id: UUID(uuidString: "22222222-0000-4000-8000-000000000002")!, name: DemoLibrary.text("Build-Server", "Build server"), protocolName: "vnc", host: "build.intern",
                                       folder: "Server/Linux", hasStoredLogin: true),
-                MatgateConnectionItem(id: UUID(uuidString: "22222222-0000-4000-8000-000000000003")!, name: "Empfang", protocolName: "rdp", host: "empfang.intern",
+                MatgateConnectionItem(id: UUID(uuidString: "22222222-0000-4000-8000-000000000003")!, name: DemoLibrary.text("Empfang", "Reception"), protocolName: "rdp", host: "empfang.intern",
                                       level: "ReadOnly", hasStoredLogin: true),
-                MatgateConnectionItem(id: UUID(uuidString: "22222222-0000-4000-8000-000000000004")!, name: "Kunde Müller", protocolName: "rdp", host: "10.8.0.12",
-                                      folder: "Kunden"),
+                MatgateConnectionItem(id: UUID(uuidString: "22222222-0000-4000-8000-000000000004")!, name: DemoLibrary.text("Kunde Müller", "Miller Ltd"), protocolName: "rdp", host: "10.8.0.12",
+                                      folder: DemoLibrary.text("Kunden", "Customers")),
                 MatgateConnectionItem(id: UUID(uuidString: "22222222-0000-4000-8000-000000000005")!, name: "Router", protocolName: "ssh", host: "router.intern",
                                       folder: "Server/Linux"),
-                MatgateConnectionItem(id: DemoData.shop, name: "Warenwirtschaft", protocolName: "postgres", host: "db.intern", port: 5432,
+                MatgateConnectionItem(id: DemoData.shop, name: DemoLibrary.text("Warenwirtschaft", "Stock control"), protocolName: "postgres", host: "db.intern", port: 5432,
                                       hasStoredLogin: true),
-                MatgateConnectionItem(id: DemoData.router, name: "Router-Verwaltung", protocolName: "website", host: "router.intern"),
+                MatgateConnectionItem(id: DemoData.router, name: DemoLibrary.text("Router-Verwaltung", "Router admin"), protocolName: "website", host: "router.intern"),
             ])
     }
 }
