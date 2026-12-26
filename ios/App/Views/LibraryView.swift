@@ -15,6 +15,7 @@ struct PhoneRootView: View {
                     .environment(\.showConnections) { tab = "library" }
             }
             .browsing()
+            .browsingFiles()
             .tabItem { Label { Text(verbatim: "Home") } icon: { Image(systemName: "house") } }
             .tag("home")
 
@@ -22,6 +23,7 @@ struct PhoneRootView: View {
                 LibraryHome()
             }
             .browsing()
+            .browsingFiles()
             .tabItem { Label("Connections", systemImage: "desktopcomputer") }
             .tag("library")
 

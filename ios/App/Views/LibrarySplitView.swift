@@ -53,6 +53,7 @@ struct LibrarySplitView: View {
             if !showsSession { columns = .automatic }
         }
         .browsing()
+        .browsingFiles()
         .onChange(of: model.sessions.presented) { _, id in
             if let id {
                 selection = .session(id)
