@@ -1,3 +1,4 @@
+import MatKit
 import SwiftUI
 
 /// The kind of a connection in a form: a row with the sign of the one chosen; its menu has all of them in the two groups of Matgate's form ("Fernzugriff",
@@ -5,30 +6,32 @@ import SwiftUI
 struct ProtocolPicker: View {
     @Binding var selection: RemoteProtocol
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        LabeledContent("Protocol") {
-            Menu {
-                Section("Remote access") { choices(RemoteProtocol.remoteAccess) }
-                Section("Files") { choices(RemoteProtocol.files) }
-            } label: {
-                HStack(spacing: 8) {
-                    ProtocolSign(kind: selection, size: 24)
-                    Text(verbatim: selection.label)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.footnote.weight(.medium))
-                        .accessibilityHidden(true)
-                }
-                .foregroundStyle(.secondary)
-                .contentShape(Rectangle())
+        // the whole row opens the menu
+        Menu {
+            Section("Remote access") { choices(RemoteProtocol.remoteAccess) }
+            Section("Files") { choices(RemoteProtocol.files) }
+        } label: {
+            HStack(spacing: 8) {
+                Text("Protocol")
+                    .foregroundStyle(Color.primary)
+                Spacer(minLength: 8)
+                ProtocolSign(kind: selection, size: 24)
+                Text(verbatim: selection.label)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.footnote.weight(.medium))
             }
-            // the order of the page, also where the menu opens upwards
-            .menuOrder(.fixed)
-            .accessibilityLabel(Text("Protocol"))
-            .accessibilityValue(Text(verbatim: selection.label))
-            .accessibilityIdentifier("connectionProtocol")
+            // as the other pickers of a form
+            .foregroundStyle(MatTheme.gateText)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        // the order of the page, also where the menu opens upwards
+        .menuOrder(.fixed)
+        .accessibilityLabel(Text("Protocol"))
+        .accessibilityValue(Text(verbatim: selection.label))
+        .accessibilityIdentifier("connectionProtocol")
     }
 
     private func choices(_ kinds: [RemoteProtocol]) -> some View {
@@ -38,18 +41,25 @@ struct ProtocolPicker: View {
                 Label {
                     Text(verbatim: kind.label)
                 } icon: {
-                    if let sign = Self.sign(kind, dark: scheme == .dark, scale: displayScale) { Image(uiImage: sign) }
+                    Image(uiImage: MenuSigns.sign(kind, dark: scheme == .dark))
                 }
             }
-            .accessibilityIdentifier("protocol." + kind.label.lowercased())
         }
     }
+}
 
-    /// A menu shows only pictures, and in its own colour unless they say otherwise.
-    @MainActor
-    private static func sign(_ kind: RemoteProtocol, dark: Bool, scale: CGFloat) -> UIImage? {
+/// The signs as pictures: a menu shows no views, and pictures in its own colour unless they say otherwise. Each is drawn once.
+@MainActor
+private enum MenuSigns {
+    private static var drawn: [String: UIImage] = [:]
+
+    static func sign(_ kind: RemoteProtocol, dark: Bool) -> UIImage {
+        let key = kind.name + (dark ? ".dark" : "")
+        if let sign = drawn[key] { return sign }
         let renderer = ImageRenderer(content: ProtocolSign(kind: kind, size: 24).environment(\.colorScheme, dark ? .dark : .light))
-        renderer.scale = scale
-        return renderer.uiImage?.withRenderingMode(.alwaysOriginal)
+        renderer.scale = 3
+        let sign = renderer.uiImage?.withRenderingMode(.alwaysOriginal) ?? UIImage()
+        drawn[key] = sign
+        return sign
     }
 }

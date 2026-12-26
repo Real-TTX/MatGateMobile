@@ -22,12 +22,15 @@ final class FileFormTests: XCTestCase {
         app.launchEnvironment["MATGATE_DEMO"] = "1"
         app.launchEnvironment["MATGATE_APPEARANCE"] = appearance
         app.launch(for: self)
+        // the iPad with its sidebar
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
     }
 
     private func choose(_ kind: String) {
         item("connectionProtocol").tap()
-        let choice = item("protocol." + kind)
-        XCTAssertTrue(choice.waitForExistence(timeout: 5), kind)
+        // (an entry of a menu keeps no identifier)
+        let choice = app.buttons[kind].firstMatch
+        if !choice.waitForExistence(timeout: 5) { shot("no-choice"); return XCTFail(kind + "\n" + app.debugDescription) }
         choice.tap()
         XCTAssertTrue(choice.waitForNonExistence(timeout: 5))
     }
@@ -66,9 +69,10 @@ final class FileFormTests: XCTestCase {
             XCTAssertFalse(item("connectionRootPath").exists, "RDP has no start folder")
             XCTAssertTrue(item("connectionDomain").exists)
             item("connectionProtocol").tap()
-            XCTAssertTrue(item("protocol.webdav").waitForExistence(timeout: 5))
+            sleep(1)
+            XCTAssertTrue(app.buttons["WebDAV"].firstMatch.waitForExistence(timeout: 5))
             shot("kinds-\(appearance)")
-            item("protocol.webdav").tap()
+            app.buttons["WebDAV"].firstMatch.tap()
             XCTAssertTrue(item("connectionRootPath").waitForExistence(timeout: 5))
             XCTAssertFalse(item("connectionDomain").exists)
             XCTAssertTrue(item("connectionPort").exists)
@@ -76,12 +80,12 @@ final class FileFormTests: XCTestCase {
             item("connectionHost").typeText("http://nas/dav")
             XCTAssertTrue(item("connectionPort").waitForNonExistence(timeout: 5), "the URL has its own port")
             shot("webdav-\(appearance)")
-            choose("smb")
+            choose("SMB")
             XCTAssertTrue(item("connectionDomain").waitForExistence(timeout: 5))
             shot("smb-\(appearance)")
-            choose("sftp")
+            choose("SFTP")
             shot("sftp-\(appearance)")
-            choose("ftp")
+            choose("FTP")
             let encryption = item("connectionEncryption")
             for _ in 0..<4 where !(encryption.exists && encryption.isHittable) { app.swipeUp(velocity: .slow) }
             encryption.tap()
@@ -100,7 +104,7 @@ final class FileFormTests: XCTestCase {
         XCTAssertTrue(app.textFields["connectionName"].waitForExistence(timeout: 10))
         app.textFields["connectionName"].tap()
         app.textFields["connectionName"].typeText("Wolke")
-        choose("webdav")
+        choose("WebDAV")
         item("connectionHost").tap()
         item("connectionHost").typeText("http://nas/dav?x")
         item("saveConnection").tap()

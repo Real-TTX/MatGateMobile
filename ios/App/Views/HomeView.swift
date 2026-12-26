@@ -108,7 +108,8 @@ struct HomeView: View {
     /// The kinds of a quick connection, in their colours; what does not fit the line goes to the next one, as on the page.
     private var kinds: some View {
         Section {
-            WrappingRow(spacing: 8) {
+            // (narrow enough for four in the first line of a phone 375 points wide)
+            WrappingRow(spacing: 6) {
                 ForEach(QuickAddress.kinds, id: \.self) { kind in
                     KindButton(kind: kind) { asked = QuickRequest(kind: kind) }
                 }
@@ -396,7 +397,7 @@ struct KindButton: View {
     var body: some View {
         let look = KindLook.of(kind)
         Button(action: action) {
-            HStack(spacing: 7) {
+            HStack(spacing: 5) {
                 look.image
                     .resizable()
                     .scaledToFit()
