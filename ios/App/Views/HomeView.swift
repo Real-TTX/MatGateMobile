@@ -105,10 +105,11 @@ struct HomeView: View {
         }
     }
 
-    /// The kinds of a quick connection, in their colours.
+    /// The kinds of a quick connection, in their colours; what does not fit the line goes to the next one, as on the page.
     private var kinds: some View {
         Section {
-            HStack(spacing: 8) {
+            // (narrow enough for four in the first line of a phone 375 points wide)
+            WrappingRow(spacing: 6) {
                 ForEach(QuickAddress.kinds, id: \.self) { kind in
                     KindButton(kind: kind) { asked = QuickRequest(kind: kind) }
                 }
@@ -274,7 +275,7 @@ struct HomeHit: Identifiable {
         }
         guard QuickAddress.looksLikeAddress(term) || found.isEmpty, let address = QuickAddress(term) else { return hits }
 
-        var ways = (address.kind.map { [$0] } ?? QuickAddress.kinds).map { kind in
+        var ways = address.ways.map { kind in
             HomeHit(what: .address(address, kind), title: String(localized: "Connect with \(kind.label)"), note: term)
         }
         let known = found.contains { entry in
@@ -293,17 +294,14 @@ struct QuickConnectSheet: View {
     @State private var text = ""
     @FocusState private var focused: Bool
 
-    private var address: QuickAddress? { QuickAddress(text) }
+    private var address: QuickAddress? { QuickAddress(text, wanted: kind) }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Protocol", selection: $kind) {
-                        ForEach(QuickAddress.kinds, id: \.self) { Text(verbatim: $0.label).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    TextField("Address (computer name or IP)", text: $text)
+                    ProtocolPicker(selection: $kind)
+                    TextField(kind == .webdav ? "Address or URL (https://…)" : "Address (computer name or IP)", text: $text)
                         .keyboardType(.URL)
                         .textContentType(.URL)
                         .textInputAutocapitalization(.never)
@@ -311,6 +309,10 @@ struct QuickConnectSheet: View {
                         .submitLabel(.go)
                         .focused($focused)
                         .onSubmit(connect)
+                        // "sftp://nas" says it itself
+                        .onChange(of: text) { _, typed in
+                            if let named = QuickAddress.named(typed) { kind = named }
+                        }
                         .accessibilityIdentifier("quick.address")
                 }
                 .listRowBackground(PageLook.card)
@@ -342,6 +344,50 @@ struct QuickConnectSheet: View {
     }
 }
 
+/// Views beside each other, in as many lines as they need.
+struct WrappingRow: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let lines = lines(proposal.width ?? .infinity, subviews)
+        return CGSize(width: lines.map(\.width).max() ?? 0, height: lines.map(\.height).reduce(0, +) + spacing * CGFloat(max(lines.count - 1, 0)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for line in lines(bounds.width, subviews) {
+            var x = bounds.minX
+            for index in line.items {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: y + (line.height - size.height) / 2), proposal: .unspecified)
+                x += size.width + spacing
+            }
+            y += line.height + spacing
+        }
+    }
+
+    private struct Line {
+        var items: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func lines(_ width: CGFloat, _ subviews: Subviews) -> [Line] {
+        var lines: [Line] = []
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            if let last = lines.last, last.width + spacing + size.width <= width {
+                lines[lines.count - 1].width += spacing + size.width
+                lines[lines.count - 1].height = max(last.height, size.height)
+                lines[lines.count - 1].items.append(index)
+            } else {
+                lines.append(Line(items: [index], width: size.width, height: size.height))
+            }
+        }
+        return lines
+    }
+}
+
 /// A kind of a quick connection: a button in its colour.
 struct KindButton: View {
     let kind: RemoteProtocol
@@ -351,7 +397,7 @@ struct KindButton: View {
     var body: some View {
         let look = KindLook.of(kind)
         Button(action: action) {
-            HStack(spacing: 7) {
+            HStack(spacing: 5) {
                 look.image
                     .resizable()
                     .scaledToFit()
@@ -483,8 +529,7 @@ struct ConnectionTile: View {
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
-        .accessibilityHint(entry.opensInApp ? (entry.protocolKind.isDatabase ? Text("Opens the database") : Text("Opens the website"))
-                           : entry.isSupported ? Text("Opens the session") : Text("Not yet in MatGate"))
+        .accessibilityHint(entry.hint)
         .accessibilityIdentifier("connection")
     }
 }

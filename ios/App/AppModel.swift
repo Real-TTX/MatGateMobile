@@ -1,4 +1,5 @@
 import Foundation
+import MatFiles
 import MatKit
 import Observation
 import UIKit
@@ -102,8 +103,8 @@ final class AppModel {
 
     // MARK: - the own library
 
-    /// Saves a connection; the password goes into the keychain only with "Im Schlüsselbund speichern" (off: a saved one is forgotten). An SSH key
-    /// (`key`): `.set` keeps the text of the file in the keychain, `.remove` forgets it and its passphrase.
+    /// Saves a connection; the password goes into the keychain only with "Im Schlüsselbund speichern" (off: a saved one is forgotten). A key of SSH
+    /// or SFTP (`key`): `.set` keeps the text of the file in the keychain, `.remove` forgets it and its passphrase.
     @discardableResult
     func save(_ connection: RemoteConnection, password: String, keepPassword: Bool, key: KeyChange = .keep) async throws -> RemoteConnection {
         // ThixGate checks that a connection "über Matgate" names one of its accounts; a connection of ThixGate's library names ThixGate's accounts,
@@ -160,15 +161,23 @@ final class AppModel {
 
     // MARK: - sessions
 
-    /// Opens a session of a connection (or shows the one that runs); `present: false` for a window of its own.
+    /// Opens a session of a connection (or shows the one that runs), or its files; `present: false` for a window of its own (a session only).
     func open(_ entry: ConnectionEntry, present: Bool = true) {
         if case .matgate = entry, entry.isSupported { markUsedHere(entry.id) }
         if entry.opensInApp, case .matgate(let account, let item) = entry {
             browsing = BrowseTarget(account: account, item: item)
             return
         }
-        guard let target = SessionTarget(entry) else { return }
-        sessions.open(target, present: present)
+        if entry.opensFiles {
+            switch entry {
+            case .local(let connection): files = FilesTarget(source: .local(connection.id), name: entry.name, protocolKind: entry.protocolKind)
+            case .matgate(let account, let item):
+                files = FilesTarget(source: .matgate(account: account, connection: item.id), name: entry.name, protocolKind: entry.protocolKind)
+            }
+        } else {
+            guard let target = SessionTarget(entry) else { return }
+            sessions.open(target, present: present)
+        }
         if case .local(let connection) = entry {
             Task {
                 try? await library.markUsed(connection.id)
@@ -182,10 +191,15 @@ final class AppModel {
         var connection = address.connection(as: kind)
         if let known = quick.values.first(where: {
             $0.protocolKind == kind && $0.port == connection.port && $0.userName == connection.userName && $0.host.lowercased() == connection.host.lowercased()
+                && $0.rootPath == connection.rootPath
         }) {
             connection = known
         }
         quick[connection.id] = connection
+        if kind.isFiles {
+            files = FilesTarget(source: .local(connection.id), name: connection.name, protocolKind: kind)
+            return
+        }
         guard var target = SessionTarget(.local(connection)) else { return }
         target.quick = true
         sessions.open(target)
@@ -194,6 +208,23 @@ final class AppModel {
     /// An own connection, or one opened by its address alone.
     func connection(_ id: UUID) -> RemoteConnection? {
         data.connection(id) ?? quick[id]
+    }
+
+    /// Where the files of an own connection are, with what the keychain has of its sign-in ("" = asked for when the server wants it).
+    func fileTarget(for connection: RemoteConnection) -> FileTarget {
+        let kind: FileTarget.Kind
+        switch connection.protocolKind {
+        case .ftp: kind = .ftp
+        case .smb: kind = .smb
+        case .webdav: kind = .webdav
+        default: kind = .sftp
+        }
+        let hasKey = connection.protocolKind.hasKey
+        return FileTarget(kind: kind, host: connection.host, port: connection.port, userName: connection.userName,
+                          password: vault.password(for: connection.id) ?? "", domain: connection.protocolKind.hasDomain ? connection.domain : "",
+                          rootPath: connection.rootPath, privateKey: hasKey ? vault.privateKey(for: connection.id) : nil,
+                          passphrase: hasKey ? vault.passphrase(for: connection.id) : nil,
+                          ignoreCertificate: connection.ignoreCertificate, ftpPlain: connection.ftpPlain == true)
     }
 
     /// When a connection was opened last, nil: never here.

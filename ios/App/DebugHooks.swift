@@ -6,7 +6,7 @@ import UIKit
 
 /// The DEBUG hooks of the tests and screenshots (never in a Release build: `scripts/testflight.sh` looks for them in the binary):
 ///   MATGATE_RESET=1      a first start: nothing known, everything added kept in a folder thrown away and in memory
-///   MATGATE_DEMO=1       an invented library (folders, RDP, VNC and SSH connections – the SSH one opens the invented shell) and an invented Matgate
+///   MATGATE_DEMO=1       an invented library (folders, RDP, VNC, SSH, SMB and SFTP connections – the SSH one opens the invented shell) and an invented Matgate
 ///                        "Matgate Büro" with its library – seeded anew every start, nothing kept
 ///   MATGATE_SERVER + MATGATE_TOKEN   the test Matgate (a token of a device sign-in of a TEST Matgate with admin@example.com) as the account
 ///                        `DebugHooks.testAccountID`; with MATGATE_KEEP=1 (`build.sh run`) the token goes into the keychain and the account is kept
@@ -106,11 +106,19 @@ enum DebugHooks {
     static let liveVncID = UUID(uuidString: "6d617467-6174-4500-8000-0000000000f1")!
     static let liveRdpID = UUID(uuidString: "6d617467-6174-4500-8000-0000000000f2")!
     static let liveSshID = UUID(uuidString: "6d617467-6174-4500-8000-0000000000f3")!
+    static let liveSftpID = UUID(uuidString: "6d617467-6174-4500-8000-0000000000f4")!
+    static let liveFtpID = UUID(uuidString: "6d617467-6174-4500-8000-0000000000f5")!
+    static let liveSmbID = UUID(uuidString: "6d617467-6174-4500-8000-0000000000f6")!
+    static let liveWebDavID = UUID(uuidString: "6d617467-6174-4500-8000-0000000000f7")!
+    /// Every live target: these go to a server also in the demo.
+    static let liveIDs: Set<UUID> = [liveVncID, liveRdpID, liveSshID, liveSftpID, liveFtpID, liveSmbID, liveWebDavID]
 
     /// The throwaway targets of the live UI tests as own connections (beside the invented library of `MATGATE_DEMO`), their passwords in the vault
     /// of this run: `MATGATE_LIVE_VNC=host:port` (+ `MATGATE_LIVE_VNC_PASSWORD`, default demo-pw1) = "Live VNC", `MATGATE_LIVE_RDP_TLS=host:port` (+
     /// `MATGATE_LIVE_RDP_USER`, `MATGATE_LIVE_RDP_PASSWORD`) = "Live RDP". The VNC one keeps the desktop's own size ("native"): the test desktop is
     /// shared with the tests of the engines. `MATGATE_LIVE_SSH=host:port` (+ `MATGATE_LIVE_SSH_USER`, default demo, `MATGATE_LIVE_SSH_PASSWORD`) = "Live SSH".
+    /// `MATGATE_LIVE_FILES=host` (+ `MATGATE_LIVE_FILES_PASSWORD`, user demo) = "Live SFTP", "Live FTP", "Live SMB", "Live WebDAV" at the ports of the
+    /// throwaway file servers (WebDAV: https with a certificate of its own).
     static func liveConnections() -> [(RemoteConnection, String)] {
         func split(_ address: String) -> (String, Int)? {
             guard let colon = address.lastIndex(of: ":"), let port = Int(address[address.index(after: colon)...]) else { return nil }
@@ -149,6 +157,21 @@ enum DebugHooks {
             c.userName = environment["MATGATE_LIVE_SSH_USER"] ?? "demo"
             result.append((c, environment["MATGATE_LIVE_SSH_PASSWORD"] ?? ""))
         }
+        if let host = environment["MATGATE_LIVE_FILES"], !host.isEmpty {
+            for (id, kind, address, port, root) in [(liveSftpID, RemoteProtocol.sftp, host, 14861, "/data"), (liveFtpID, .ftp, host, 14862, ""),
+                                                    (liveSmbID, .smb, host, 14864, ""), (liveWebDavID, .webdav, "https://\(host):14866", 0, "")] {
+                var c = RemoteConnection()
+                c.id = id
+                c.name = "Live " + kind.label
+                c.protocolKind = kind
+                c.host = address
+                c.port = port
+                c.rootPath = root
+                c.userName = "demo"
+                c.ignoreCertificate = false
+                result.append((c, environment["MATGATE_LIVE_FILES_PASSWORD"] ?? ""))
+            }
+        }
         return result
     }
 
@@ -157,7 +180,7 @@ enum DebugHooks {
     @MainActor
     static func opensDemo(_ target: SessionTarget) -> Bool {
         guard flag("DEMO") else { return false }
-        if let id = target.connectionID, id == liveVncID || id == liveRdpID || id == liveSshID { return false }
+        if let id = target.connectionID, liveIDs.contains(id) { return false }
         if target.matgateAccountID == testAccountID { return false }
         return true
     }
@@ -189,12 +212,13 @@ enum DemoLibrary {
         let lab = RemoteFolder(id: UUID(uuidString: "11111111-0000-4000-8000-000000000003")!, name: DemoLibrary.text("Werkstatt", "Workshop"), parentId: home.id)
 
         func connection(_ name: String, _ kind: RemoteProtocol, _ host: String, folder: RemoteFolder?, user: String = "", favorite: Bool = false,
-                        port: Int = 0, notes: String = "", used: TimeInterval? = nil) -> RemoteConnection {
+                        port: Int = 0, root: String = "", notes: String = "", used: TimeInterval? = nil) -> RemoteConnection {
             var c = RemoteConnection()
             c.name = name
             c.protocolKind = kind
             c.host = host
             c.port = port
+            c.rootPath = root
             c.folderId = folder?.id
             c.userName = user
             c.isFavorite = favorite
@@ -214,12 +238,15 @@ enum DemoLibrary {
             connection(DemoLibrary.text("3D-Drucker", "3D printer"), .vnc, "192.168.1.77", folder: lab),
             connection(DemoLibrary.text("Laptop Ben", "Ben’s laptop"), .rdp, "laptop-ben.local", folder: nil, user: "ben"),
             connection(DemoLibrary.text("NAS-Konsole", "NAS console"), .ssh, "nas.local", folder: nil, user: "admin"),
+            // files: after "NAS-Konsole" by name, so nothing the UI tests open moves down
+            connection(DemoLibrary.text("Netzlaufwerk", "Shared drive"), .smb, "nas.local", folder: nil, user: "anna", root: DemoLibrary.text("Daten", "Data")),
+            connection(DemoLibrary.text("Webserver", "Web server"), .sftp, "web01.example.invalid", folder: nil, user: "deploy", root: "/var/www"),
         ]
         return data
     }
 
     static func account() -> MatgateAccount {
-        // the invented Matgate opens its database and website with the invented answers of DemoData (its version stays the one of the screenshots)
+        // the invented Matgate opens its database, website and files with invented answers (its version stays the one of the screenshots)
         MatgateAccount.demoWithData = DebugHooks.demoAccountID
         var account = MatgateAccount(id: DebugHooks.demoAccountID, name: DemoLibrary.text("MatGate Büro", "MatGate Office"), serverUrl: "https://gate.example.invalid")
         account.userName = "anna"
@@ -270,6 +297,8 @@ enum DemoLibrary {
                 MatgateConnectionItem(id: DemoData.shop, name: DemoLibrary.text("Warenwirtschaft", "Stock control"), protocolName: "postgres", host: "db.intern", port: 5432,
                                       hasStoredLogin: true),
                 MatgateConnectionItem(id: DemoData.router, name: DemoLibrary.text("Router-Verwaltung", "Router admin"), protocolName: "website", host: "router.intern"),
+                MatgateConnectionItem(id: UUID(uuidString: "22222222-0000-4000-8000-000000000008")!, name: DemoLibrary.text("Zentrale Ablage", "Team files"), protocolName: "webdav",
+                                      host: "https://cloud.intern/dav", hasStoredLogin: true),
             ])
     }
 }
