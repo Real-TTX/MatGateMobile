@@ -109,7 +109,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   host, port, user, domain (RDP), password + "Im Schlüsselbund speichern" – typing a password switches it on unless it was set by hand (11.12.2026:
   a typed password was thrown away with the switch off and asked for again) –, folder, quality, resolution, keyboard layout and certificate (RDP), notes,
   favourite). `SettingsView` (`MatAppHeader` – logo, name, version only –, `ServersSection`: MatGate and MatDesk servers in one list → `ServerView` (`Shared/ServerEntry.swift` joins accounts of one address), Touch, Tastatur, Zwischenablage – the keys
-  in `Shared/Preferences.swift` –, Zertifikate → `KnownHostsView`, Lizenzen → `LicencesView`). Every Form/List `.matReadableWidth()`.
+  in `Shared/Preferences.swift` –, Zertifikate → `KnownHostsView`, Über: the pages on matthix.de (`privacyPolicy`, `help`, `imprint`), Lizenzen → `LicencesView`). Every Form/List `.matReadableWidth()`.
 - **Sessions** (`Session/`, docs/MATGATE.md › 6–8): `SessionManager` (one `SessionModel` per target, kept across scenes; `open(_:present:)`,
   `close`, `sessions`, `presented`, `session(_:)`, `model(_:)`; soft caps 4/8 = `capWarning`; the background task and `NWPathMonitor` – a new path
   reconnects live sessions). `SessionContext` injects everything (connections, Matgate tokens, vault, known hosts, defaults, `SessionClock`,
