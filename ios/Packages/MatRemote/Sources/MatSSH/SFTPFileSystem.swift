@@ -11,7 +11,8 @@ import NIOCore
 /// **Transfers** keep up to 64 blocks of 32 KB on the way (2 MB, the most a transfer holds in memory) and start with few, so a small file costs little.
 /// A download that loses its connection goes on where it was when the file is still the same. A new file is written under its own name and removed
 /// again when the upload fails; an existing one is replaced by a neighbour (`.matgate-….part`) once that is complete – or written in place where
-/// the folder takes no new names.
+/// the account may make no new names in the folder. Where a server cannot replace in one step and the connection ends between the two, a new one puts it
+/// right; when that does not work either, both files stay and the error names them (`.notReplaced`).
 ///
 /// **Limits**: the signs of SFTP 3 – "Failure" is all OpenSSH says of a full disk (`explained` asks statvfs then); names that are not UTF-8 are
 /// listed with "�" and cannot be opened (deleting the folder around them works).
@@ -37,7 +38,12 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
     private var login: SSHLogin?
     private var root: [UInt8] = []
     private var closed = false
+    /// Closed, and nothing is tidied up any more.
+    private var over = false
+    /// What tidies up behind itself, and so may connect once more while the file system is being closed.
     private var uploads = 0
+    /// How many are putting a replacement right (`afterwards`) or removing a half file: `close` leaves them their new connection.
+    private var mending = 0
 
     public convenience init(target: FileTarget, connectTimeout: TimeInterval = 15) {
         self.init(target: target, connectTimeout: .milliseconds(Int64(connectTimeout * 1000)), silence: .seconds(30), grace: .seconds(4))
@@ -92,7 +98,7 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
     private func open(_ login: SSHLogin, _ bridge: HostBridge) async throws -> SFTPSession {
         let connection = SSHConnection(login: login)
         try lock.withLock {
-            if closed { throw FileError(.cancelled, "The connection was closed.") }
+            if over { throw FileError(.cancelled, "The connection was closed.") }
             connecting = connection
         }
         defer { lock.withLock { if connecting === connection { connecting = nil } } }
@@ -130,10 +136,10 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
         return parts.isEmpty ? home : Self.join(home, Array(parts.joined(separator: Array("/".utf8))))
     }
 
-    /// The session, or a new one when it ended: one attempt for all who wait, without asking the person anything again.
-    private func current() async throws -> SFTPSession {
+    /// The session, or a new one when it ended: one attempt for all who wait, without asking the person anything again. `tidying`: also while closing.
+    private func current(tidying: Bool = false) async throws -> SFTPSession {
         let (alive, attempt) = try lock.withLock { () -> (SFTPSession?, Task<SFTPSession, Error>?) in
-            if closed { throw FileError(.cancelled, "The connection was closed.") }
+            if tidying ? over : closed { throw FileError(.cancelled, "The connection was closed.") }
             guard let login, let bridge, let session else { throw FileError(.network, "Not connected.") }
             if session.isAlive { return (session, nil) }
             if let opening { return (nil, opening) }
@@ -148,7 +154,7 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
                     throw FileError(.signIn, "The server refused the sign-in when connecting again.")
                 }
                 try self.lock.withLock {
-                    if self.closed {
+                    if self.over {
                         new.close()
                         throw FileError(.cancelled, "The connection was closed.")
                     }
@@ -167,19 +173,40 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
     public func close() {
         let (session, connecting, busy) = lock.withLock { () -> (SFTPSession?, SSHConnection?, Bool) in
             closed = true
-            bridge = nil
-            login = nil
-            return (self.session, self.connecting, uploads > 0)
+            if uploads == 0 { end() }
+            return (self.session, mending > 0 ? nil : self.connecting, uploads > 0)
         }
         connecting?.abort()
-        guard let session else { return }
-        guard busy, session.isAlive else { return session.close() }
-        // an upload removes its half file first
+        guard busy else { session?.close(); return }
+        // An upload removes its half file first, or ends a replacement it began. One that hangs loses its session, and gets a new one for that alone.
         Task {
-            let deadline = NIODeadline.now() + grace
-            while NIODeadline.now() < deadline, self.lock.withLock({ self.uploads > 0 }) { try? await Task.sleep(nanoseconds: 20_000_000) }
-            session.close()
+            await self.uploadsEnd(within: grace)
+            session?.close()
+            await self.uploadsEnd(within: .nanoseconds(grace.nanoseconds * 10))
+            self.lock.withLock { () -> SFTPSession? in
+                self.end()
+                return self.session
+            }?.close()
         }
+    }
+
+    /// (Behind the lock.)
+    private func end() {
+        over = true
+        bridge = nil
+        login = nil
+    }
+
+    private func uploadsEnd(within time: TimeAmount) async {
+        let deadline = NIODeadline.now() + time
+        while NIODeadline.now() < deadline, lock.withLock({ uploads > 0 }) { try? await Task.sleep(nanoseconds: 20_000_000) }
+    }
+
+    /// Counts what tidies up behind itself.
+    private func counted<T>(_ body: () async throws -> T) async throws -> T {
+        lock.withLock { uploads += 1 }
+        defer { lock.withLock { uploads -= 1 } }
+        return try await body()
     }
 
     // MARK: - running a call
@@ -233,6 +260,9 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
         do {
             return try await body()
         } catch {
+            // where the person's files are now is said whatever else happened
+            if let stranded = error as? Stranded { throw stranded.error }
+            if let error = error as? FileError, case .notReplaced? = error.reason { throw error }
             if Task.isCancelled { throw CancellationError() }
             if lock.withLock({ closed }) { throw FileError(.cancelled, "The connection was closed.") }
             switch error {
@@ -241,10 +271,15 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
             case let refusal as SFTPRefusal: throw refusal.fileError
             case let lost as SFTPLost: throw FileError(.network, lost.message)
             case let screen as ScreenError: throw FileError(Self.kind(screen.kind), screen.message)
-            default: throw FileError(.other, error.localizedDescription)
+            default:
+                let isLocal = [NSCocoaErrorDomain, NSPOSIXErrorDomain].contains((error as NSError).domain)
+                throw FileError(.other, error.localizedDescription, reason: isLocal ? .localFile : nil)
             }
         }
     }
+
+    /// A file lies under another name than the person knows: `error` names it.
+    private struct Stranded: Error { var error: FileError }
 
     private static func kind(_ kind: ScreenError.Kind) -> FileError.Kind {
         switch kind {
@@ -438,14 +473,14 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
         let old = try remoteEntry(path)
         let new = try remoteEntry(newPath)
         let (from, to) = (try FilePath.normalized(path), try FilePath.normalized(newPath))
-        guard from == to || !FilePath.contains(from, to) else { throw FileError(.other, "A folder cannot be moved into itself.") }
+        guard from == to || !FilePath.contains(from, to) else { throw FileError(.other, "A folder cannot be moved into itself.", reason: .intoItself) }
         try await perform { session in
             _ = try await session.attributes(old, followLinks: false)
             if old == new { return }
             // RENAME refuses what is there in OpenSSH, other servers replace it: look first
             if try await session.attributesIfThere(new) != nil {
                 guard try await self.isSameEntry(session, old, new) else { throw FileError(.exists, "\(newPath) is there already.") }
-                return try await self.once { try await self.respell(session, old, new) }
+                return try await self.once { try await self.counted { try await self.respell(session, old, new) } }
             }
             try self.going()
             try await self.once {
@@ -456,6 +491,9 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
                         throw FileError(.exists, "\(newPath) is there already.")
                     }
                     throw refusal
+                } catch let lost as SFTPLost {
+                    try self.going()
+                    guard case .done = await self.renamed(session, old, to: new) else { throw lost }
                 }
             }
         }
@@ -471,14 +509,109 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
 
     private func respell(_ session: SFTPSession, _ old: [UInt8], _ new: [UInt8]) async throws {
         let between = Self.neighbour(of: new)
-        try await session.rename(old, to: between)
+        let nowhere = SFTPLost(message: "The connection broke while the file was renamed.")
+        func stranded() -> Stranded {
+            Stranded(error: FileError(.other, "\(SFTPSession.words(old)) could not be renamed. It is now called \(SFTPSession.words(Self.name(between)))."))
+        }
+        switch await rename(session, old, to: between) {
+        case .done: break
+        case .refused(let refusal): throw refusal
+        case .unknown(let isStillThere): throw isStillThere == true ? nowhere : stranded()
+        }
+        let second = await rename(session, between, to: new)
+        if case .done = second { return }
+        guard case .done = await rename(session, between, to: old) else {
+            if await hasTaken(session, between, new) { return }
+            throw stranded()
+        }
+        if case .refused(let refusal) = second { throw refusal }
+        throw nowhere
+    }
+
+    // MARK: - a rename whose answer may get lost
+
+    private enum Renamed {
+        case done
+        /// The server said no: everything is as it was.
+        case refused(SFTPRefusal)
+        /// The connection broke, and a new one did not settle it. `isStillThere`: whether the old name was seen last; nil: nobody could look.
+        case unknown(isStillThere: Bool?)
+    }
+
+    private func rename(_ session: SFTPSession, _ old: [UInt8], to new: [UInt8]) async -> Renamed {
         do {
-            try await session.rename(between, to: new)
+            try await session.rename(old, to: new)
+            return .done
+        } catch let refusal as SFTPRefusal {
+            return .refused(refusal)
         } catch {
-            try? await session.rename(between, to: old)
-            throw error
+            return await renamed(session, old, to: new)
         }
     }
+
+    /// After a lost answer: the names say whether it was done; when it was not, it goes once more.
+    private func renamed(_ session: SFTPSession, _ old: [UInt8], to new: [UInt8]) async -> Renamed {
+        let found = await afterwards(session) { session, late -> Renamed in
+            func look() async throws -> (old: Bool, new: Bool) {
+                (try await session.attributesIfThere(old) != nil, try await session.attributesIfThere(new) != nil)
+            }
+            var there = try await look()
+            if there.old, !there.new, !late.isSet {
+                do {
+                    try await session.rename(old, to: new)
+                    return .done
+                } catch is SFTPRefusal {
+                    // the first one may have come through meanwhile
+                    there = try await look()
+                }
+            }
+            return !there.old && there.new ? .done : .unknown(isStillThere: there.old)
+        }
+        return found ?? .unknown(isStillThere: nil)
+    }
+
+    /// Whether a file of ours, whose name nobody else knows, is in its place by now.
+    private func hasTaken(_ session: SFTPSession, _ ours: [UInt8], _ place: [UInt8]) async -> Bool {
+        await afterwards(session) { session, _ in
+            let isGone = try await session.attributesIfThere(ours) == nil
+            return try await session.attributesIfThere(place) != nil && isGone
+        } ?? false
+    }
+
+    /// Runs what must still be done, on the old session or, when that is dead, on a new one – also for a call that was cancelled and while the file
+    /// system is being closed. nil: it did not work, or not in time; `late` is set then, and nothing more may be changed.
+    private func afterwards<T: Sendable>(_ session: SFTPSession, _ work: @escaping @Sendable (SFTPSession, Flag) async throws -> T) async -> T? {
+        lock.withLock { mending += 1 }
+        defer { lock.withLock { mending -= 1 } }
+        let done = Once<T>()
+        let late = Flag()
+        let clock = Task {
+            guard (try? await Task.sleep(nanoseconds: UInt64(self.grace.nanoseconds * 3))) != nil else { return }
+            late.set()
+            done.finish(.failure(CancellationError()))
+        }
+        defer { clock.cancel() }
+        return try? await withCheckedThrowingContinuation { continuation in
+            done.wait(continuation)
+            Task {
+                var session = session
+                var result: Result<T, Error> = .failure(CancellationError())
+                for _ in 0..<2 {
+                    do {
+                        if !session.isAlive { session = try await self.current(tidying: true) }
+                        result = .success(try await work(session, late))
+                        break
+                    } catch {
+                        result = .failure(error)
+                        guard error is SFTPLost else { break }
+                    }
+                }
+                done.finish(result)
+            }
+        }
+    }
+
+    static func name(_ path: [UInt8]) -> [UInt8] { Array(path[((path.lastIndex(of: UInt8(ascii: "/")) ?? -1) + 1)...]) }
 
     static func neighbour(of path: [UInt8]) -> [UInt8] {
         join(parent(path), Array(".matgate-\(UUID().uuidString.prefix(8).lowercased()).part".utf8))
@@ -492,7 +625,7 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
         let part = url.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).part")
         try await speakingFileErrors {
             guard FileManager.default.createFile(atPath: part.path, contents: nil) else {
-                throw FileError(.other, "The file cannot be written on this device.")
+                throw FileError(.other, "The file cannot be written on this device.", reason: .localFile)
             }
             defer { try? FileManager.default.removeItem(at: part) }
             let out = try FileHandle(forWritingTo: part)
@@ -514,9 +647,9 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
     private func receive(_ session: SFTPSession, _ file: [UInt8], _ out: FileHandle, _ state: inout Received,
                          _ progress: @Sendable (Int64) -> Void) async throws {
         let attributes = try await session.attributes(file, followLinks: true)
-        if attributes.kind == .folder { throw FileError(.other, "\(SFTPSession.words(file)) is a folder.") }
+        if attributes.kind == .folder { throw FileError(.other, "\(SFTPSession.words(file)) is a folder.", reason: .isFolder) }
         // opening a pipe would wait for the other end
-        if attributes.kind == .special { throw FileError(.unsupported, "\(SFTPSession.words(file)) is not a file.") }
+        if attributes.kind == .special { throw FileError(.unsupported, "\(SFTPSession.words(file)) is not a file.", reason: .notAFile) }
         let stamp = [attributes.size ?? 0, UInt64(attributes.modified ?? 0)]
         if state.stamp != stamp {
             if state.offset > 0 { try out.truncate(atOffset: 0) }
@@ -579,12 +712,10 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
 
     public func upload(_ url: URL, to path: String, overwrite: Bool, progress: @escaping @Sendable (Int64) -> Void) async throws {
         let place = try remoteEntry(path)
-        lock.withLock { uploads += 1 }
-        defer { lock.withLock { uploads -= 1 } }
-        try await speakingFileErrors {
+        try await counted { try await self.speakingFileErrors {
             var isFolder: ObjCBool = false
             guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), !isFolder.boolValue else {
-                throw FileError(.other, "\(url.lastPathComponent) is no file on this device.")
+                throw FileError(.other, "\(url.lastPathComponent) is no file on this device.", reason: .localFile)
             }
             let local = try FileHandle(forReadingFrom: url)
             defer { try? local.close() }
@@ -603,7 +734,7 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
                 guard overwrite else { throw FileError(.exists, "\(path) is there already.") }
                 try await self.replace(session, local, place, there, path, progress)
             }
-        }
+        } }
     }
 
     /// Over a file that is there: beside it first, then in its place.
@@ -616,8 +747,8 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
             old = try await session.attributesIfThere(place, followLinks: true)
             if old != nil { place = try await session.realPath(place) }
         }
-        if old?.kind == .folder { throw FileError(.exists, "\(path) is a folder.") }
-        if old?.kind == .special { throw FileError(.unsupported, "\(path) is not a file.") }
+        if old?.kind == .folder { throw FileError(.exists, "\(path) is a folder.", reason: .isFolder) }
+        if old?.kind == .special { throw FileError(.unsupported, "\(path) is not a file.", reason: .notAFile) }
         try going()
         guard let old else { return try await once { try await self.sendOver(session, local, place, progress) } }
 
@@ -628,15 +759,21 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
                 do {
                     try self.going()
                     try await self.swap(session, beside, place)
+                } catch let error as FileError where error.reason != nil {
+                    // both files stay, under the names it says
+                    throw error
                 } catch {
                     await self.removeAgain(session, beside)
                     throw error
                 }
             }
-        } catch is NotCreated {
-            // the folder takes no new names
+        } catch let refused as NotCreated {
+            // Written in place, the old content is gone at once: only where the account may not make a new name here, never for a full disk or a reason
+            // the server does not give.
+            guard refused.refusal.status.kind == .denied else { throw await explained(refused.refusal, session, beside) }
         } catch let refusal as SFTPRefusal where refusal.what == Self.swapped {
-            // nor lets this account replace the file (a sticky folder)
+            // nor may it replace the file (a sticky folder)
+            guard refusal.status.kind == .denied else { throw await explained(refusal, session, place) }
         }
         try going()
         try await once { try await self.sendOver(session, local, place, progress) }
@@ -644,22 +781,49 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
 
     private static let swapped = "The new file could not take the place of the old one"
 
-    /// Puts `beside` in the place of `place`: in one step where the server can, else over a second name.
+    /// Puts `beside` in the place of `place`: in one step where the server can, else over a second name. Whatever it throws, the old file is in its place
+    /// (or was taken away by somebody else) – except with `.notReplaced`, which says where both are.
     private func swap(_ session: SFTPSession, _ beside: [UInt8], _ place: [UInt8]) async throws {
-        do {
-            if session.extensions[SFTP.posixRename] != nil { return try await session.renameOver(beside, to: place) }
-            let aside = Self.neighbour(of: place)
-            try await session.rename(place, to: aside)
+        func swapped(_ refusal: SFTPRefusal) -> SFTPRefusal { SFTPRefusal(status: refusal.status, what: Self.swapped) }
+        if session.extensions[SFTP.posixRename] != nil {
             do {
-                try await session.rename(beside, to: place)
+                return try await session.renameOver(beside, to: place)
+            } catch let refusal as SFTPRefusal {
+                throw swapped(refusal)
             } catch {
-                try? await session.rename(aside, to: place)
+                // done all the same, only the answer got lost?
+                if await hasTaken(session, beside, place) { return }
                 throw error
             }
-            try? await session.remove(aside)
-        } catch let refusal as SFTPRefusal {
-            throw SFTPRefusal(status: refusal.status, what: Self.swapped)
         }
+
+        func notReplaced(_ old: [UInt8]) -> FileError {
+            let (old, new) = (SFTPSession.words(Self.name(old)), SFTPSession.words(Self.name(beside)))
+            return FileError(.other, "The file could not be replaced. The old one is now called \(old), the new one \(new).", reason: .notReplaced(old: old, new: new))
+        }
+        let aside = Self.neighbour(of: place)
+        var stepped = true
+        switch await rename(session, place, to: aside) {
+        case .done: break
+        case .refused(let refusal):
+            // somebody else took the old one away: nothing is in the way any more
+            guard refusal.status.kind == .notFound else { throw swapped(refusal) }
+            stepped = false
+        case .unknown(let isStillThere): throw notReplaced(isStillThere == true ? place : aside)
+        }
+        let second = await rename(session, beside, to: place)
+        if case .done = second {
+            if stepped { await removeAgain(session, aside) }
+            return
+        }
+        if stepped {
+            guard case .done = await rename(session, aside, to: place) else {
+                guard await hasTaken(session, beside, place) else { throw notReplaced(aside) }
+                return await removeAgain(session, aside)
+            }
+        }
+        if case .refused(let refusal) = second { throw swapped(refusal) }
+        throw FileError(.network, "The connection broke while the file was replaced.")
     }
 
     /// A new file was refused before anything was made.
@@ -673,6 +837,10 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
             handle = try await session.openFile(path, [.write, .create, .exclusive], mode: like?.mode.map { $0 & 0o777 })
         } catch let refusal as SFTPRefusal {
             throw NotCreated(refusal: refusal)
+        } catch {
+            // made perhaps, only the answer got lost; a neighbour's name is certainly ours
+            if like != nil { await removeAgain(session, path) }
+            throw error
         }
         do {
             try await pour(session, local, handle, path, progress)
@@ -740,13 +908,15 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
     private func removeAgain(_ session: SFTPSession, _ path: [UInt8]) async {
         if session.isAlive, (try? await session.remove(path)) != nil { return }
         if session.isAlive { return }
+        lock.withLock { mending += 1 }
+        defer { lock.withLock { mending -= 1 } }
         let done = Once<Void>()
         let late = Flag()
         try? await withCheckedThrowingContinuation { continuation in
             done.wait(continuation)
             Task {
                 // too late: by now the name may be somebody else's
-                if let new = try? await self.current(), !late.isSet { try? await new.remove(path) }
+                if let new = try? await self.current(tidying: true), !late.isSet { try? await new.remove(path) }
                 done.finish(.success(()))
             }
             Task {
