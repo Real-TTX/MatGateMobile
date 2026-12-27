@@ -42,7 +42,6 @@ enum FileSystems {
 extension AppModel {
     /// The files of a Matgate met a 401: it signed this device out – the library says so (as `dataSignedOut`).
     func filesSignedOut(_ target: FilesTarget) {
-        files = nil
         if case .matgate(let account, _) = target.source {
             Task { await refresh(account) }
         }

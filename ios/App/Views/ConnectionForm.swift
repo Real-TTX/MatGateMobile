@@ -204,6 +204,8 @@ struct ConnectionForm: View {
             .onChange(of: draft.protocolKind) { _, kind in changed(to: kind) }
             .navigationTitle(original == nil ? Text("New connection") : Text("Edit"))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(PageLook.ground, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

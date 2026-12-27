@@ -10,7 +10,7 @@ import UIKit
 ///                        "Matgate Büro" with its library – seeded anew every start, nothing kept
 ///   MATGATE_SERVER + MATGATE_TOKEN   the test Matgate (a token of a device sign-in of a TEST Matgate with admin@example.com) as the account
 ///                        `DebugHooks.testAccountID`; with MATGATE_KEEP=1 (`build.sh run`) the token goes into the keychain and the account is kept
-///   MATGATE_APPEARANCE=dark|light, MATGATE_NARROW=1 (a narrow window on the iPad), MATGATE_NO_BROWSER=1 (the sign-in opens no page)
+///   MATGATE_APPEARANCE=dark|light, MATGATE_NARROW=1 (a narrow window on the iPad; =upright: narrow while held upright), MATGATE_NO_BROWSER=1 (the sign-in opens no page)
 enum DebugHooks {
     static let testAccountID = UUID(uuidString: "6d617467-6174-4500-8000-000000000001")!
     static let demoAccountID = UUID(uuidString: "6d617467-6174-4500-8000-0000000000de")!

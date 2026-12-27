@@ -53,7 +53,7 @@ enum ConnectionEntry: Identifiable, Hashable, Sendable {
         return protocolKind.isSupported || opensInApp
     }
 
-    /// The files of a server: they open in the file browser (`AppModel.files`), not as a session.
+    /// The files of a server: they open in the file browser (`FilesWindow`), not as a session.
     var opensFiles: Bool { protocolKind.isFiles && isSupported }
 
     /// Not opened only because this Matgate is too old for it: a newer one opens it for the app.

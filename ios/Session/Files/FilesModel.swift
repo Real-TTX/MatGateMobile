@@ -50,15 +50,19 @@ struct FilesContext {
     /// Files are on their way (true), or no more: the screen stays on and iOS gives time in the background; `expired` when that is up.
     var busy: @MainActor (_ on: Bool, _ expired: @escaping @MainActor () -> Void) -> Void = { _, _ in }
 
+    /// `signedOut`: closes the browser this is for.
     @MainActor
-    static func live(_ target: FilesTarget, app: AppModel) -> FilesContext {
+    static func live(_ target: FilesTarget, app: AppModel, signedOut: @escaping @MainActor () -> Void) -> FilesContext {
         var context = FilesContext(makeSystem: { try await FileSystems.make(target, app: app) }, vault: app.vault, knownHosts: app.knownHosts, defaults: .standard)
         if case .local(let id) = target.source {
             context.connectionID = id
             context.canRemember = app.data.connection(id) != nil
             context.keyName = app.connection(id)?.keyFile ?? ""
         }
-        context.signedOut = { [weak app] in app?.filesSignedOut(target) }
+        context.signedOut = { [weak app] in
+            signedOut()
+            app?.filesSignedOut(target)
+        }
         let activity = FilesActivity()
         context.busy = { on, expired in activity.set(on, expired) }
         return context
@@ -133,6 +137,8 @@ final class FilesModel {
         let canReplace: Bool
         /// More of the same question may follow: "for all".
         let several: Bool
+        /// The transfer that met it on its way; nil: asked before anything went.
+        var transfer: UUID?
     }
 
     enum ConflictAnswer { case replace, keepBoth, skip, cancel }
@@ -152,13 +158,14 @@ final class FilesModel {
     private(set) var passphrasePrompt: TerminalModel.PassphrasePrompt?
     private(set) var hostKeyPrompt: TerminalModel.HostKeyPrompt?
     private(set) var certificatePrompt: SessionModel.CertificatePrompt?
+    /// The first of `questions`.
     private(set) var conflict: Conflict?
 
     /// In the order they were asked for; one runs at a time.
     var transfers: [FileTransfer] = []
     /// A file ready to be looked at.
     var preview: PreviewFile?
-    /// Files picked are being copied into the app.
+    /// Files picked are being copied into the app, and the names they get found.
     var preparing = 0
 
     private(set) var sort: FileSort
@@ -177,13 +184,12 @@ final class FilesModel {
     @ObservationIgnored private var passphraseWaiter: CheckedContinuation<(String, Bool)?, Never>?
     @ObservationIgnored private var hostKeyWaiter: CheckedContinuation<SessionModel.CertificateAnswer, Never>?
     @ObservationIgnored private var certificateWaiter: CheckedContinuation<SessionModel.CertificateAnswer, Never>?
-    @ObservationIgnored private var conflictWaiter: CheckedContinuation<(ConflictAnswer, Bool), Never>?
+    /// Several may ask at once (what is picked, moved, on its way): one after another.
+    @ObservationIgnored private var questions: [(conflict: Conflict, waiter: CheckedContinuation<(ConflictAnswer, Bool), Never>)] = []
 
     // the queue (FileTransfers.swift)
     @ObservationIgnored var worker: Task<Void, Never>?
     @ObservationIgnored var paused = false
-    /// The question about a name came from the transfer that runs.
-    @ObservationIgnored var runningAsks = false
     /// What was fetched already, for a second look.
     @ObservationIgnored var fetched: [String: (file: RemoteFile, url: URL)] = [:]
 
@@ -235,8 +241,7 @@ final class FilesModel {
         guard !closed else { return }
         closed = true
         generation += 1
-        for transfer in transfers { transfer.task?.cancel() }
-        transfers = []
+        dropTransfers()
         worker?.cancel()
         answerAll()
         system?.close()
@@ -408,22 +413,28 @@ final class FilesModel {
         let paths = Set(files.map(\.path))
         busy.formUnion(paths)
         defer { busy.subtract(paths) }
+        var refused: FileError?
         do {
-            var plan = Plan(existing: try await system.list(folder), clashes: files.map(\.name))
+            var plan = Plan(existing: try await system.list(folder), names: files.map(\.name))
             for file in files {
                 guard let (name, _) = try await decide(&plan, name: file.name, isFolder: file.isFolder, canReplace: false) else { continue }
                 do {
                     try await system.move(file.path, to: FilePath.join(folder, name))
                     forget(file.path)
-                } catch let error as FileError where error.kind == .unsupported {
+                } catch let error as FileError where error.kind == .unsupported && [nil, .betweenShares].contains(error.reason) {
                     // from one share of a server to another there is no renaming: copied, then deleted
                     copyThroughDevice(file, to: FilePath.join(folder, name), overwrite: false, thenDelete: true)
+                } catch {
+                    // the others go on, as when deleting
+                    let error = Self.fileError(error)
+                    if [.signedOut, .network, .cancelled].contains(error.kind) { throw error }
+                    if refused == nil { refused = error }
                 }
             }
         } catch {
-            let error = Self.fileError(error)
-            if error.kind != .cancelled { show(error, title: String(localized: "Not everything was moved")) }
+            refused = refused ?? Self.fileError(error)
         }
+        if let refused { show(refused, title: String(localized: "Not everything was moved")) }
         await reload(files.map { FilePath.parent($0.path) } + [folder])
     }
 
@@ -449,14 +460,14 @@ final class FilesModel {
     struct Plan {
         fileprivate var existing: [String: RemoteFile]
         fileprivate var taken: Set<String>
-        fileprivate var questions: Int
+        /// The names still to come.
+        fileprivate var waiting: [String]
         fileprivate var forAll: ConflictAnswer?
 
-        init(existing files: [RemoteFile], clashes names: [String]) {
+        init(existing files: [RemoteFile], names: [String]) {
             existing = Dictionary(files.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
             taken = Set(files.map { $0.name.lowercased() })
-            let known = existing
-            questions = names.filter { known[$0] != nil }.count
+            waiting = names
         }
 
         func has(_ name: String) -> Bool { existing[name] != nil }
@@ -465,8 +476,9 @@ final class FilesModel {
     }
 
     /// The name a file gets in a folder and whether it replaces what is there; nil: left out. Throws `.cancelled` when the person wants none of it.
-    func decide(_ plan: inout Plan, name: String, isFolder: Bool, canReplace: Bool = true) async throws -> (name: String, replaces: Bool)? {
+    func decide(_ plan: inout Plan, name: String, isFolder: Bool, canReplace: Bool = true, transfer: UUID? = nil) async throws -> (name: String, replaces: Bool)? {
         try FilePath.check(name)
+        if let index = plan.waiting.firstIndex(of: name) { plan.waiting.remove(at: index) }
         guard let there = plan.existing[name] else {
             // two of one name picked together: both, without a question
             let free = plan.taken.contains(name.lowercased()) ? Self.free(name, isFolder: isFolder, taken: plan.taken) : name
@@ -474,15 +486,18 @@ final class FilesModel {
             return (free, false)
         }
         let replaceable = canReplace && there.isFolder == isFolder
-        plan.questions -= 1
         var answer = plan.forAll
         if answer == nil || (answer == .replace && !replaceable) {
-            let (given, all) = await ask(Conflict(name: name, existing: there, isFolder: isFolder, canReplace: replaceable, several: plan.questions > 0))
+            let several = plan.waiting.contains { plan.existing[$0] != nil }
+            let (given, all) = await ask(Conflict(name: name, existing: there, isFolder: isFolder, canReplace: replaceable, several: several, transfer: transfer))
             if all { plan.forAll = given }
             answer = given
         }
         switch answer {
-        case .replace: return (name, true)
+        case .replace:
+            // from now on it is this one: another of its name does not go over it
+            plan.existing[name] = nil
+            return (name, true)
         case .keepBoth:
             let free = Self.free(name, isFolder: isFolder, taken: plan.taken)
             plan.taken.insert(free.lowercased())
@@ -504,17 +519,23 @@ final class FilesModel {
     func ask(_ conflict: Conflict) async -> (ConflictAnswer, Bool) {
         if closed { return (.cancel, true) }
         return await withCheckedContinuation { continuation in
-            conflictWaiter?.resume(returning: (.cancel, true))
-            conflictWaiter = continuation
-            self.conflict = conflict
+            questions.append((conflict, continuation))
+            self.conflict = questions[0].conflict
         }
     }
 
-    func answerConflict(_ answer: ConflictAnswer, forAll: Bool = false) {
-        conflict = nil
-        guard let waiter = conflictWaiter else { return }
-        conflictWaiter = nil
-        waiter.resume(returning: (answer, forAll))
+    /// `id`: the question meant (nil: the one that is shown); one answered already is left alone.
+    func answerConflict(_ answer: ConflictAnswer, forAll: Bool = false, to id: UUID? = nil) {
+        let id = id ?? conflict?.id
+        guard let index = questions.firstIndex(where: { $0.conflict.id == id }) else { return }
+        let question = questions.remove(at: index)
+        conflict = questions.first?.conflict
+        question.waiter.resume(returning: (answer, forAll))
+    }
+
+    /// The transfer is stopped: nobody waits for its answer.
+    func dropQuestions(of transfer: UUID) {
+        for question in questions where question.conflict.transfer == transfer { answerConflict(.cancel, to: question.conflict.id) }
     }
 
     // MARK: - the sheets of the connection (as TerminalModel and SessionModel)
@@ -524,7 +545,7 @@ final class FilesModel {
         answerPassphrase(nil)
         answerHostKey(.cancel)
         answerCertificate(.cancel)
-        answerConflict(.cancel, forAll: true)
+        while !questions.isEmpty { answerConflict(.cancel, forAll: true) }
     }
 
     fileprivate func askCredentials(_ request: CredentialRequest, generation: Int) async -> Credentials? {
@@ -657,6 +678,7 @@ private final class FilesHost: FileHost, @unchecked Sendable {
 extension FileError {
     /// In the person's language: what is wrong; the server's own words where only they say it.
     var words: String {
+        if let reason { return reason.words }
         switch kind {
         case .signIn: return String(localized: "The sign-in was refused. Check the user name and password.")
         case .certificate: return String(localized: "The server was not trusted.")

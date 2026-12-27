@@ -3,17 +3,24 @@ import Foundation
 /// The files on their way: what was fetched to look at or to hand on, what was picked to upload. One folder per open browser below a folder of
 /// their own in tmp, protected while the device is locked, emptied when the browser closes – and all of it at the start (a run that was ended).
 enum FileTemp {
-    static var root: URL { FileManager.default.temporaryDirectory.appendingPathComponent("MatGateFiles", isDirectory: true) }
+    private static let place = FileManager.default.temporaryDirectory.appendingPathComponent("MatGateFiles", isDirectory: true)
 
-    /// What an earlier run left, once per run, before the first browser makes its folder.
-    static let emptied: Void = {
-        try? FileManager.default.removeItem(at: root)
+    static var root: URL {
+        _ = emptied
+        return place
+    }
+
+    /// What an earlier run left, once per run: at the start of the app, in any case before anything new comes in.
+    private static let emptied: Void = {
+        try? FileManager.default.removeItem(at: place)
     }()
 
-    static func session() -> URL {
-        _ = emptied
-        return folder(in: root)
+    /// The app starts: nothing of the run before stays, also when no files are opened this time.
+    static func emptyAtStart() {
+        Task.detached(priority: .utility) { _ = emptied }
     }
+
+    static func session() -> URL { folder(in: root) }
 
     /// A new folder for one file, so that it keeps its name.
     static func folder(in parent: URL) -> URL {
@@ -39,11 +46,16 @@ enum FileTemp {
         return target
     }
 
-    /// A staged file that lies elsewhere below `root`, moved into a browser's folder: it goes with it.
+    /// A staged file that lies elsewhere below `root`, moved into a browser's folder: it goes with it – at once, when that browser is closed already.
     static func adopt(_ staged: URL, in session: URL) throws -> URL {
         let folder = staged.deletingLastPathComponent()
         let target = session.appendingPathComponent(folder.lastPathComponent, isDirectory: true)
-        try FileManager.default.moveItem(at: folder, to: target)
+        do {
+            try FileManager.default.moveItem(at: folder, to: target)
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
         return target.appendingPathComponent(staged.lastPathComponent)
     }
 

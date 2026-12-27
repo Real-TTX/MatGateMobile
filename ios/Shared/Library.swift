@@ -122,7 +122,7 @@ enum RemoteProtocol: Hashable, Sendable, Codable {
     /// A terminal, not a desktop.
     var isTerminal: Bool { self == .ssh }
 
-    /// The files of a server: opened in the file browser (`AppModel.files`), never a session.
+    /// The files of a server: opened in the file browser (`FilesWindow`), never a session.
     var isFiles: Bool { Self.files.contains(self) }
 
     /// SSH and SFTP sign in with a key as well (ThixGate's `HasKeyFile`).

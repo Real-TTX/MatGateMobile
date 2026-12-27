@@ -166,10 +166,10 @@ enum DemoFiles {
     @MainActor private static var opened = false
 
     @MainActor
-    static func openAtStart(_ app: AppModel) {
+    static func openAtStart(_ app: AppModel, _ files: FilesWindow) {
         guard DebugHooks.flag("FILES_DEMO"), !opened else { return }
         opened = true
-        app.files = atStart
+        files.open(atStart, app: app)
     }
 
     /// Every file connection of the invented library and the invented Matgate – not the live targets ("Live …") and not the test Matgate.

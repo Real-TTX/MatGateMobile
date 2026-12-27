@@ -178,8 +178,11 @@ final class FileConnectionTests: XCTestCase {
         XCTAssertTrue(entry.opensFiles)
         XCTAssertFalse(entry.opensInApp)
         XCTAssertNil(SessionTarget(entry), "never a session")
-        model.open(entry)
-        XCTAssertEqual(model.files, FilesTarget(source: .local(saved.id), name: "Ablage", protocolKind: .sftp))
+        let files = FilesWindow(), other = FilesWindow()
+        defer { files.close() }
+        model.open(entry, in: files)
+        XCTAssertNil(other.target, "in the window it was tapped in, in no other")
+        XCTAssertEqual(files.target, FilesTarget(source: .local(saved.id), name: "Ablage", protocolKind: .sftp))
         XCTAssertTrue(model.sessions.sessions.isEmpty)
         for _ in 0..<100 where model.data.connection(saved.id)?.lastUsed == nil { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertNotNil(model.data.connection(saved.id)?.lastUsed, "used last")
@@ -190,12 +193,14 @@ final class FileConnectionTests: XCTestCase {
         let model = model()
         let account = UUID()
         var item = MatgateConnectionItem(name: "Projekte", protocolName: "smb", host: "fs01")
-        model.open(.matgate(account: account, item: item))
-        XCTAssertNil(model.files, "an older MatGate has no files for the app")
+        let files = FilesWindow()
+        defer { files.close() }
+        model.open(.matgate(account: account, item: item), in: files)
+        XCTAssertNil(files.target, "an older MatGate has no files for the app")
         XCTAssertNil(model.lastUsed(.matgate(account: account, item: item)))
         item.opensFiles = true
-        model.open(.matgate(account: account, item: item))
-        XCTAssertEqual(model.files, FilesTarget(source: .matgate(account: account, connection: item.id), name: "Projekte", protocolKind: .smb))
+        model.open(.matgate(account: account, item: item), in: files)
+        XCTAssertEqual(files.target, FilesTarget(source: .matgate(account: account, connection: item.id), name: "Projekte", protocolKind: .smb))
         XCTAssertNotNil(model.lastUsed(.matgate(account: account, item: item)))
         XCTAssertNil(model.browsing)
     }

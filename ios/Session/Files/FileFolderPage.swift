@@ -35,10 +35,13 @@ struct FileFolderPage: View {
         .matReadableWidth()
         .overlay { state(files) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !selecting { FileTransferLine(model: model) { pages.sheet = .transfers } }
+            if selecting { FilesBottomBar { selectionBar } } else { FileTransferLine(model: model) { pages.sheet = .transfers } }
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        // the buttons of iOS 26 are glass: without a ground the rows would show between them
+        .toolbarBackground(PageLook.ground, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .navigationBarBackButtonHidden(selecting)
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search in this folder"))
         .autocorrectionDisabled()
@@ -142,7 +145,6 @@ struct FileFolderPage: View {
                 Button { selected = all ? [] : Set(files.map(\.path)) } label: { all ? Text("Select none") : Text("Select all") }
                     .accessibilityIdentifier("filesSelectAll")
             }
-            ToolbarItemGroup(placement: .bottomBar) { selectionBar }
         } else {
             ToolbarItem(placement: .topBarLeading) {
                 Button(action: close) { Label("Close", systemImage: "xmark") }
@@ -177,6 +179,8 @@ struct FileFolderPage: View {
                     .accessibilityIdentifier("filesDelete")
             }
         }
+        .labelStyle(.iconOnly)
+        .buttonBorderShape(.circle)
         .disabled(chosen.isEmpty)
     }
 
@@ -241,46 +245,70 @@ struct FileFolderPage: View {
     // MARK: - dropped here
 
     private func drop(_ providers: [NSItemProvider]) -> Bool {
-        let sources: [FilesModel.Source] = providers.compactMap { provider in
-            guard let type = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .item) == true }) else { return nil }
-            return { temp in
-                try await withCheckedThrowingContinuation { continuation in
-                    // the file is only there until this returns
-                    _ = provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
-                        continuation.resume(with: Result {
-                            guard let url else { throw error ?? CocoaError(.fileReadUnknown) }
-                            return try FileTemp.stage(url, in: temp)
-                        })
-                    }
-                }
-            }
-        }
+        let sources = Self.sources(providers, in: model.temp)
         model.bring(sources, to: path)
         return !sources.isEmpty
+    }
+
+    /// Everything dropped begins to load here and now: iOS keeps it only while the drop is handled.
+    static func sources(_ providers: [NSItemProvider], in temp: URL) -> [FilesModel.Source] {
+        providers.compactMap { provider in
+            guard let type = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .item) == true }) else { return nil }
+            let (staged, end) = AsyncThrowingStream<URL, Error>.makeStream()
+            _ = provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
+                // the file is only there until this returns
+                do {
+                    guard let url else { throw error ?? CocoaError(.fileReadUnknown) }
+                    end.yield(try FileTemp.stage(url, in: temp))
+                    end.finish()
+                } catch {
+                    end.finish(throwing: error)
+                }
+            }
+            return { _ in
+                for try await url in staged { return url }
+                throw CocoaError(.fileReadUnknown)
+            }
+        }
     }
 }
 
 /// On the iPad a file can be dragged into another app: fetched when it is dropped.
-private struct DragOut: ViewModifier {
+struct DragOut: ViewModifier {
     let file: RemoteFile
     let model: FilesModel
     let isOn: Bool
 
     func body(content: Content) -> some View {
         if isOn, !file.isFolder, UIDevice.current.userInterfaceIdiom == .pad {
-            content.onDrag {
-                let provider = NSItemProvider()
-                provider.suggestedName = (file.name as NSString).deletingPathExtension
-                let type = UTType(filenameExtension: (file.name as NSString).pathExtension) ?? .data
-                provider.registerFileRepresentation(forTypeIdentifier: type.identifier, fileOptions: [], visibility: .all) { completion in
-                    Task { @MainActor in model.fetch([file]) { completion($0.first, false, nil) } }
-                    return nil
-                }
-                return provider
-            }
+            content.onDrag { Self.provider(file, model) }
         } else {
             content
         }
+    }
+
+    /// Who gets the file hears of it in any case: here it is, or it does not come. The other app may stop it too.
+    static func provider(_ file: RemoteFile, _ model: FilesModel) -> NSItemProvider {
+        let provider = NSItemProvider()
+        provider.suggestedName = (file.name as NSString).deletingPathExtension
+        let type = UTType(filenameExtension: (file.name as NSString).pathExtension) ?? .data
+        provider.registerFileRepresentation(forTypeIdentifier: type.identifier, fileOptions: [], visibility: .all) { completion in
+            let progress = Progress(totalUnitCount: 1)
+            Task { @MainActor in
+                if progress.isCancelled { return completion(nil, false, CocoaError(.userCancelled)) }
+                let transfer = model.fetch([file], givesUp: { completion(nil, false, $0) }) { urls in
+                    progress.completedUnitCount = 1
+                    completion(urls.first, false, nil)
+                }
+                progress.cancellationHandler = { [weak transfer] in
+                    Task { @MainActor in if let transfer { model.cancel(transfer) } }
+                }
+                // stopped before the handler was there
+                if progress.isCancelled, let transfer { model.cancel(transfer) }
+            }
+            return progress
+        }
+        return provider
     }
 }
 

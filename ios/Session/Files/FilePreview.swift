@@ -17,8 +17,8 @@ struct OutgoingFiles: Identifiable {
     let way: Way
 }
 
-/// Presents the share sheet of iOS, or the choice of a folder of Files, from the page behind it. UIKit presents it, not `.sheet`: inside a sheet of SwiftUI iOS
-/// never says that it was closed (as MatDrive's `ShareSheet`).
+/// Presents the share sheet of iOS, or the choice of a folder of Files, from the page behind it – while something else lies over the page (a name is typed, a file
+/// looked at), as soon as that is gone. UIKit presents it, not `.sheet`: inside a sheet of SwiftUI iOS never says that it was closed (as MatDrive's `ShareSheet`).
 struct FilesOut: UIViewControllerRepresentable {
     let outgoing: OutgoingFiles?
     let onEnd: () -> Void
@@ -27,14 +27,17 @@ struct FilesOut: UIViewControllerRepresentable {
 
     func updateUIViewController(_ presenter: Presenter, context: Context) {
         guard let outgoing, presenter.isNew(outgoing) else { return }
-        // not in the middle of an update of SwiftUI
-        Task { presenter.show(outgoing, onEnd: onEnd) }
+        presenter.show(outgoing, onEnd: onEnd)
     }
+
+    static func dismantleUIViewController(_ presenter: Presenter, coordinator: ()) { presenter.stop() }
 
     @MainActor
     final class Presenter: UIViewController, UIDocumentPickerDelegate {
         private var last: UUID?
         private var onEnd: (() -> Void)?
+        private var waiting: [(OutgoingFiles, () -> Void)] = []
+        private var watch: Task<Void, Never>?
 
         override func viewDidLoad() {
             super.viewDidLoad()
@@ -48,9 +51,29 @@ struct FilesOut: UIViewControllerRepresentable {
             return last != outgoing.id
         }
 
+        /// Its turn comes when nothing lies over the page (UIKit does not say when that is, so it is looked at).
         func show(_ outgoing: OutgoingFiles, onEnd: @escaping () -> Void) {
-            // the page is gone, or something else lies over it: nobody would see the sheet
-            guard view.window != nil, presentedViewController == nil else { return onEnd() }
+            waiting.append((outgoing, onEnd))
+            guard watch == nil else { return }
+            watch = Task { [weak self] in
+                while let self, !Task.isCancelled, let (next, onEnd) = self.waiting.first {
+                    if self.view.window != nil, self.presentedViewController == nil {
+                        self.waiting.removeFirst()
+                        self.present(next, onEnd: onEnd)
+                    }
+                    try? await Task.sleep(nanoseconds: 200_000_000)
+                }
+                self?.watch = nil
+            }
+        }
+
+        /// The page is gone.
+        func stop() {
+            watch?.cancel()
+            waiting = []
+        }
+
+        private func present(_ outgoing: OutgoingFiles, onEnd: @escaping () -> Void) {
             switch outgoing.way {
             case .share:
                 let sheet = UIActivityViewController(activityItems: outgoing.files, applicationActivities: nil)
@@ -96,6 +119,8 @@ struct FilePreview: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle(Text(verbatim: preview.file.name))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(PageLook.ground, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }

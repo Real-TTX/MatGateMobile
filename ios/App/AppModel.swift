@@ -39,8 +39,6 @@ final class AppModel {
     var notice: String?
     /// A database or website of a Matgate open in the database browser or the web view (full screen over the library; docs/MATGATE.md › 17).
     var browsing: BrowseTarget?
-    /// The files that are open, full screen over the library (`FileBrowserView`).
-    var files: FilesTarget?
 
     /// Connections opened by their address alone (Home's field): in no list, as long as the app runs.
     private var quick: [UUID: RemoteConnection] = [:]
@@ -161,8 +159,9 @@ final class AppModel {
 
     // MARK: - sessions
 
-    /// Opens a session of a connection (or shows the one that runs), or its files; `present: false` for a window of its own (a session only).
-    func open(_ entry: ConnectionEntry, present: Bool = true) {
+    /// Opens a session of a connection (or shows the one that runs), or its files in the window it was tapped in; `present: false` for a window of its own (a
+    /// session only).
+    func open(_ entry: ConnectionEntry, in files: FilesWindow, present: Bool = true) {
         if case .matgate = entry, entry.isSupported { markUsedHere(entry.id) }
         if entry.opensInApp, case .matgate(let account, let item) = entry {
             browsing = BrowseTarget(account: account, item: item)
@@ -170,9 +169,10 @@ final class AppModel {
         }
         if entry.opensFiles {
             switch entry {
-            case .local(let connection): files = FilesTarget(source: .local(connection.id), name: entry.name, protocolKind: entry.protocolKind)
+            case .local(let connection):
+                files.open(FilesTarget(source: .local(connection.id), name: entry.name, protocolKind: entry.protocolKind), app: self)
             case .matgate(let account, let item):
-                files = FilesTarget(source: .matgate(account: account, connection: item.id), name: entry.name, protocolKind: entry.protocolKind)
+                files.open(FilesTarget(source: .matgate(account: account, connection: item.id), name: entry.name, protocolKind: entry.protocolKind), app: self)
             }
         } else {
             guard let target = SessionTarget(entry) else { return }
@@ -187,7 +187,7 @@ final class AppModel {
     }
 
     /// Connects to an address that is in no list; the same one again shows the session that runs.
-    func connect(to address: QuickAddress, as kind: RemoteProtocol) {
+    func connect(to address: QuickAddress, as kind: RemoteProtocol, in files: FilesWindow) {
         var connection = address.connection(as: kind)
         if let known = quick.values.first(where: {
             $0.protocolKind == kind && $0.port == connection.port && $0.userName == connection.userName && $0.host.lowercased() == connection.host.lowercased()
@@ -197,7 +197,7 @@ final class AppModel {
         }
         quick[connection.id] = connection
         if kind.isFiles {
-            files = FilesTarget(source: .local(connection.id), name: connection.name, protocolKind: kind)
+            files.open(FilesTarget(source: .local(connection.id), name: connection.name, protocolKind: kind), app: self)
             return
         }
         guard var target = SessionTarget(.local(connection)) else { return }

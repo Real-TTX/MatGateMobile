@@ -3,6 +3,7 @@ import XCTest
 /// The files of a connection (docs/MATGATE.md › 19) on the invented tree: `MATGATE_FILES_DEMO` opens the browser at the start.
 final class FilesTests: XCTestCase {
     private var app: XCUIApplication!
+    private var narrows = false
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     private func item(_ identifier: String) -> XCUIElement {
@@ -25,6 +26,7 @@ final class FilesTests: XCTestCase {
         app.launchEnvironment["MATGATE_FILES_DEMO"] = "1"
         if appearance == "dark" { app.launchEnvironment["MATGATE_FILES_PLAIN"] = "1" }
         if slow { app.launchEnvironment["MATGATE_FILES_SLOW"] = "1" }
+        if narrows { app.launchEnvironment["MATGATE_NARROW"] = "upright" }
         app.launchEnvironment["MATGATE_APPEARANCE"] = appearance
         app.launch(for: self)
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
@@ -226,6 +228,79 @@ final class FilesTests: XCTestCase {
         XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 15) || app.collectionViews.cells.firstMatch.waitForExistence(timeout: 5))
         sleep(2)
         shot("50-share")
+    }
+
+    /// Whoever watches the download in the list still gets the share sheet at its end.
+    func test8ShareWhileTheListIsOpen() {
+        launch(slow: true)
+        menu(file("Backup.vbk"), "Teilen")
+        XCTAssertTrue(item("filesTransfers").waitForExistence(timeout: 5))
+        item("filesTransfers").tap()
+        XCTAssertTrue(item("transfersDone").waitForExistence(timeout: 3))
+        XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 25), "the share sheet")
+        shot("51-share-after-list")
+    }
+
+    /// Two names that are taken, one question after the other.
+    func test9TwoQuestions() {
+        launch()
+        for round in 1...2 {
+            item("filesMore").tap()
+            XCTAssertTrue(item("filesSelect").waitForExistence(timeout: 5))
+            item("filesSelect").tap()
+            file("Notizen.txt").tap()
+            file("Backup.vbk").tap()
+            item("filesCopy").tap()
+            XCTAssertTrue(item("folder-Dokumente").waitForExistence(timeout: 5))
+            item("folder-Dokumente").tap()
+            app.buttons["chooserSend"].tap()
+            XCTAssertTrue(item("chooserSend").waitForNonExistence(timeout: 5))
+            guard round == 2 else { continue }
+            XCTAssertTrue(app.staticTexts["Für alle"].waitForExistence(timeout: 5) || app.switches["conflictAll"].exists)
+            item("conflictKeepBoth").tap()
+            XCTAssertTrue(app.switches["conflictAll"].waitForNonExistence(timeout: 5), "the last question")
+            XCTAssertTrue(item("conflictKeepBoth").waitForExistence(timeout: 5), "the second question")
+            item("conflictKeepBoth").tap()
+            XCTAssertTrue(item("conflictKeepBoth").waitForNonExistence(timeout: 5))
+        }
+        file("Dokumente").tap()
+        XCTAssertTrue(file("Notizen 2.txt").waitForExistence(timeout: 5))
+        XCTAssertTrue(file("Backup 2.vbk").exists)
+    }
+
+    /// The sheet of the quick connection makes room for the files.
+    func test10QuickConnection() {
+        launch()
+        item("closeFiles").tap()
+        XCTAssertTrue(item("home.kind.sftp").waitForExistence(timeout: 10))
+        item("home.kind.sftp").tap()
+        XCTAssertTrue(app.textFields["quick.address"].waitForExistence(timeout: 5))
+        app.textFields["quick.address"].typeText("sftp://web01/var")
+        app.buttons["quick.connect"].tap()
+        XCTAssertTrue(file("Notizen.txt").waitForExistence(timeout: 10), "the files after the sheet")
+        item("closeFiles").tap()
+        XCTAssertTrue(item("closeFiles").waitForNonExistence(timeout: 5))
+    }
+
+    /// The iPad's window becomes narrow and wide again (`MATGATE_NARROW=upright`): the folder that is open and the file on its way stay.
+    func test11TheWindowChangesItsWidth() throws {
+        guard isPad else { throw XCTSkip("the iPad's") }
+        narrows = true
+        launch(slow: true)
+        file("Dokumente").tap()
+        XCTAssertTrue(file("Preisliste.csv").waitForExistence(timeout: 5))
+        file("Preisliste.csv").tap()
+        XCTAssertTrue(item("filesTransfers").waitForExistence(timeout: 3))
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        XCTAssertTrue(item("filesTransfers").exists, "it goes on")
+        XCTAssertTrue(app.navigationBars["Dokumente"].exists, "still in the folder")
+        shot("70-narrow")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(item("previewDone").waitForExistence(timeout: 20), "and arrives")
+        item("previewDone").tap()
+        XCTAssertTrue(file("Preisliste.csv").waitForExistence(timeout: 5))
+        item("closeFiles").firstMatch.tap()
     }
 
     func test7Dark() {
