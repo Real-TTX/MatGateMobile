@@ -3,28 +3,6 @@ import MatKit
 import PhotosUI
 import SwiftUI
 
-extension View {
-    /// The files of `AppModel.files`, full screen over the library (phone and iPad).
-    func browsingFiles() -> some View {
-        modifier(FilesCover())
-    }
-}
-
-private struct FilesCover: ViewModifier {
-    @Environment(AppModel.self) private var app
-
-    func body(content: Content) -> some View {
-        content
-            .fullScreenCover(item: Binding(get: { app.files }, set: { app.files = $0 })) { target in
-                FileBrowserView(target: target)
-                    .environment(app)
-            }
-            #if DEBUG
-            .task { DemoFiles.openAtStart(app) }
-            #endif
-    }
-}
-
 /// What the pages of the browser ask of it: the sheets, the questions and the pickers stand once, over the stack of folders.
 @MainActor
 @Observable
@@ -69,32 +47,14 @@ final class FilesPages {
 /// The files of a connection, full screen over the library (docs/MATGATE.md › 19): a level per folder, as iOS shows files, with the actions of Matgate's
 /// file manager.
 struct FileBrowserView: View {
-    @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var phase
-    let target: FilesTarget
-    @State private var model: FilesModel?
+    /// Of the window (`FilesWindow`), which closes it.
+    let model: FilesModel
+    let end: () -> Void
     @State private var pages = FilesPages()
     @State private var path: [String] = []
 
     var body: some View {
-        Group {
-            if let model {
-                browser(model)
-            } else {
-                Color.clear
-            }
-        }
-        .onAppear {
-            if model == nil { model = FilesModel(target: target, context: .live(target, app: app)) }
-        }
-        .onDisappear { model?.close() }
-        .onChange(of: phase) { _, phase in
-            if phase == .active { model?.enterForeground() }
-        }
-        .tint(MatTheme.gateText)
-    }
-
-    private func browser(_ model: FilesModel) -> some View {
         NavigationStack(path: $path) {
             FileFolderPage(model: model, pages: pages, path: "/", close: close)
                 .navigationDestination(for: String.self) { FileFolderPage(model: model, pages: pages, path: $0, close: close) }
@@ -103,15 +63,14 @@ struct FileBrowserView: View {
         .modifier(FilesQuestions(model: model, pages: pages, end: end))
         .modifier(FilesConnectionSheets(model: model))
         .modifier(FilesPickers(model: model, pages: pages))
+        .onChange(of: phase) { _, phase in
+            if phase == .active { model.enterForeground() }
+        }
+        .tint(MatTheme.gateText)
     }
 
     private func close() {
-        if model?.isTransferring == true { pages.closing = true } else { end() }
-    }
-
-    private func end() {
-        model?.close()
-        app.files = nil
+        if model.isWorking { pages.closing = true } else { end() }
     }
 }
 
@@ -120,6 +79,11 @@ private struct FilesQuestions: ViewModifier {
     @Bindable var model: FilesModel
     @Bindable var pages: FilesPages
     let end: () -> Void
+    /// The question on screen: a sheet that goes answers its own, never the next one, which is there already.
+    @State private var asked: FilesModel.Conflict?
+    /// The message on screen.
+    @State private var told: FilesModel.Problem?
+    @State private var page = PageLookout()
 
     func body(content: Content) -> some View {
         content
@@ -137,12 +101,24 @@ private struct FilesQuestions: ViewModifier {
                     FileTransfersSheet(model: model)
                 }
             }
-            .sheet(item: Binding(get: { model.conflict }, set: { if $0 == nil { model.answerConflict(.cancel) } })) { conflict in
-                FileConflictSheet(conflict: conflict) { model.answerConflict($0, forAll: $1) }
+            .sheet(item: Binding(get: { asked }, set: { if $0 == nil { leave() } })) { conflict in
+                FileConflictSheet(conflict: conflict) { model.answerConflict($0, forAll: $1, to: conflict.id) }
             }
+            // one after another, and only when nothing else lies over the page: SwiftUI never shows a question that comes under a message or the share sheet (its
+            // transfer would wait for ever), and a message closes the sheet that is open, which would answer the question
+            .task(id: [model.problem?.id, model.conflict?.id]) {
+                if asked?.id != model.conflict?.id { asked = nil }
+                guard model.problem != nil || model.conflict != nil, await page.isFree() else { return }
+                if let problem = model.problem { told = problem } else { asked = model.conflict }
+            }
+            .background(PageLookout.Controller(lookout: page))
             // a question that comes while a sheet is open would wait below it, unseen
             .onChange(of: model.conflict?.id) { _, id in
                 if id != nil { pages.sheet = nil }
+            }
+            // whoever watched the download has it now; any other sheet is finished first (`FilesOut` waits)
+            .onChange(of: pages.outgoing?.id) { _, id in
+                if id != nil, case .transfers = pages.sheet { pages.sheet = nil }
             }
             .fullScreenCover(item: $model.preview) { FilePreview(preview: $0) }
             .alert(deleteTitle, isPresented: Binding(get: { !pages.deleting.isEmpty }, set: { if !$0 { pages.deleting = [] } }), presenting: pages.deleting) { files in
@@ -161,12 +137,25 @@ private struct FilesQuestions: ViewModifier {
             } message: {
                 Text("Files are still on their way.")
             }
-            .alert(Text(verbatim: model.problem?.title ?? ""), isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
+            .alert(Text(verbatim: told?.title ?? ""), isPresented: Binding(get: { told != nil }, set: { if !$0 { heard() } }), presenting: told) { _ in
                 Button("OK", role: .cancel) {}
-            } message: {
-                Text(verbatim: model.problem?.message ?? "")
+            } message: { problem in
+                Text(verbatim: problem.message)
             }
             .background(FilesOut(outgoing: pages.outgoing) { pages.outgoing = nil })
+    }
+
+    /// Another message may have come meanwhile.
+    private func heard() {
+        if model.problem?.id == told?.id { model.problem = nil }
+        told = nil
+    }
+
+    /// The question was put away with the finger.
+    private func leave() {
+        guard let gone = asked else { return }
+        asked = nil
+        model.answerConflict(.cancel, to: gone.id)
     }
 
     private var deleteTitle: Text {
@@ -237,12 +226,13 @@ extension FilesModel {
         guard !sources.isEmpty else { return }
         preparing += 1
         Task {
+            // until every one of them is in the queue: closing asks
+            defer { preparing -= 1 }
             var urls: [URL] = []
             var failure: Error?
             for source in sources {
                 do { urls.append(try await Task.detached { [temp] in try await source(temp) }.value) } catch { failure = error }
             }
-            preparing -= 1
             guard !closed else {
                 // staged after the folder of this browser went
                 for url in urls { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }

@@ -45,8 +45,12 @@ final class FileTransfer: Identifiable {
     @ObservationIgnored fileprivate let changes: [String]
     /// A folder began to come into being: tried again, what is there of it is this transfer's own.
     @ObservationIgnored fileprivate var began = false
+    /// A move by copy: the copy is there, only the original is still to go.
+    @ObservationIgnored fileprivate var copied = false
     /// Back into the queue instead of away: iOS's time in the background was up.
     @ObservationIgnored fileprivate var goesBack = false
+    /// Somebody waits for the file and has to hear that it does not come (once): then it does not stay in the list as failed.
+    @ObservationIgnored fileprivate var givesUp: ((FileError) -> Void)?
 
     fileprivate init(kind: Kind, name: String, total: Int64?, path: String? = nil, changes: [String], work: @escaping Work) {
         self.changes = changes
@@ -85,12 +89,16 @@ extension FilesModel {
 
     var isTransferring: Bool { transfers.contains { !$0.hasFailed } }
 
+    /// Closing would end something: files on their way, or picked and still being read.
+    var isWorking: Bool { isTransferring || preparing > 0 }
+
     func isOnItsWay(_ path: String) -> Bool { transfers.contains { $0.path == path && !$0.hasFailed } }
 
     @discardableResult
     func enqueue(_ kind: FileTransfer.Kind, name: String, total: Int64?, path: String? = nil, changes: [String] = [],
                  work: @escaping FileTransfer.Work) -> FileTransfer {
         let transfer = FileTransfer(kind: kind, name: name, total: total, path: path, changes: changes, work: work)
+        guard !closed else { return transfer }
         transfers.append(transfer)
         pump()
         return transfer
@@ -135,19 +143,36 @@ extension FilesModel {
         switch reason.kind {
         case .cancelled: remove(transfer)
         case .signedOut:
-            remove(transfer)
+            remove(transfer, reason)
             context.signedOut()
-        default: transfer.state = .failed(reason)
+        default:
+            guard transfer.givesUp != nil else { return transfer.state = .failed(reason) }
+            remove(transfer, reason)
+            show(reason, title: String(localized: "“\(transfer.name)” was not fetched"))
         }
     }
 
-    private func remove(_ transfer: FileTransfer) { transfers.removeAll { $0.id == transfer.id } }
+    private func remove(_ transfer: FileTransfer, _ reason: FileError = FileError(.cancelled, "cancelled")) {
+        transfers.removeAll { $0.id == transfer.id }
+        let givesUp = transfer.givesUp
+        transfer.givesUp = nil
+        givesUp?(reason)
+    }
+
+    /// The browser closes.
+    func dropTransfers() {
+        for transfer in transfers {
+            transfer.task?.cancel()
+            remove(transfer)
+        }
+    }
 
     /// Stops it, or takes it from the list.
     func cancel(_ transfer: FileTransfer) {
         guard transfer.state == .running else { return remove(transfer) }
-        // it may be waiting for an answer
-        if runningAsks { answerConflict(.cancel) }
+        // also when it was just going back into the queue
+        transfer.goesBack = false
+        dropQuestions(of: transfer.id)
         transfer.task?.cancel()
     }
 
@@ -158,7 +183,8 @@ extension FilesModel {
     }
 
     func cancelAll() {
-        transfers.removeAll { $0.state != .running }
+        // the running one last: nothing else starts meanwhile
+        for transfer in transfers where transfer.state != .running { remove(transfer) }
         if let running = transfers.first { cancel(running) }
     }
 
@@ -167,6 +193,8 @@ extension FilesModel {
         paused = true
         guard let running = transfers.first(where: { $0.state == .running }) else { return }
         running.goesBack = true
+        // its question goes along and is asked anew: an answer to this run would be lost
+        dropQuestions(of: running.id)
         running.task?.cancel()
     }
 
@@ -189,13 +217,21 @@ extension FilesModel {
         }
     }
 
-    /// Fetches files and folders as one transfer; `done` gets them on this device, in their order, with their names.
-    func fetch(_ files: [RemoteFile], path: String? = nil, done: @escaping @MainActor ([URL]) -> Void) {
-        guard let first = files.first else { return }
-        if files.count == 1, let known = known(first) { return done([known]) }
+    /// Fetches files and folders as one transfer; `done` gets them on this device, in their order, with their names. `givesUp` instead, once, when they do
+    /// not come (failed, stopped, the browser closed): for who cannot try again.
+    @discardableResult
+    func fetch(_ files: [RemoteFile], path: String? = nil, givesUp: (@MainActor (FileError) -> Void)? = nil, done: @escaping @MainActor ([URL]) -> Void) -> FileTransfer? {
+        guard !closed, let first = files.first else {
+            givesUp?(FileError(.cancelled, "closed"))
+            return nil
+        }
+        if files.count == 1, let known = known(first) {
+            done([known])
+            return nil
+        }
         let name = files.count == 1 ? first.name : String(localized: "\(files.count) items")
         let total: Int64? = files.contains { $0.isFolder || $0.size == nil } ? nil : files.reduce(0) { $0 + ($1.size ?? 0) }
-        enqueue(.download, name: name, total: total, path: path) { [weak self] system, transfer in
+        let transfer = enqueue(.download, name: name, total: total, path: path) { [weak self] system, transfer in
             guard let self else { return }
             let folder = FileTemp.folder(in: self.temp)
             var urls: [URL] = []
@@ -212,8 +248,13 @@ extension FilesModel {
                 }
                 urls.append(url)
             }
+            // stopped at the last moment: `givesUp` says so, not both
+            try Task.checkCancellation()
+            transfer.givesUp = nil
             done(urls)
         }
+        transfer.givesUp = givesUp
+        return transfer
     }
 
     private func known(_ file: RemoteFile) -> URL? {
@@ -248,7 +289,7 @@ extension FilesModel {
                 try Task.checkCancellation()
                 try FilePath.check(entry.name)
                 if entry.isFolder && entry.isLink {
-                    if whole { throw FileError(.unsupported, entry.path) }
+                    if whole { throw FileError(.other, String(localized: "“\(entry.name)” in it is a link to a folder. Move the rest by itself.")) }
                     continue
                 }
                 result.append((entry, prefix + "/" + entry.name))
@@ -267,7 +308,7 @@ extension FilesModel {
         guard let system else { return }
         do {
             func name(_ url: URL) -> String { url.lastPathComponent.precomposedStringWithCanonicalMapping }
-            var plan = Plan(existing: try await system.list(folder), clashes: urls.map(name))
+            var plan = Plan(existing: try await system.list(folder), names: urls.map(name))
             for url in urls {
                 let isFolder = FileTemp.isFolder(url)
                 guard let (free, replaces) = try await decide(&plan, name: name(url), isFolder: isFolder) else {
@@ -288,7 +329,7 @@ extension FilesModel {
             if isFolder {
                 try await Self.upload(folder: url, to: path, overwrite: overwrite, system: system, transfer: transfer)
             } else {
-                try await self?.put(path, overwrite: overwrite, system: system) { path, overwrite in
+                try await self?.put(path, overwrite: overwrite, system: system, transfer: transfer) { path, overwrite in
                     try await system.upload(url, to: path, overwrite: overwrite) { [counter = transfer.counter] in counter.report($0) }
                 }
             }
@@ -297,7 +338,7 @@ extension FilesModel {
     }
 
     /// Something of that name came only after the question: asked now.
-    private func put(_ path: String, overwrite: Bool, system: RemoteFileSystem, _ send: (String, Bool) async throws -> Void) async throws {
+    private func put(_ path: String, overwrite: Bool, system: RemoteFileSystem, transfer: FileTransfer, _ send: (String, Bool) async throws -> Void) async throws {
         do {
             try await send(path, overwrite)
         } catch let error as FileError where error.kind == .exists && !overwrite {
@@ -308,11 +349,9 @@ extension FilesModel {
             if !there.contains(where: { $0.name == name }), let twin = there.first(where: { $0.name.lowercased() == name.lowercased() }) {
                 there.append(RemoteFile(name: name, path: path, isFolder: twin.isFolder, size: twin.size, modified: twin.modified))
             }
-            var plan = Plan(existing: there, clashes: [name])
+            var plan = Plan(existing: there, names: [name])
             guard plan.has(name) else { throw error }
-            runningAsks = true
-            defer { runningAsks = false }
-            guard let (free, replaces) = try await decide(&plan, name: name, isFolder: false) else { return }
+            guard let (free, replaces) = try await decide(&plan, name: name, isFolder: false, transfer: transfer.id) else { return }
             try await send(FilePath.join(folder, free), replaces)
         }
     }
@@ -354,9 +393,10 @@ extension FilesModel {
     /// Copies into `folder`; where the files are already they get a second name.
     func copy(_ files: [RemoteFile], to folder: String) async {
         guard let system else { return }
+        let files = files.filter { !($0.isFolder && FilePath.contains($0.path, folder)) }
         do {
-            var plan = Plan(existing: try await system.list(folder), clashes: files.map(\.name))
-            for file in files where !(file.isFolder && FilePath.contains(file.path, folder)) {
+            var plan = Plan(existing: try await system.list(folder), names: files.map(\.name))
+            for file in files {
                 if FilePath.parent(file.path) == folder { plan.setForAll(.keepBoth) }
                 guard let (name, replaces) = try await decide(&plan, name: file.name, isFolder: file.isFolder) else { continue }
                 let path = FilePath.join(folder, name)
@@ -374,8 +414,23 @@ extension FilesModel {
     /// For servers that cannot copy themselves: every file comes here and goes back, one after another.
     func copyThroughDevice(_ file: RemoteFile, to path: String, overwrite: Bool, thenDelete: Bool) {
         enqueue(.copy, name: file.name, total: file.size.map { $0 * 2 }, changes: [FilePath.parent(path)] + (thenDelete ? [FilePath.parent(file.path)] : [])) { [temp] system, transfer in
-            try await Self.copy(file, to: path, overwrite: overwrite, whole: thenDelete, system: system, transfer: transfer, temp: temp)
-            if thenDelete { try await system.delete(file) }
+            // tried again, a copy that is there is not made once more: it would meet itself – one that was taken away meanwhile is, before the original goes
+            if transfer.copied {
+                let name = FilePath.name(path).lowercased()
+                transfer.copied = try await system.list(FilePath.parent(path)).contains { $0.name.lowercased() == name }
+            }
+            if !transfer.copied { try await Self.copy(file, to: path, overwrite: overwrite, whole: thenDelete, system: system, transfer: transfer, temp: temp) }
+            guard thenDelete else { return }
+            transfer.copied = true
+            transfer.total = nil
+            do {
+                try await system.delete(file)
+            } catch {
+                let error = Self.fileError(error)
+                if error.kind == .notFound { return }
+                if [.cancelled, .signedOut].contains(error.kind) { throw error }
+                throw FileError(.other, String(localized: "The copy is there, but the original was not deleted. \(error.words)"))
+            }
         }
     }
 

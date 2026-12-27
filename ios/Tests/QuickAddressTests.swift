@@ -108,8 +108,8 @@ final class QuickAddressTests: XCTestCase {
         let model = AppModel(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), accountSecrets: MemorySecrets(),
                              vaultSecrets: MemorySecrets(), temporary: true, started: true)
         let address = QuickAddress(host: "127.0.0.1", port: 1)
-        model.connect(to: address, as: .vnc)
-        model.connect(to: address, as: .vnc)
+        model.connect(to: address, as: .vnc, in: FilesWindow())
+        model.connect(to: address, as: .vnc, in: FilesWindow())
         XCTAssertEqual(model.sessions.sessions.count, 1)
         let target = model.sessions.sessions[0].target
         XCTAssertEqual(target.quick, true, "nothing of it is kept")
@@ -122,17 +122,19 @@ final class QuickAddressTests: XCTestCase {
     func testAnAddressOfFilesOpensTheFilesAndNoSession() throws {
         let model = AppModel(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), accountSecrets: MemorySecrets(),
                              vaultSecrets: MemorySecrets(), temporary: true, started: true)
-        model.connect(to: try XCTUnwrap(QuickAddress("smb://nas/daten")), as: .smb)
-        let first = try XCTUnwrap(model.files)
+        let files = FilesWindow()
+        defer { files.close() }
+        model.connect(to: try XCTUnwrap(QuickAddress("smb://nas/daten")), as: .smb, in: files)
+        let first = try XCTUnwrap(files.target)
         XCTAssertEqual(first.protocolKind, .smb)
         guard case .local(let id) = first.source else { return XCTFail("an own connection") }
         XCTAssertEqual(model.connection(id)?.rootPath, "daten")
         XCTAssertTrue(model.sessions.sessions.isEmpty)
         XCTAssertTrue(model.data.connections.isEmpty, "it is in no list")
-        model.connect(to: try XCTUnwrap(QuickAddress("smb://NAS/daten")), as: .smb)
-        XCTAssertEqual(model.files, first, "the same address is the same connection")
-        model.connect(to: try XCTUnwrap(QuickAddress("smb://nas/anderes")), as: .smb)
-        XCTAssertNotEqual(model.files?.source, first.source, "another folder is another one")
+        model.connect(to: try XCTUnwrap(QuickAddress("smb://NAS/daten")), as: .smb, in: files)
+        XCTAssertEqual(files.target, first, "the same address is the same connection")
+        model.connect(to: try XCTUnwrap(QuickAddress("smb://nas/anderes")), as: .smb, in: files)
+        XCTAssertNotEqual(files.target?.source, first.source, "another folder is another one")
     }
 
     func testFoldedGroups() {

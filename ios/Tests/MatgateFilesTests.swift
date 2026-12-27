@@ -151,6 +151,32 @@ final class MatgateFilesTests: XCTestCase {
         XCTAssertEqual(try json(MatgateStub.requests[2]), ["path": "/a 2.txt", "name": "a.txt"])
     }
 
+    /// "Beide behalten" found a name that is free in the target, but not where the file comes from: it goes there under a name of its own.
+    func testAMoveWithANewNameThatIsTakenAtHome() async throws {
+        MatgateStub.answer("POST \(base)/rename", .init(status: 409, body: #"{"code":"exists"}"#))
+        MatgateStub.answer("POST \(base)/rename", .init(status: 200, body: #"{"ok":true}"#))
+        MatgateStub.answer("POST \(base)/move", .init(status: 200, body: #"{"ok":true}"#))
+        try await files().move("/a/x.txt", to: "/b/x 2.txt")
+        XCTAssertEqual(MatgateStub.requests.map { $0.url!.lastPathComponent }, ["rename", "rename", "move", "rename"])
+        let way = try XCTUnwrap(try json(MatgateStub.requests[1])["name"] as? String)
+        XCTAssertTrue(way.hasPrefix("x.txt.matgate-"), "it still says what it is: " + way)
+        XCTAssertEqual(try json(MatgateStub.requests[2]), ["paths": ["/a/" + way], "destinationPath": "/b"])
+        XCTAssertEqual(try json(MatgateStub.requests[3]), ["path": "/b/" + way, "name": "x 2.txt"])
+    }
+
+    /// The last step refused: the file is back where it was, under its name.
+    func testAMoveByANameOfItsOwnIsTakenBackStepByStep() async throws {
+        for status in [409, 200, 409, 200] { MatgateStub.answer("POST \(base)/rename", .init(status: status, body: status == 200 ? "{}" : #"{"code":"exists"}"#)) }
+        MatgateStub.answer("POST \(base)/move", .init(status: 200, body: "{}"))
+        let files = files()
+        let refused = await kind { try await files.move("/a/x.txt", to: "/b/x 2.txt") }
+        XCTAssertEqual(refused, .exists)
+        XCTAssertEqual(MatgateStub.requests.map { $0.url!.lastPathComponent }, ["rename", "rename", "move", "rename", "move", "rename"])
+        let way = try XCTUnwrap(try json(MatgateStub.requests[1])["name"] as? String)
+        XCTAssertEqual(try json(MatgateStub.requests[4]), ["paths": ["/b/" + way], "destinationPath": "/a"])
+        XCTAssertEqual(try json(MatgateStub.requests[5]), ["path": "/a/" + way, "name": "x.txt"])
+    }
+
     func testWhatMatgatesRefusalsMean() async throws {
         let answers: [(Int, String, FileError.Kind)] = [
             (401, "", .signedOut), (403, #"{"code":"readOnly"}"#, .readOnly), (403, "", .denied), (404, #"{"code":"notFound"}"#, .notFound),

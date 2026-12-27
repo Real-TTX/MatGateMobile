@@ -307,7 +307,251 @@ final class FilesModelTests: XCTestCase {
         XCTAssertFalse(files.exists("/Daten/Ordner"))
     }
 
+    /// The copy arrived, the original did not go: tried again, only that is left to do.
+    func testAMoveByCopyIsFinishedByTryingAgain() async throws {
+        files.put("/Daten/a.txt", Data("a".utf8))
+        files.put("/Zweite")
+        files.before = { operation, _ in
+            if operation == .move { throw FileError(.unsupported, "shares", reason: .betweenShares) }
+            if operation == .delete { throw FileError(.network, "gone") }
+        }
+        let model = await live()
+        await model.load("/Daten")
+        await model.move([try file("/Daten/a.txt", model)], to: "/Zweite")
+        await until("the delete was refused") { model.transfers.first?.hasFailed == true }
+        XCTAssertEqual(files.data("/Zweite/a.txt"), Data("a".utf8))
+        let failed = try XCTUnwrap(model.transfers.first)
+        guard case .failed(let error) = failed.state else { return XCTFail("\(failed.state)") }
+        XCTAssertTrue(error.words.contains(FileError(.network, "").words) && error.words != FileError(.network, "").words, error.words)
+        files.before = nil
+        model.retry(failed)
+        await until("the original is gone") { model.transfers.isEmpty }
+        XCTAssertFalse(files.exists("/Daten/a.txt"))
+        XCTAssertEqual(files.data("/Zweite/a.txt"), Data("a".utf8))
+        XCTAssertEqual(files.calls.filter { $0.hasPrefix("upload") }.count, 1)
+    }
+
+    /// iOS's time was up between the copy and the delete.
+    func testAMoveByCopyGoesOnAfterTheBackground() async throws {
+        files.put("/Daten/a.txt", Data("a".utf8))
+        files.put("/Zweite")
+        files.before = { operation, _ in
+            if operation == .move { throw FileError(.unsupported, "shares") }
+            if operation == .delete { try await Task.sleep(nanoseconds: 60_000_000_000) }
+        }
+        let model = await live()
+        await model.load("/Daten")
+        await model.move([try file("/Daten/a.txt", model)], to: "/Zweite")
+        await until("the delete") { self.files.calls.contains("delete /Daten/a.txt") }
+        model.backgroundExpired()
+        await until("back in the queue") { model.transfers.first?.state == .waiting }
+        files.before = nil
+        model.enterForeground()
+        await until("moved") { model.transfers.isEmpty }
+        XCTAssertFalse(files.exists("/Daten/a.txt"))
+        XCTAssertTrue(files.exists("/Zweite/a.txt"))
+    }
+
+    /// The copy was taken away before "Try again": the original does not go without another one.
+    func testAMoveByCopyNeverDeletesTheOnlyFile() async throws {
+        files.put("/Daten/a.txt", Data("a".utf8))
+        files.put("/Zweite")
+        files.before = { operation, _ in
+            if operation == .move { throw FileError(.unsupported, "shares", reason: .betweenShares) }
+            if operation == .delete { throw FileError(.denied, "no") }
+        }
+        let model = await live()
+        await model.load("/Daten")
+        await model.move([try file("/Daten/a.txt", model)], to: "/Zweite")
+        await until("the delete was refused") { model.transfers.first?.hasFailed == true }
+        files.before = nil
+        try await files.delete(RemoteFile(name: "a.txt", path: "/Zweite/a.txt", isFolder: false, size: 1, modified: nil))
+        model.retry(try XCTUnwrap(model.transfers.first))
+        await until("moved") { model.transfers.isEmpty }
+        XCTAssertFalse(files.exists("/Daten/a.txt"))
+        XCTAssertEqual(files.data("/Zweite/a.txt"), Data("a".utf8))
+    }
+
+    func testMovingGoesOnAfterARefusal() async throws {
+        for name in ["a", "b", "c"] { files.put("/" + name, Data(count: 1)) }
+        files.put("/Ziel")
+        files.before = { operation, path in if operation == .move, path == "/b" { throw FileError(.other, "", reason: .openElsewhere) } }
+        let model = await live()
+        await model.move(try ["/a", "/b", "/c"].map { try file($0, model) }, to: "/Ziel")
+        XCTAssertEqual(model.files(in: "/").map(\.name), ["Ziel", "b"])
+        XCTAssertEqual(model.problem?.message, FileError.Reason.openElsewhere.words)
+    }
+
     // MARK: - uploads
+
+    /// Two uploads begun one after the other ask one after the other: neither ends the other's.
+    func testQuestionsWaitForOneAnother() async throws {
+        for name in ["a.txt", "b.txt", "foto.jpg"] { files.put("/" + name, Data("alt".utf8)) }
+        let model = await live()
+        let papers = try ["a.txt", "b.txt", "c.txt"].map { try staged($0, Data("neu".utf8), model) }
+        let photos = [try staged("foto.jpg", Data("neu".utf8), model)]
+        let first = Task { await model.upload(papers, to: "/") }
+        await until("the first question") { model.conflict?.name == "a.txt" }
+        let shown = model.conflict?.id
+        let second = Task { await model.upload(photos, to: "/") }
+        await until("the second one looked") { self.files.calls.filter { $0 == "list /" }.count >= 3 }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(model.conflict?.id, shown, "the first one stays")
+        model.answerConflict(.replace)
+        await until("the other upload's") { model.conflict?.name == "foto.jpg" }
+        // the sheet of the first goes only now: it says nothing about this one
+        model.answerConflict(.cancel, to: shown)
+        XCTAssertEqual(model.conflict?.name, "foto.jpg")
+        model.answerConflict(.replace)
+        await until("the rest of the first") { model.conflict?.name == "b.txt" }
+        model.answerConflict(.replace)
+        await first.value
+        await second.value
+        await until("the uploads") { model.transfers.isEmpty }
+        for name in ["a.txt", "b.txt", "c.txt", "foto.jpg"] { XCTAssertEqual(files.data("/" + name), Data("neu".utf8), name) }
+        XCTAssertNil(model.conflict)
+    }
+
+    /// A transfer that is stopped takes its own question along and leaves the others.
+    func testStoppingATransferLeavesTheQuestionsOfOthers() async throws {
+        files.put("/b.txt", Data("alt".utf8))
+        let model = await live()
+        files.before = { [files] operation, path in
+            if operation == .upload, path == "/a.txt", files?.exists("/a.txt") == false { files?.put("/a.txt", Data("fremd".utf8)) }
+        }
+        let uploading = Task { [self] in await model.upload([try staged("a.txt", Data("neu".utf8), model), try staged("b.txt", Data("neu".utf8), model)], to: "/") }
+        await until("both ask") { model.conflict?.name == "b.txt" && self.files.calls.filter { $0 == "list /" }.count >= 3 }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        model.cancel(try XCTUnwrap(model.currentTransfer))
+        await until("it is gone") { model.transfers.isEmpty }
+        XCTAssertEqual(model.conflict?.name, "b.txt")
+        model.answerConflict(.replace)
+        try await uploading.value
+        await until("the other one") { model.transfers.isEmpty && self.files.data("/b.txt") == Data("neu".utf8) }
+        XCTAssertEqual(files.data("/a.txt"), Data("fremd".utf8))
+    }
+
+    /// iOS's time was up while a transfer asked: it asks once more when the app is back, and that answer counts.
+    func testAQuestionAfterTheBackgroundIsAskedAnew() async throws {
+        let model = await live()
+        files.before = { [files] operation, path in
+            if operation == .upload, path == "/a.txt", files?.exists("/a.txt") == false { files?.put("/a.txt", Data("fremd".utf8)) }
+        }
+        await model.upload([try staged("a.txt", Data("neu".utf8), model)], to: "/")
+        await until("it asks") { model.conflict != nil }
+        let before = model.conflict?.id
+        model.backgroundExpired()
+        await until("back in the queue") { model.transfers.first?.state == .waiting }
+        XCTAssertNil(model.conflict)
+        model.enterForeground()
+        await until("it asks again") { model.conflict != nil }
+        XCTAssertNotEqual(model.conflict?.id, before)
+        model.answerConflict(.replace)
+        await until("uploaded") { model.transfers.isEmpty }
+        XCTAssertEqual(files.data("/a.txt"), Data("neu".utf8))
+        XCTAssertNil(model.conflict)
+    }
+
+    /// Stopped while iOS's time runs out: it is gone, not back in the queue.
+    func testStoppedWhileGoingBackIntoTheQueue() async throws {
+        files.put("/gross.bin", Data(count: 1000))
+        files.seconds = 5
+        let model = await live()
+        let transfer = try XCTUnwrap(model.fetch([try file("/gross.bin", model)]) { _ in })
+        await until("on its way") { transfer.state == .running }
+        model.backgroundExpired()
+        model.cancel(transfer)
+        await until("gone") { model.transfers.isEmpty }
+    }
+
+    func testClosingAnswersEveryQuestion() async throws {
+        for name in ["a.txt", "b.txt"] { files.put("/" + name, Data("alt".utf8)) }
+        let model = await live()
+        let urls = try ["a.txt", "b.txt"].map { try staged($0, Data("neu".utf8), model) }
+        let uploads = urls.map { url in Task { await model.upload([url], to: "/") } }
+        await until("a question") { model.conflict != nil }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        model.close()
+        for upload in uploads { await upload.value }
+        XCTAssertNil(model.conflict)
+        XCTAssertEqual(files.data("/a.txt"), Data("alt".utf8))
+    }
+
+    /// Two different photos of one name, and the server has that name too: the first replaces what was there, the second does not replace the first.
+    func testReplacingForAllKeepsBothOfOneName() async throws {
+        for name in ["IMG_1.HEIC", "IMG_2.HEIC"] { files.put("/" + name, Data("alt".utf8)) }
+        let model = await live()
+        let urls = try [("IMG_1.HEIC", 1), ("IMG_1.HEIC", 2), ("IMG_2.HEIC", 3)].map { try staged($0.0, Data([$0.1]), model) }
+        let uploading = Task { await model.upload(urls, to: "/") }
+        await until("the question") { model.conflict != nil }
+        XCTAssertEqual(model.conflict?.several, true)
+        model.answerConflict(.replace, forAll: true)
+        await uploading.value
+        await until("the uploads") { model.transfers.isEmpty }
+        XCTAssertEqual(files.data("/IMG_1.HEIC"), Data([1]))
+        XCTAssertEqual(files.data("/IMG_1 2.HEIC"), Data([2]))
+        XCTAssertEqual(files.data("/IMG_2.HEIC"), Data([3]))
+    }
+
+    /// Replaced one by one: after the first the name is no question any more, so the last one offers no "for all".
+    func testForAllIsOfferedOnlyWhileMoreIsAsked() async throws {
+        for name in ["a.txt", "b.txt"] { files.put("/" + name, Data("alt".utf8)) }
+        let model = await live()
+        let urls = try ["a.txt", "b.txt", "a.txt"].map { try staged($0, Data("neu".utf8), model) }
+        let uploading = Task { await model.upload(urls, to: "/") }
+        await until("the first") { model.conflict?.name == "a.txt" }
+        model.answerConflict(.replace)
+        await until("the second") { model.conflict?.name == "b.txt" }
+        XCTAssertEqual(model.conflict?.several, false)
+        model.answerConflict(.skip)
+        await uploading.value
+        await until("the uploads") { model.transfers.isEmpty }
+        XCTAssertEqual(files.data("/a 2.txt"), Data("neu".utf8))
+    }
+
+    /// Picked and still being read: closing now would lose it, so it asks.
+    func testFilesBeingReadCountAsWork() async throws {
+        let model = await live()
+        let gate = AsyncStream<Void>.makeStream()
+        XCTAssertFalse(model.isWorking)
+        let source = folder.appendingPathComponent("a.txt")
+        try Data("a".utf8).write(to: source)
+        files.before = { operation, _ in if operation == .list { try await Task.sleep(nanoseconds: 200_000_000) } }
+        model.bring([{ temp in
+            for await _ in gate.stream { break }
+            return try FileTemp.stage(source, in: temp)
+        }], to: "/")
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertFalse(model.isTransferring)
+        XCTAssertTrue(model.isWorking)
+        gate.continuation.yield()
+        while model.isWorking { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(files.data("/a.txt"), Data("a".utf8), "never idle before the file is there")
+    }
+
+    /// Everything dropped begins to load while the drop is handled, not when its turn comes.
+    func testWhatIsDroppedLoadsAtOnce() async throws {
+        let asked = Counter()
+        let providers = try (1...3).map { number -> NSItemProvider in
+            let url = folder.appendingPathComponent("\(number).txt")
+            try Data([UInt8(number)]).write(to: url)
+            let provider = NSItemProvider()
+            provider.registerFileRepresentation(forTypeIdentifier: "public.plain-text", fileOptions: [], visibility: .all) { completion in
+                asked.add()
+                completion(url, false, nil)
+                return nil
+            }
+            return provider
+        }
+        let model = await live()
+        let sources = FileFolderPage.sources(providers, in: model.temp)
+        XCTAssertEqual(sources.count, 3)
+        await until("all of them, though nobody waits for one yet") { asked.count == 3 }
+        model.bring(sources, to: "/")
+        await until("the uploads") { !model.isWorking && self.files.calls.filter { $0.hasPrefix("upload") }.count == 3 }
+        XCTAssertNil(model.problem)
+        XCTAssertEqual(Set(["1", "2", "3"].compactMap { files.data("/\($0).txt") }).count, 3)
+    }
 
     func testUploadsAskOnceForAll() async throws {
         files.put("/a.txt", Data("alt".utf8))
@@ -453,6 +697,51 @@ final class FilesModelTests: XCTestCase {
         await until("it arrived") { urls.count == 1 }
     }
 
+    /// A file dragged into another app: that app hears of it when the file does not come, whatever the reason.
+    func testAFileDraggedOutAlwaysHasAnEnd() async throws {
+        files.put("/a.txt", Data("a".utf8))
+        files.put("/gross.bin", Data(count: 1000))
+        let model = await live()
+        func drag(_ path: String) throws -> Dragged {
+            let dragged = Dragged()
+            let provider = DragOut.provider(try file(path, model), model)
+            let type = try XCTUnwrap(provider.registeredTypeIdentifiers.first)
+            dragged.progress = provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in dragged.end(url.flatMap { try? Data(contentsOf: $0) }, error) }
+            return dragged
+        }
+
+        files.before = { operation, _ in if operation == .download { throw FileError(.denied, "no") } }
+        let refused = try drag("/a.txt")
+        await until("the refusal") { refused.ends == 1 }
+        XCTAssertNil(refused.data)
+        await until("nobody could try it again") { model.transfers.isEmpty }
+        XCTAssertNotNil(model.problem)
+        files.before = nil
+
+        files.seconds = 5
+        let stopped = try drag("/gross.bin")
+        await until("on its way") { model.transfers.first?.state == .running }
+        model.cancel(try XCTUnwrap(model.transfers.first))
+        await until("stopped here") { stopped.ends == 1 }
+
+        let left = try drag("/gross.bin")
+        await until("on its way again") { model.transfers.first?.state == .running }
+        left.progress?.cancel()
+        await until("stopped there") { model.transfers.isEmpty }
+
+        files.seconds = 0
+        let good = try drag("/a.txt")
+        await until("it came") { good.ends == 1 }
+        XCTAssertEqual(good.data, Data("a".utf8))
+
+        files.seconds = 5
+        let closed = try drag("/gross.bin")
+        await until("on its way at last") { model.transfers.first?.state == .running }
+        model.close()
+        await until("closed") { closed.ends == 1 }
+        XCTAssertNil(closed.data)
+    }
+
     func testCancelAll() async throws {
         files.put("/gross.bin", Data(count: 1000))
         files.seconds = 2
@@ -492,7 +781,97 @@ final class FilesModelTests: XCTestCase {
         XCTAssertFalse(reading.canChange("/Data"))
     }
 
+    // MARK: - windows
+
+    /// Two windows of the iPad: closed in one, the files of the other go on.
+    func testEveryWindowHasItsOwnFiles() async throws {
+        files.put("/gross.bin", Data(count: 1000))
+        files.seconds = 1
+        let here = FilesWindow(), there = FilesWindow()
+        let model = await live(), other = make(MemoryFiles())
+        await other.connect()
+        here.show(model)
+        there.show(other)
+        var arrived = false
+        model.fetch([try file("/gross.bin", model)]) { _ in arrived = true }
+        there.close()
+        XCTAssertNil(there.model)
+        XCTAssertTrue(other.closed)
+        XCTAssertFalse(model.closed)
+        await until("it arrived") { arrived }
+        here.close()
+        XCTAssertTrue(model.closed)
+    }
+
+    /// A window that is gone with its files open leaves no connection behind.
+    func testAWindowThatIsGoneClosesItsFiles() async throws {
+        let model = await live()
+        var window: FilesWindow? = FilesWindow()
+        window?.show(model)
+        window = nil
+        await until("closed") { model.closed }
+    }
+
+    // MARK: - words
+
+    func testEveryReasonIsSaidInWords() throws {
+        let reasons: [FileError.Reason] = [.notReplaced(old: "alt.txt", new: "neu.txt"), .folderNotEmpty, .openElsewhere, .changedWhileReading, .incomplete, .isFolder, .notAFile,
+                                           .link, .intoItself, .betweenShares, .needsSMB3, .onlySMB1, .noFileServer, .noSFTP, .noWebDAV, .needsTLS, .tlsFailed, .dataConnection,
+                                           .signInMethod, .httpNotAllowed, .certificateNotAllowed, .shareListDenied, .localFile]
+        for reason in reasons {
+            let words = FileError(.unsupported, "for the log", reason: reason).words
+            XCTAssertFalse(words.isEmpty || words.contains("for the log"), "\(reason)")
+        }
+        XCTAssertEqual(Set(reasons.map(\.words)).count, reasons.count)
+        XCTAssertTrue(reasons[0].words.contains("alt.txt") && reasons[0].words.contains("neu.txt"))
+        for reason in [FileError.Reason.httpNotAllowed, .certificateNotAllowed] { XCTAssertTrue(reason.words.contains("IP") && reason.words.contains("https"), "what to do") }
+        XCTAssertEqual(FileError(.other, "550 Quota").words, "550 Quota", "without a reason: the server's words")
+
+        let german = try XCTUnwrap(Bundle.main.path(forResource: "de", ofType: "lproj").flatMap(Bundle.init(path:)))
+        let format = german.localizedString(forKey: "The file was not replaced. The old one is now called “%@”, the new one “%@”.", value: "", table: nil)
+        XCTAssertEqual(String(format: format, "a", "b"), "Die Datei wurde nicht ersetzt. Die alte heißt jetzt „a“, die neue „b“.")
+    }
+
+    // MARK: - out of the app
+
+    /// The share sheet waits while something lies over the page, and comes when that is gone.
+    func testWhatIsSharedWaitsForAFreePage() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let page = UIViewController(), presenter = FilesOut.Presenter()
+        window.rootViewController = page
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        page.addChild(presenter)
+        page.view.addSubview(presenter.view)
+        presenter.didMove(toParent: page)
+        page.present(UIViewController(), animated: false)
+
+        let url = folder.appendingPathComponent("a.txt")
+        try Data("a".utf8).write(to: url)
+        var ended = 0
+        presenter.show(OutgoingFiles(files: [url], way: .share)) { ended += 1 }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertFalse(page.presentedViewController is UIActivityViewController)
+        XCTAssertEqual(ended, 0, "not thrown away")
+        page.dismiss(animated: false)
+        await until("the share sheet") { page.presentedViewController is UIActivityViewController }
+        page.dismiss(animated: false)
+        presenter.stop()
+    }
+
     // MARK: - this device
+
+    /// The browser was closed while iOS still fetched the photo: nothing of it stays.
+    func testAPhotoThatComesTooLateIsDeleted() throws {
+        let source = folder.appendingPathComponent("IMG_1.HEIC")
+        try Data("x".utf8).write(to: source)
+        let staged = try FileTemp.stage(source, in: FileTemp.root)
+        let session = FileTemp.session()
+        try FileManager.default.removeItem(at: session)
+        XCTAssertThrowsError(try FileTemp.adopt(staged, in: session))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staged.deletingLastPathComponent().path))
+    }
 
     func testTextIsKnownByItsBeginning() throws {
         XCTAssertTrue(FilePreview.looksLikeText(Data()))
@@ -514,6 +893,23 @@ final class FilesModelTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: staged.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
     }
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var number = 0
+    var count: Int { lock.withLock { number } }
+    func add() { lock.withLock { number += 1 } }
+}
+
+/// The app a file was dragged into.
+private final class Dragged: @unchecked Sendable {
+    private let lock = NSLock()
+    private var ended: [(Data?, Error?)] = []
+    var progress: Progress?
+    var ends: Int { lock.withLock { ended.count } }
+    var data: Data? { lock.withLock { ended.first?.0 } }
+    func end(_ data: Data?, _ error: Error?) { lock.withLock { ended.append((data, error)) } }
 }
 
 private actor Seen {

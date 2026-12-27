@@ -15,7 +15,6 @@ struct PhoneRootView: View {
                     .environment(\.showConnections) { tab = "library" }
             }
             .browsing()
-            .browsingFiles()
             .tabItem { Label { Text(verbatim: "Home") } icon: { Image(systemName: "house") } }
             .tag("home")
 
@@ -23,7 +22,6 @@ struct PhoneRootView: View {
                 LibraryHome()
             }
             .browsing()
-            .browsingFiles()
             .tabItem { Label("Connections", systemImage: "desktopcomputer") }
             .tag("library")
 
@@ -532,6 +530,7 @@ struct FolderRow: View {
 /// A connection: a tap opens its session or its files; the others are shown dimmed ("In MatGate noch nicht").
 struct ConnectionRow: View {
     @Environment(AppModel.self) private var model
+    @Environment(FilesWindow.self) private var files
     @Environment(LibraryEditor.self) private var editor
     let entry: ConnectionEntry
     var showsFolder = false
@@ -543,7 +542,7 @@ struct ConnectionRow: View {
 
     var body: some View {
         Button {
-            if let tapped { tapped() } else { model.open(entry) }
+            if let tapped { tapped() } else { model.open(entry, in: files) }
         } label: {
             HStack(spacing: 12) {
                 ConnectionIcon(entry: entry)
@@ -688,6 +687,7 @@ extension ConnectionEntry {
 /// What a long press on a connection offers.
 struct ConnectionMenu: View {
     @Environment(AppModel.self) private var model
+    @Environment(FilesWindow.self) private var files
     @Environment(LibraryEditor.self) private var editor
     @Environment(\.openWindow) private var openWindow
     @Environment(\.supportsMultipleWindows) private var multipleWindows
@@ -695,14 +695,14 @@ struct ConnectionMenu: View {
 
     var body: some View {
         if entry.opensInApp {
-            Button("Open in the app", systemImage: "arrow.up.forward.app") { model.open(entry) }
+            Button("Open in the app", systemImage: "arrow.up.forward.app") { model.open(entry, in: files) }
         } else if entry.opensFiles {
-            Button("Open files", systemImage: "folder") { model.open(entry) }
+            Button("Open files", systemImage: "folder") { model.open(entry, in: files) }
         } else if entry.isSupported {
-            Button("Connect", systemImage: "play.fill") { model.open(entry) }
+            Button("Connect", systemImage: "play.fill") { model.open(entry, in: files) }
             if multipleWindows && UIDevice.current.userInterfaceIdiom == .pad, let target = SessionTarget(entry) {
                 Button("Open in new window", systemImage: "macwindow.badge.plus") {
-                    model.open(entry, present: false)
+                    model.open(entry, in: files, present: false)
                     openWindow(id: "session", value: target.id)
                 }
             }

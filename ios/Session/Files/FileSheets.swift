@@ -325,9 +325,13 @@ private struct ChooserPage: View {
                 Button("Cancel", action: dismiss)
                     .accessibilityIdentifier("chooserCancel")
             }
-            // at the bottom: beside Cancel and the way back the name of the folder had no room
-            ToolbarItemGroup(placement: .bottomBar) {
+        }
+        // at the bottom: beside Cancel and the way back the name of the folder had no room
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            FilesBottomBar {
                 Button { naming = true } label: { Label("New folder", systemImage: "folder.badge.plus") }
+                    .labelStyle(.iconOnly)
+                    .buttonBorderShape(.circle)
                     .disabled(!model.canChange(path))
                     .accessibilityIdentifier("chooserNewFolder")
                 Spacer()
@@ -338,6 +342,7 @@ private struct ChooserPage: View {
                     if copies { Text("Copy here") } else { Text("Move here") }
                 }
                 .fontWeight(.semibold)
+                .buttonBorderShape(.capsule)
                 .disabled(!isAllowed)
                 .accessibilityIdentifier("chooserSend")
             }
@@ -346,6 +351,22 @@ private struct ChooserPage: View {
             FileNameSheet(title: "New folder", name: "", isFolder: true, action: "Create") { await model.createFolder($0, in: path) }
         }
         .task { await model.appear(path) }
+    }
+}
+
+/// The actions at the bottom of a page, on the ground of the page: iOS 26 lets the buttons of its own bar float over the rows, whatever ground it is given.
+struct FilesBottomBar<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack { content }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .frame(maxWidth: MatLayout.readableWidth)
+            .frame(maxWidth: .infinity)
+            .background(PageLook.ground.ignoresSafeArea())
     }
 }
 
@@ -390,6 +411,9 @@ struct FileTransferLine: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
                 .frame(maxWidth: MatLayout.readableWidth)
+                .frame(maxWidth: .infinity)
+                // the rows end at it: none lies under its buttons
+                .background(PageLook.ground.ignoresSafeArea())
         }
     }
 }

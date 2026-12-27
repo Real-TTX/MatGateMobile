@@ -115,21 +115,33 @@ final class MatgateFiles: ServerCopying, @unchecked Sendable {
         try await post("delete", ["paths": [try FilePath.normalized(file.path)]])
     }
 
-    /// Matgate renames in place or moves with the name kept: with both changed the new name comes first (and goes again when the move fails).
+    /// Matgate renames in place or moves with the name kept: with both changed the new name comes first (and goes again when the move fails). Taken in the folder it
+    /// comes from, it is given only after the move, and a name of its own takes the file there.
     func move(_ path: String, to newPath: String) async throws {
         let from = try FilePath.normalized(path), to = try FilePath.normalized(newPath)
         if from == to { return }
         let (folder, name) = (FilePath.parent(to), FilePath.name(to))
         if FilePath.parent(from) == folder { return try await rename(from, name) }
         if FilePath.name(from) == name { return try await post("move", ["paths": [from], "destinationPath": folder]) }
-        try await rename(from, name)
-        let renamed = FilePath.join(FilePath.parent(from), name)
+        let home = FilePath.parent(from)
+        var way = name
         do {
-            try await post("move", ["paths": [renamed], "destinationPath": folder])
+            try await rename(from, name)
+        } catch let error as FileError where error.kind == .exists {
+            way = FilePath.name(from) + ".matgate-" + UUID().uuidString.prefix(8).lowercased()
+            try await rename(from, way)
+        }
+        var place = home
+        do {
+            try await post("move", ["paths": [FilePath.join(home, way)], "destinationPath": folder])
+            place = folder
+            if way != name { try await rename(FilePath.join(folder, way), name) }
         } catch {
-            let old = FilePath.name(from)
-            // also when this task was cancelled
-            try? await Task { try await self.rename(renamed, old) }.value
+            // step by step back, also when this task was cancelled
+            await Task { [place] in
+                if place != home { try? await self.post("move", ["paths": [FilePath.join(place, way)], "destinationPath": home]) }
+                try? await self.rename(FilePath.join(home, way), FilePath.name(from))
+            }.value
             throw error
         }
     }

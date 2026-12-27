@@ -15,6 +15,7 @@ struct HomeView: View {
     private static let otherCount = 24
 
     @Environment(AppModel.self) private var model
+    @Environment(FilesWindow.self) private var files
     @Environment(LibraryEditor.self) private var editor
     @Environment(\.showConnections) private var showConnections
     @AppStorage(ConnectionsAs.home) private var tiles = true
@@ -63,7 +64,7 @@ struct HomeView: View {
                 .accessibilityIdentifier("add")
             }
         }
-        .sheet(item: $asked) { QuickConnectSheet(kind: $0.kind).environment(model) }
+        .sheet(item: $asked) { QuickConnectSheet(kind: $0.kind).environment(model).environment(files) }
     }
 
     /// The app at the left of the bar, no button.
@@ -100,8 +101,8 @@ struct HomeView: View {
         typed = ""
         searching = false
         switch hit.what {
-        case .saved(let entry): model.open(entry)
-        case .address(let address, let kind): model.connect(to: address, as: kind)
+        case .saved(let entry): model.open(entry, in: files)
+        case .address(let address, let kind): model.connect(to: address, as: kind, in: files)
         }
     }
 
@@ -289,6 +290,7 @@ struct HomeHit: Identifiable {
 /// "Schnell verbinden": a kind and an address, nothing is saved.
 struct QuickConnectSheet: View {
     @Environment(AppModel.self) private var model
+    @Environment(FilesWindow.self) private var files
     @Environment(\.dismiss) private var dismiss
     @State var kind: RemoteProtocol
     @State private var text = ""
@@ -340,7 +342,7 @@ struct QuickConnectSheet: View {
     private func connect() {
         guard let address else { return }
         dismiss()
-        model.connect(to: address, as: kind)
+        model.connect(to: address, as: kind, in: files)
     }
 }
 
@@ -486,6 +488,7 @@ struct ConnectionTile: View {
     static let radius: CGFloat = 26
 
     @Environment(AppModel.self) private var model
+    @Environment(FilesWindow.self) private var files
     let entry: ConnectionEntry
 
     var body: some View {
@@ -525,7 +528,7 @@ struct ConnectionTile: View {
             .background(PageLook.card, in: RoundedRectangle(cornerRadius: ConnectionTile.radius, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: ConnectionTile.radius, style: .continuous))
         } primaryAction: {
-            model.open(entry)
+            model.open(entry, in: files)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
