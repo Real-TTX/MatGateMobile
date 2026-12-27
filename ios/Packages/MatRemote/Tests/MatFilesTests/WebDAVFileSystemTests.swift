@@ -74,7 +74,7 @@ final class WebDAVFileSystemTests: XCTestCase {
         XCTAssertEqual(host.requests.count, 3)
         XCTAssertEqual(host.requests.first, CredentialRequest(need: [.password], userName: "demo", failed: false))
         await assertWebDAVError(.cancelled) { try await self.connected { _ in .unauthorized } }
-        await assertWebDAVError(.unsupported, "negotiate") { try await self.connected { _ in .answer(401, ["WWW-Authenticate": "Negotiate"]) } }
+        await assertWebDAVError(.unsupported, "negotiate", reason: .signInMethod) { try await self.connected { _ in .answer(401, ["WWW-Authenticate": "Negotiate"]) } }
     }
 
     func testDigest() async throws {
@@ -110,6 +110,78 @@ final class WebDAVFileSystemTests: XCTestCase {
         }
         XCTAssertEqual(log.values, [1])
         XCTAssertEqual(refusing.requests.map(\.failed), [true])
+    }
+
+    /// Anybody may read, writing wants the password – and what comes with a wrong one is refused, reading too.
+    private func readable(_ log: WebDAVBytes = WebDAVBytes()) -> @Sendable (Request) -> Reply {
+        let expected = "Basic " + Data("demo:right".utf8).base64EncodedString()
+        return { request in
+            let sent = request.header("Authorization")
+            if sent.map({ $0 != expected }) ?? (request.method != "PROPFIND") { return .unauthorized }
+            if request.method == "PROPFIND" { return request.path == "/" ? Self.status("/") : .answer(404) }
+            log.add(Int64(request.body.count))
+            return .answer(201)
+        }
+    }
+
+    func testAPasswordOnlyForWritingIsAskedForThen() async throws {
+        let wrong = Credentials(userName: "demo", password: "no"), right = Credentials(userName: "demo", password: "right")
+        let log = WebDAVBytes()
+        let host = WebDAVTestHost([wrong, right])
+        let (files, _) = try await connected(host, user: "demo", readable(log))
+        XCTAssertTrue(host.requests.isEmpty, "nobody asks for reading")
+        let url = try WebDAVFiles.make(WebDAVFiles.random(1_000_000))
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await files.upload(url, to: "/a", overwrite: false) { _ in }
+        XCTAssertEqual(log.values, [1_000_000])
+        XCTAssertEqual(host.requests, [CredentialRequest(need: [.password], userName: "demo"),
+                                       CredentialRequest(need: [.username, .password], userName: "demo", failed: true)])
+        try await files.createFolder("/b")
+        _ = try await files.list("/")
+        XCTAssertEqual(host.requests.count, 2, "asked once")
+
+        // several at the same time: one question
+        let one = WebDAVTestHost([right])
+        let (other, _) = try await connected(one, user: "demo", readable())
+        async let a: Void = other.createFolder("/a")
+        async let b: Void = other.createFolder("/b")
+        _ = try await (a, b)
+        XCTAssertEqual(one.requests.count, 1)
+    }
+
+    func testAPasswordForWritingRefusedOrNotGiven() async throws {
+        let wrong = Credentials(userName: "demo", password: "no")
+        let host = WebDAVTestHost([wrong, wrong, wrong, nil, Credentials(userName: "demo", password: "right")])
+        let (files, _) = try await connected(host, user: "demo", readable())
+        await assertWebDAVError(.signIn) { try await files.createFolder("/a") }
+        XCTAssertEqual(host.requests.count, 3)
+        _ = try await files.list("/") // not signed with the refused one
+        let url = try WebDAVFiles.make(WebDAVFiles.random(1_000_000))
+        defer { try? FileManager.default.removeItem(at: url) }
+        await assertWebDAVError(.cancelled) { try await files.upload(url, to: "/a", overwrite: false) { _ in } }
+        XCTAssertEqual(host.requests.count, 4, "clearing away does not ask again")
+        _ = try await files.list("/")
+        try await files.createFolder("/a")
+
+        // a stored password that is wrong shows only now, too
+        let second = WebDAVTestHost([Credentials(userName: "demo", password: "right")])
+        let (stored, _) = try await connected(second, user: "demo", password: "old", readable())
+        try await stored.createFolder("/a")
+        XCTAssertEqual(second.requests.map(\.failed), [true])
+    }
+
+    func testDigestSignsWhatGoesOverTheLine() async throws {
+        for (url, target) in [("https://xn--mller-kva.example/dav/a%2Bb?x=1%20", "/dav/a%2Bb?x=1%20"), ("https://host:443/dav/", "/dav/"), ("http://host", "/"),
+                              ("http://host/a;b/#top", "/a;b/")] {
+            XCTAssertEqual(WebDAVAddress.requestTarget(of: try XCTUnwrap(URL(string: url))), target)
+        }
+        let (files, _) = try await connected(user: "demo", password: "x", path: "/alt") { request in
+            guard let sent = request.header("Authorization"), sent.contains("uri=\"\(request.path)\"") else {
+                return .answer(401, ["WWW-Authenticate": "Digest realm=\"r\", nonce=\"n\", qop=\"auth\""])
+            }
+            return request.path.hasPrefix("/alt") ? .answer(301, ["Location": "/neu/#top"]) : Self.status("/neu/")
+        }
+        _ = try await files.list("/")
     }
 
     // MARK: Redirects
@@ -158,7 +230,7 @@ final class WebDAVFileSystemTests: XCTestCase {
         XCTAssertEqual(move.path, "/ordner/")
         XCTAssertEqual(move.header("Destination"), server.address + "/neu/")
         XCTAssertEqual(move.header("Overwrite"), "F")
-        await assertWebDAVError(.other, "is a folder") { try await files.download("/ordner", to: WebDAVFiles.missing()) { _ in } }
+        await assertWebDAVError(.other, "is a folder", reason: .isFolder) { try await files.download("/ordner", to: WebDAVFiles.missing()) { _ in } }
     }
 
     func testARedirectWithoutAnEnd() async throws {
@@ -171,7 +243,7 @@ final class WebDAVFileSystemTests: XCTestCase {
 
     func testAServerThatIsNoWebDAV() async throws {
         for reply in [Reply.answer(200, ["Content-Type": "text/html"], Data("<html>".utf8)), .answer(405), .answer(501), .xml("<html/>")] {
-            await assertWebDAVError(.unsupported) { try await self.connected { _ in reply } }
+            await assertWebDAVError(.unsupported, reason: .noWebDAV) { try await self.connected { _ in reply } }
         }
         await assertWebDAVError(.notFound) { try await self.connected { _ in .answer(404) } }
         await assertWebDAVError(.other, "plain HTTP request") {
@@ -189,8 +261,8 @@ final class WebDAVFileSystemTests: XCTestCase {
             XCTAssertEqual(WebDAVFileSystem.error(status, method, "/a", words: "").kind, kind, "\(status) \(method)")
         }
         let url = URL(string: "http://files.example/")!
-        XCTAssertEqual(WebDAVFileSystem.error(URLError(.appTransportSecurityRequiresSecureConnection), url: url, overrode: false).kind, .unsupported)
-        XCTAssertEqual(WebDAVFileSystem.error(URLError(.secureConnectionFailed), url: url, overrode: true).kind, .unsupported)
+        XCTAssertEqual(WebDAVFileSystem.error(URLError(.appTransportSecurityRequiresSecureConnection), url: url, overrode: false).reason, .httpNotAllowed)
+        XCTAssertEqual(WebDAVFileSystem.error(URLError(.secureConnectionFailed), url: url, overrode: true).reason, .certificateNotAllowed)
         XCTAssertEqual(WebDAVFileSystem.error(URLError(.secureConnectionFailed), url: url, overrode: false).kind, .network)
         XCTAssertEqual(WebDAVFileSystem.error(URLError(.serverCertificateUntrusted), url: url, overrode: false).kind, .certificate)
         XCTAssertEqual(WebDAVFileSystem.error(URLError(.cannotFindHost), url: url, overrode: false).kind, .network)
@@ -250,12 +322,50 @@ final class WebDAVFileSystemTests: XCTestCase {
         await assertWebDAVError(.exists) { try await files.move("/a", to: "/da") }
         await assertWebDAVError(.exists) { try await files.move("/a", to: "/late") }
         await assertWebDAVError(.notFound) { try await files.move("/fehlt", to: "/b") }
-        await assertWebDAVError(.invalidName) { try await files.move("/a", to: "/a/b") }
+        await assertWebDAVError(.invalidName, reason: .intoItself) { try await files.move("/a", to: "/a/b") }
         // a proxy that ended TLS: 502 to the whole URL, then the path alone
         try await files.move("/a", to: "/ü +")
         XCTAssertEqual(server.requests.last?.header("Destination"), "/%C3%BC%20%2B")
         // only the letters change: the file that is "there" is itself
         try await files.move("/a", to: "/A")
+    }
+
+    /// The server did it, but the connection broke before its answer: sent again, the request is refused.
+    func testAChangeWhoseAnswerWasLost() async throws {
+        for status in [404, 412, 400] {
+            let moves = WebDAVBytes(), folders = WebDAVBytes()
+            let (files, server) = try await simple {
+                switch ($0.method, $0.path) {
+                case ("PROPFIND", "/a"): return moves.values.isEmpty ? Self.status("/a") : nil
+                case ("PROPFIND", "/b"): return moves.values.isEmpty ? nil : Self.status("/b")
+                case ("PROPFIND", "/neu"): return folders.values.isEmpty ? nil : Self.status("/neu/")
+                case ("MOVE", _):
+                    moves.add(1)
+                    return moves.values.count == 1 ? .drop : .answer(status)
+                case ("MKCOL", _):
+                    folders.add(1)
+                    return folders.values.count == 1 ? .drop : .answer(405)
+                default: return nil
+                }
+            }
+            try await files.move("/a", to: "/b")
+            try await files.createFolder("/neu")
+            XCTAssertEqual(server.requests.filter { $0.method == "MOVE" }.count, 2)
+            // a folder that was there before stays an error
+            await assertWebDAVError(.exists) { try await files.createFolder("/neu") }
+        }
+    }
+
+    /// Sent again and refused, and nothing was moved: the error stays.
+    func testAMoveSentAgainThatWasNotDone() async throws {
+        let moves = WebDAVBytes()
+        let (files, _) = try await simple {
+            if $0.method == "PROPFIND", $0.path == "/a" { return Self.status("/a") }
+            guard $0.method == "MOVE" else { return nil }
+            moves.add(1)
+            return moves.values.count == 1 ? .drop : .answer(403)
+        }
+        await assertWebDAVError(.denied) { try await files.move("/a", to: "/b") }
     }
 
     // MARK: Transfers
@@ -323,7 +433,7 @@ final class WebDAVFileSystemTests: XCTestCase {
         await assertWebDAVError(.full) { try await files.upload(url, to: "/voll", overwrite: true) { _ in } }
         XCTAssertEqual(server.requests.last?.method, "DELETE")
         XCTAssertEqual(server.requests.last?.path, "/voll")
-        await assertWebDAVError(.other) { try await files.upload(WebDAVFiles.missing(), to: "/x", overwrite: false) { _ in } }
+        await assertWebDAVError(.other, reason: .localFile) { try await files.upload(WebDAVFiles.missing(), to: "/x", overwrite: false) { _ in } }
     }
 
     // MARK: Connections

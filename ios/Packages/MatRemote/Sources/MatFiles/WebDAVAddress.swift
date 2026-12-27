@@ -98,6 +98,12 @@ struct WebDAVAddress: Sendable, Equatable {
         url.scheme?.lowercased() == scheme && isHost(url.host) && (url.port ?? Self.defaultPort(scheme)) == effectivePort
     }
 
+    /// The path and query of a URL as they go over the line. Not cut from its text: that may write the origin in another way (punycode, ":443").
+    static func requestTarget(of url: URL) -> String {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return "/" }
+        return (parts.percentEncodedPath.isEmpty ? "/" : parts.percentEncodedPath) + (parts.percentEncodedQuery.map { "?" + $0 } ?? "")
+    }
+
     func isHost(_ other: String?) -> Bool {
         guard let other else { return false }
         func plain(_ name: String) -> String { name.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased() }

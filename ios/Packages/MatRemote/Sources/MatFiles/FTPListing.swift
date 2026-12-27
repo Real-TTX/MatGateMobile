@@ -125,7 +125,8 @@ enum FTPListing {
     /// "name -> target": the size of a link is the length of its target, so a name with an arrow of its own is cut at the right place.
     private static func linkName(_ text: ArraySlice<UInt8>, targetLength: Int?) -> ArraySlice<UInt8> {
         let arrow = Array(" -> ".utf8)
-        if let targetLength, targetLength > 0, text.count > targetLength + arrow.count {
+        // No sum with it: the length is the server's word, up to Int.max.
+        if let targetLength, targetLength > 0, targetLength < text.count - arrow.count {
             let start = text.endIndex - targetLength - arrow.count
             if text[start..<(start + arrow.count)].elementsEqual(arrow) { return text[..<start] }
         }

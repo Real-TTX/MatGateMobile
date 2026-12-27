@@ -33,6 +33,13 @@ final class FTPFakeServer: @unchecked Sendable {
         var stallsAfter: Int?
         /// STOR breaks off after so many bytes: "452 No space left".
         var fullAfter: Int?
+        /// An upload lies in a file of its own until it is complete (ProFTPD's HiddenStores).
+        var swapsAtEnd = false
+        /// "Report.pdf" and "report.pdf" are the same file (Windows).
+        var ignoresCase = false
+        /// What may not be deleted (its folder is read-only), and what DELE and RMD say to it.
+        var locked: Set<String> = []
+        var lockedAnswer = "550 Permission denied."
     }
 
     static func key(_ text: String) -> String { String(String.UnicodeScalarView(text.utf8.map { Unicode.Scalar($0) })) }
@@ -127,6 +134,13 @@ final class FTPFakeServer: @unchecked Sendable {
         return (path, node)
     }
 
+    /// The path with the links of its folders followed, the last name as it is.
+    private func behindLinks(_ path: String) -> String {
+        guard let slash = path.lastIndex(of: "/"), slash != path.startIndex else { return path }
+        let folder = behindLinks(String(path[..<slash]))
+        return (resolved(folder)?.0 ?? folder) + path[slash...]
+    }
+
     private func serve(_ base: NetworkStream) async {
         var stream: ByteStream = base
         var user = "", signedIn = false, protected = false, folder = "/", from: String?
@@ -160,9 +174,14 @@ final class FTPFakeServer: @unchecked Sendable {
                 buffer.removeFirst(end + 1)
                 lock.withLock { _log.append(line) }
                 let verb = String(line.prefix { $0 != " " }).uppercased(), argument = String(line.dropFirst(verb.count + 1))
-                let path = argument.hasPrefix("/") ? (argument.count > 1 && argument.hasSuffix("/") ? String(argument.dropLast()) : argument)
+                var path = argument.hasPrefix("/") ? (argument.count > 1 && argument.hasSuffix("/") ? String(argument.dropLast()) : argument)
                     : (folder == "/" ? "/" : folder + "/") + argument
                 let options = options
+                if options.ignoresCase, ["SIZE", "STOR", "RETR", "DELE"].contains(verb) { path = paths.first { $0.lowercased() == path.lowercased() } ?? path }
+                if ["DELE", "RMD"].contains(verb) {
+                    path = behindLinks(path)
+                    if options.locked.contains(path) { try await say(options.lockedAnswer); continue }
+                }
                 if let fixed = options.answers[verb] { try await say(fixed); continue }
                 if !signedIn && !["USER", "PASS", "FEAT", "AUTH", "PBSZ", "PROT", "OPTS"].contains(verb) { try await say("530 Please login with USER and PASS."); continue }
 
@@ -207,7 +226,7 @@ final class FTPFakeServer: @unchecked Sendable {
                     try await say("150 Here it comes")
                     guard let out = try await open() else { return }
                     let empty = verb == "LIST" && argument == "-a" && options.ignoresHiddenSwitch
-                    let text = empty ? "" : listing(resolved(folder)!.0, options, hidden: argument == "-a")
+                    let text = empty ? "" : listing(resolved(folder)!.0, options, facts: verb == "MLSD", hidden: argument == "-a")
                     if !text.isEmpty { try await out.write(Self.bytes(text)) }
                     try await finish(out)
                     out.close()
@@ -243,7 +262,7 @@ final class FTPFakeServer: @unchecked Sendable {
                     guard case .folder? = resolved(String(path[..<path.lastIndex(of: "/")!]).isEmpty ? "/" : String(path[..<path.lastIndex(of: "/")!]))?.1 else {
                         try await say("553 Could not create file."); continue
                     }
-                    put(path, .file([]))
+                    if !options.swapsAtEnd { put(path, .file([])) }
                     try await say("150 Send")
                     guard let input = try await open() else { return }
                     var bytes: [UInt8] = []
@@ -251,11 +270,12 @@ final class FTPFakeServer: @unchecked Sendable {
                     do {
                         while !full {
                             bytes += try await input.read(max: 65536)
-                            put(path, .file(bytes))
+                            if !options.swapsAtEnd { put(path, .file(bytes)) }
                             if let most = options.fullAfter, bytes.count > most { full = true }
                         }
                     } catch is StreamClosed {}
                     input.close()
+                    if !full { put(path, .file(bytes)) }
                     try await say(full ? "452 No space left on device." : "226 Done")
                 case "MKD":
                     if self[path] != nil { try await say("550 Create directory operation failed.") } else { put(path, .folder); try await say("257 Made") }
@@ -292,17 +312,19 @@ final class FTPFakeServer: @unchecked Sendable {
         }
     }
 
-    private func listing(_ folder: String, _ options: Options, hidden: Bool) -> String {
+    private func listing(_ folder: String, _ options: Options, facts isFacts: Bool, hidden: Bool) -> String {
+        // LIST of a server with MLSD is the Unix one
+        let style = options.style == .facts && !isFacts ? Style.unix : options.style
         var lines: [String] = []
-        if options.style == .facts { lines = ["type=cdir;modify=20261224180000; \(folder)", "type=pdir; .."] }
-        if options.style == .unix {
+        if style == .facts { lines = ["type=cdir;modify=20261224180000; \(folder)", "type=pdir; .."] }
+        if style == .unix {
             lines = ["total 8"]
             if hidden { lines += ["drwxr-xr-x    2 1000     1000         4096 Dec 24  2025 .", "drwxr-xr-x    2 1000     1000         4096 Dec 24  2025 .."] }
         }
         for path in names(folder) {
             let name = path[path.index(after: path.lastIndex(of: "/")!)...]
             let node = self[path]!
-            switch options.style {
+            switch style {
             case .facts: lines.append(facts(node, options) + name)
             case .unix:
                 if name.hasPrefix(".") && !hidden { continue }

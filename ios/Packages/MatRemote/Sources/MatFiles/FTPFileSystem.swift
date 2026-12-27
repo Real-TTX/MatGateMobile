@@ -131,11 +131,11 @@ public final class FTPFileSystem: RemoteFileSystem, @unchecked Sendable {
                 try await self.receive(control, "RETR", self.bytes(remote), begin: {
                     // Only now: a file the server refuses leaves what is at `url`.
                     guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
-                        throw FileError(.other, "The file could not be created on this device.")
+                        throw FileError(.other, "The file could not be created on this device.", reason: .localFile)
                     }
-                    file = try FileHandle(forWritingTo: url)
+                    file = try Self.local { try FileHandle(forWritingTo: url) }
                 }, sink: { bytes in
-                    try file?.write(contentsOf: bytes)
+                    try Self.local { try file?.write(contentsOf: bytes) }
                     count += Int64(bytes.count)
                     progress(count)
                 })
@@ -153,15 +153,23 @@ public final class FTPFileSystem: RemoteFileSystem, @unchecked Sendable {
             let remote = self.remote(path)
             if self.half != nil { try await self.removeHalf(control) } // of this upload's first try
             let file: FileHandle
-            do { file = try FileHandle(forReadingFrom: url) } catch { throw FileError(.other, "The file on this device cannot be read: \(error.localizedDescription)") }
+            file = try Self.local { try FileHandle(forReadingFrom: url) }
             defer { try? file.close() }
-            if !overwrite, try await self.find(control, remote) != nil { throw FileError(.exists, "\(path) is there already.") }
+            // Looked for also with `overwrite`: only a file that surely was not there may be deleted after a failure.
+            var isNew = false
+            do {
+                let before = try await self.look(control, remote)
+                if before.entry != nil, !overwrite { throw FileError(.exists, "\(path) is there already.") }
+                isNew = before.entry == nil && before.isSure
+            } catch where overwrite && control.isUsable && (error is FTPRefused || error is FileError) {
+                // the server does not say: replaced as asked, never deleted
+            }
             var count: Int64 = 0
             do {
-                try await self.send(control, "STOR", self.bytes(remote), begin: { self.half = remote }, source: {
+                try await self.send(control, "STOR", self.bytes(remote), begin: { if isNew { self.half = remote } }, source: {
                     // The bytes before went to the system: only now they count.
                     if count > 0 { progress(count) }
-                    guard let bytes = try file.read(upToCount: 65536), !bytes.isEmpty else { return nil }
+                    guard let bytes = try Self.local({ try file.read(upToCount: 65536) }), !bytes.isEmpty else { return nil }
                     count += Int64(bytes.count)
                     return [UInt8](bytes)
                 })
@@ -192,6 +200,8 @@ public final class FTPFileSystem: RemoteFileSystem, @unchecked Sendable {
             let remote = self.remote(path)
             do {
                 if file.isFolder && !file.isLink {
+                    // Windows does not delete the folder somebody is in.
+                    try await self.enter(control, self.root)
                     try await self.deleteFolder(control, remote, depth: 0)
                 } else {
                     try await control.done("DELE", self.bytes(remote))
@@ -247,17 +257,22 @@ public final class FTPFileSystem: RemoteFileSystem, @unchecked Sendable {
         }
     }
 
+    /// Work on the file of this device: its errors are not the server's.
+    private static func local<T>(_ work: () throws -> T) throws -> T {
+        do { return try work() } catch { throw FileError(.other, "The file on this device: \(error.localizedDescription)", reason: .localFile) }
+    }
+
     static func fileError(_ error: Error) -> FileError {
         switch error {
         case let error as FileError: return error
         case let error as FTPRefused:
             if error.reply.wantsSession {
-                return FileError(.unsupported, "The server wants the TLS session resumed on data connections and did not accept it. \(error.message)")
+                return FileError(.unsupported, "The server wants the TLS session resumed on data connections and did not accept it. \(error.message)", reason: .tlsFailed)
             }
             return FileError(error.reply.problem ?? .denied, error.message)
         case let error as FTPDropped: return FileError(.network, error.message)
         case let error as FTPTLSError:
-            return error.isNegotiation ? FileError(.unsupported, "The server and MatGate have no TLS in common (FTP here speaks TLS 1.2). \(error.message)")
+            return error.isNegotiation ? FileError(.unsupported, "The server and MatGate have no TLS in common (FTP here speaks TLS 1.2). \(error.message)", reason: .tlsFailed)
                 : FileError(.network, error.message)
         case is StreamClosed: return FileError(.network, "The server closed the connection.")
         case is CancellationError: return FileError(.cancelled, "Cancelled.")
@@ -365,8 +380,8 @@ public final class FTPFileSystem: RemoteFileSystem, @unchecked Sendable {
     private func explained(_ refused: FTPRefused, _ control: FTPControl, there path: String) async throws -> Error {
         guard refused.reply.problem == nil, !refused.reply.wantsSession, control.isUsable else { return refused }
         do {
-            let there = try await find(control, path) != nil
-            return FileError(there ? .denied : .notFound, refused.message)
+            let entry = try await find(control, path)
+            return FileError(entry != nil ? .denied : .notFound, refused.message, reason: refused.command == "RETR" && entry?.isFolder == true ? .isFolder : nil)
         } catch let error where error is FTPRefused || error is FileError {
             return refused
         }
@@ -408,7 +423,7 @@ public final class FTPFileSystem: RemoteFileSystem, @unchecked Sendable {
         } catch let refused as FTPRefused where refused.reply.problem == nil {
             // Neither "not there" nor "not allowed": its folder knows.
             guard !remote.isEmpty else { throw refused }
-            if try await search(control, remote) == nil { throw FileError(.notFound, refused.message) }
+            if try await search(control, remote).entry == nil { throw FileError(.notFound, refused.message) }
             throw refused
         }
     }
@@ -474,52 +489,80 @@ public final class FTPFileSystem: RemoteFileSystem, @unchecked Sendable {
 
     /// The entry at a path on the server, nil when there is none.
     private func find(_ control: FTPControl, _ remote: String, byName: Bool = false) async throws -> FTPListing.Entry? {
-        if remote == root || remote.isEmpty { return FTPListing.Entry(name: "/", isFolder: true) }
+        try await look(control, remote, byName: byName).entry
+    }
+
+    /// The same; `isSure` false: nothing was found, but the server may only not say so (a folder that cannot be listed).
+    private func look(_ control: FTPControl, _ remote: String, byName: Bool = false) async throws -> (entry: FTPListing.Entry?, isSure: Bool) {
+        if remote == root || remote.isEmpty { return (FTPListing.Entry(name: "/", isFolder: true), true) }
         if features.facts && !byName {
             let reply = try await control.command("MLST", bytes(remote))
             if reply.isDone {
                 for line in reply.lines.dropFirst().dropLast() {
-                    if let entry = FTPListing.facts(Array(line.drop { $0 == " " }.utf8)[...], keepSelf: true) { return entry }
+                    if let entry = FTPListing.facts(Array(line.drop { $0 == " " }.utf8)[...], keepSelf: true) { return (entry, true) }
                 }
-                return FTPListing.Entry(name: FilePath.name(remote))
+                return (FTPListing.Entry(name: FilePath.name(remote)), true)
             }
             if !reply.isUnknownCommand {
                 switch reply.problem {
-                case nil, .notFound: return nil
+                case .notFound: return (nil, true)
+                case nil:
+                    // Neither "not there" nor "not allowed": its folder knows.
+                    do { return try await search(control, remote) } catch is FTPRefused { return (nil, false) }
                 default: throw FTPRefused(command: "MLST", reply: reply)
                 }
             }
         }
-        return try await search(control, remote)
+        return try await search(control, remote, byName: byName)
     }
 
-    /// The same by the listing of its folder; where that is not allowed (a folder for dropping files), by SIZE and MDTM.
-    private func search(_ control: FTPControl, _ remote: String) async throws -> FTPListing.Entry? {
+    /// The same by the listing of its folder; where that is not allowed (a folder for dropping files), by SIZE and MDTM. A name that is not in the
+    /// listing is asked for with SIZE too, unless `byName`: for Windows "report.pdf" is the "Report.pdf" that is there.
+    private func search(_ control: FTPControl, _ remote: String, byName: Bool = false) async throws -> (entry: FTPListing.Entry?, isSure: Bool) {
         let name = FilePath.name(remote), folder = parent(remote)
         do {
             // The folder above the connection's root only serves to look: it may be forbidden.
             let reply = try await control.command("CWD", bytes(folder))
             if !reply.isDone {
                 if reply.problem == .denied { throw FTPRefused(command: "CWD", reply: reply) }
-                return nil
+                return (nil, reply.problem == .notFound)
             }
-            return keep(try await here(control), folder).first { $0.name == name }
+            if let entry = keep(try await here(control), folder).first(where: { $0.name == name }) { return (entry, true) }
+            if byName { return (nil, true) }
+            let size = try await control.command("SIZE", bytes(remote))
+            if size.code == 213 { return (sized(name, size), true) }
+            return (nil, size.problem != .denied)
         } catch let refused as FTPRefused {
             let size = try await control.command("SIZE", bytes(remote))
-            if size.code == 213 { return FTPListing.Entry(name: name, size: Int64(size.text.trimmingCharacters(in: .whitespaces))) }
+            if size.code == 213 { return (sized(name, size), true) }
             let time = try await control.command("MDTM", bytes(remote))
-            if time.code == 213 { return FTPListing.Entry(name: name, modified: FTPListing.moment(time.text.trimmingCharacters(in: .whitespaces))) }
+            if time.code == 213 { return (FTPListing.Entry(name: name, modified: FTPListing.moment(time.text.trimmingCharacters(in: .whitespaces))), true) }
             if size.isUnknownCommand && time.isUnknownCommand { throw refused }
-            return nil
+            return (nil, size.problem == .notFound || time.problem == .notFound)
         }
     }
 
+    private func sized(_ name: String, _ reply: FTPReply) -> FTPListing.Entry {
+        FTPListing.Entry(name: name, size: Int64(reply.text.trimmingCharacters(in: .whitespaces)))
+    }
+
     /// Deletes a folder with its content, never through a link: a server may list a link as the folder it leads to (MLSD without a word for links).
-    /// DELE comes first therefore – it takes a link away and is refused for a folder –, then RMD, which takes an empty one.
+    /// DELE comes first therefore – it takes a link away and is refused for a folder –, then RMD, which takes an empty one. A link the account may not
+    /// delete has both refused: the folder is entered only when it can be told from one.
     private func deleteFolder(_ control: FTPControl, _ remote: String, depth: Int) async throws {
         guard depth < 200 else { throw FileError(.other, "The folders are nested too deep.") }
         if try await control.command("DELE", bytes(remote)).isDone { return }
-        if try await control.command("RMD", bytes(remote)).isDone { return }
+        let reply = try await control.command("RMD", bytes(remote))
+        if reply.isDone { return }
+        if !reply.isNotEmpty {
+            let refused = FTPRefused(command: "RMD", reply: reply)
+            // What may not be deleted itself is not emptied either.
+            if reply.problem == .denied { throw refused }
+            let isLink = reply.isNoFolder ? true : try await isHiddenLink(control, remote, refused)
+            if isLink {
+                throw FileError(.denied, "\(FilePath.name(remote)) is a link the server does not delete. \(refused.message)", reason: .link)
+            }
+        }
         for entry in try await entries(control, remote) {
             let path = remote + "/" + entry.name
             if entry.isFolder && !entry.isLink {
@@ -531,6 +574,20 @@ public final class FTPFileSystem: RemoteFileSystem, @unchecked Sendable {
         // Windows does not delete the folder somebody is in.
         try await enter(control, root)
         try await control.done("RMD", bytes(remote))
+    }
+
+    /// Whether MLSD kept to itself that this is a link: LIST has it as "l…". Thrown when it cannot be found out.
+    private func isHiddenLink(_ control: FTPControl, _ remote: String, _ refused: FTPRefused) async throws -> Bool {
+        guard features.facts else { return false } // it came from LIST
+        try await enter(control, parent(remote))
+        for command in ["LIST -a", "LIST"] {
+            guard let data = try? await listing(control, command), let entries = FTPListing.list(data) else {
+                guard control.isUsable, !Task.isCancelled else { throw FTPDropped(message: "The connection broke.") }
+                continue
+            }
+            if let entry = keep(entries, parent(remote)).first(where: { $0.name == FilePath.name(remote) }) { return entry.isLink }
+        }
+        throw refused
     }
 
     // MARK: - Data connections
@@ -568,7 +625,7 @@ public final class FTPFileSystem: RemoteFileSystem, @unchecked Sendable {
     }
 
     private func noData(_ error: Error) -> FileError {
-        FileError(.network, "The data connection to the server's passive port could not be opened (a firewall?): \((error as? ScreenError)?.message ?? "\(error)")")
+        FileError(.network, "The data connection to the server's passive port could not be opened (a firewall?): \((error as? ScreenError)?.message ?? "\(error)")", reason: .dataConnection)
     }
 
     private func dial(_ host: String, _ port: Int) async throws -> ByteStream {
@@ -697,7 +754,7 @@ public final class FTPFileSystem: RemoteFileSystem, @unchecked Sendable {
         var reply = try await control.command("AUTH TLS")
         if reply.isRefusal && needsTLS { reply = try await control.command("AUTH SSL") }
         guard reply.code == 234 || reply.code == 334 else {
-            if needsTLS { throw FileError(.unsupported, "The server offers TLS but does not start it: \(reply.code) \(reply.text)") }
+            if needsTLS { throw FileError(.unsupported, "The server offers TLS but does not start it: \(reply.code) \(reply.text)", reason: .tlsFailed) }
             return
         }
         needsTLS = true
@@ -713,7 +770,7 @@ public final class FTPFileSystem: RemoteFileSystem, @unchecked Sendable {
         try await control.command("PBSZ 0")
         let protection = try await control.command("PROT P")
         guard protection.isDone else {
-            throw FileError(.unsupported, "The server encrypts only the commands, not the files: PROT P: \(protection.code) \(protection.text)")
+            throw FileError(.unsupported, "The server encrypts only the commands, not the files: PROT P: \(protection.code) \(protection.text)", reason: .tlsFailed)
         }
     }
 
@@ -746,7 +803,7 @@ public final class FTPFileSystem: RemoteFileSystem, @unchecked Sendable {
             }
             var reply = try await control.command("USER", text: state.user)
             if reply.isRefusal && reply.wantsTLS && !control.isTLS {
-                if target.ftpPlain { throw FileError(.unsupported, "The server demands TLS, which is switched off for this connection: \(reply.code) \(reply.text)") }
+                if target.ftpPlain { throw FileError(.unsupported, "The server demands TLS, which is switched off for this connection: \(reply.code) \(reply.text)", reason: .needsTLS) }
                 // With TLS then, from the start: vsftpd closes the connection with these words.
                 guard !needsTLS else { throw FTPRefused(command: "USER", reply: reply) }
                 needsTLS = true
@@ -761,7 +818,7 @@ public final class FTPFileSystem: RemoteFileSystem, @unchecked Sendable {
                 signedIn = Credentials(userName: state.user, password: state.password ?? "")
                 return
             }
-            if reply.code == 332 { throw FileError(.unsupported, "The server wants an account (ACCT) besides the password.") }
+            if reply.code == 332 { throw FileError(.unsupported, "The server wants an account (ACCT) besides the password.", reason: .signInMethod) }
             guard [430, 501, 530].contains(reply.code) else { throw FTPRefused(command: "Sign-in", reply: reply) }
             state.refused = true
             if host == nil || state.asked >= 3 { throw FileError(.signIn, "The sign-in was refused: \(reply.code) \(reply.text)") }

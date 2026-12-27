@@ -26,6 +26,10 @@ struct FTPReply: Equatable, Sendable {
     /// A data connection refused because it did not resume the TLS session (vsftpd 522, FileZilla Server 425/450, ProFTPD 425).
     var wantsSession: Bool { [425, 426, 450, 451, 522, 534].contains(code) && says("session", "reuse", "resum") }
 
+    /// RMD's words for a folder with something in it, and for what is no folder itself (a link listed as the folder it leads to).
+    var isNotEmpty: Bool { says("not empty", "nicht leer") }
+    var isNoFolder: Bool { says("not a directory", "not a folder") }
+
     /// What a refusal means, from its code and its words; nil: the server leaves open whether something is missing or forbidden (550 is both).
     var problem: FileError.Kind? {
         switch code {
@@ -130,7 +134,7 @@ final class FTPControl: @unchecked Sendable {
         let first = try await line(limit)
         guard first.count >= 3, let code = Int(FTPListing.decode(first.prefix(3)).text), (100..<700).contains(code) else {
             close()
-            throw FileError(.other, "The server does not speak FTP: \(FTPListing.decode(first.prefix(80)).text)")
+            throw FileError(.other, "The server does not speak FTP: \(FTPListing.decode(first.prefix(80)).text)", reason: .noFileServer)
         }
         var lines = [FTPListing.decode(first.dropFirst(4)).text]
         if first.count > 3, first[3] == UInt8(ascii: "-") {

@@ -155,13 +155,14 @@ enum WebDAVFiles {
     static func hash(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 }
 
-func assertWebDAVError<T>(_ kind: FileError.Kind, _ text: String? = nil, file: StaticString = #filePath, line: UInt = #line,
+func assertWebDAVError<T>(_ kind: FileError.Kind, _ text: String? = nil, reason: FileError.Reason? = nil, file: StaticString = #filePath, line: UInt = #line,
                               _ work: () async throws -> T) async {
     do {
         _ = try await work()
         XCTFail("no error, \(kind) expected", file: file, line: line)
     } catch let error as FileError {
         XCTAssertEqual(error.kind, kind, error.message, file: file, line: line)
+        if let reason { XCTAssertEqual(error.reason, reason, error.message, file: file, line: line) }
         if let text { XCTAssertTrue(error.message.contains(text), error.message, file: file, line: line) }
     } catch {
         XCTFail("\(error)", file: file, line: line)
