@@ -30,8 +30,16 @@ struct MatgateAccount: Codable, Identifiable, Hashable, Sendable {
         return Self.version(lastVersion, isAtLeast: [0, 80, 0])
     }
 
+    /// Matgate opens its file connections for apps (Matgate 0.102.0; docs/MATGATE.md › 19).
+    var hasFiles: Bool {
+        #if DEBUG
+        if id == Self.demoWithData { return true }
+        #endif
+        return Self.version(lastVersion, isAtLeast: [0, 102, 0])
+    }
+
     #if DEBUG
-    /// The demo's invented Matgate (`MATGATE_DEMO`): its database and website open with `DemoData`.
+    /// The demo's invented Matgate (`MATGATE_DEMO`): its database, website and files open with invented answers.
     nonisolated(unsafe) static var demoWithData: UUID?
     #endif
 
@@ -162,6 +170,8 @@ struct MatgateConnectionItem: Codable, Hashable, Identifiable, Sendable {
     var opensTerminal = false
     /// Not Matgate's: set when the tree is built – this Matgate opens its databases and websites for the app (`hasDataViews`).
     var opensData = false
+    /// Not Matgate's: set when the tree is built – this Matgate opens its file connections for the app (`hasFiles`).
+    var opensFiles = false
 
     init(id: UUID = UUID(), name: String, protocolName: String, host: String, port: Int = 0, folder: String = "", level: String = "Connect",
          userName: String = "", hasStoredLogin: Bool = false) {

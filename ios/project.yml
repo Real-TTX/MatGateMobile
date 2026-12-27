@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.7.1"
+    MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""
@@ -46,6 +46,10 @@ targets:
         product: MatRemote
       - package: MatRemote
         product: MatSSH
+      - package: MatRemote
+        product: MatFiles
+      - package: MatRemote
+        product: MatSMB
       - package: SwiftTerm
     info:
       path: App/Info.plist

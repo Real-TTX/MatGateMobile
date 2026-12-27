@@ -42,10 +42,12 @@ final class LayoutTests: XCTestCase {
 
     func test19LongNameLargeLetters() { longName("b", Self.large) }
     func test20OpenSessionsLargeLetters() { openSessions("b", Self.large) }
+    func test21Files() { files("a", Self.usual) }
+    func test22FilesLargeLetters() { files("b", Self.large) }
 
     private static let usual = "UICTContentSizeCategoryL", large = "UICTContentSizeCategoryAccessibilityM"
 
-    private func launch(_ size: String, more: [String: String] = [:]) -> XCUIApplication {
+    private func launch(_ size: String, more: [String: String] = [:], first: String = "add") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-UIPreferredContentSizeCategoryName", size]
         for (name, value) in ["MATGATE_DEMO": "1", "MATGATE_NO_BROWSER": "1", "MATGATE_APPEARANCE": environment["MATGATE_APPEARANCE"] ?? "light"] {
@@ -54,7 +56,7 @@ final class LayoutTests: XCTestCase {
         for (name, value) in more { app.launchEnvironment[name] = value }
         app.launch(for: self)
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
-        XCTAssertTrue(item(app, "add").waitForExistence(timeout: 30))
+        XCTAssertTrue(item(app, first).waitForExistence(timeout: 30))
         sleep(1)
         return app
     }
@@ -246,6 +248,66 @@ final class LayoutTests: XCTestCase {
         app.tabBars.buttons["Sitzungen"].tap()
         XCTAssertTrue(item(app, "session").waitForExistence(timeout: 5))
         look(app, "86-sessions", steps: 2)
+    }
+
+    /// The files of a connection on the invented tree: a folder, its files chosen, the sheets, and what is on its way.
+    private func files(_ prefix: String, _ size: String) {
+        self.prefix = prefix
+        let app = launch(size, more: ["MATGATE_FILES_DEMO": "1", "MATGATE_FILES_SLOW": "1"], first: "file-Notizen.txt")
+        func file(_ name: String) -> XCUIElement { item(app, "file-" + name) }
+        func menu(_ name: String, _ entry: String) {
+            reach(app, file(name))
+            file(name).press(forDuration: 1.2)
+            XCTAssertTrue(app.buttons[entry].firstMatch.waitForExistence(timeout: 5), entry)
+            app.buttons[entry].firstMatch.tap()
+        }
+
+        look(app, "90-files")
+        toTop(app, file("Dokumente"))
+        item(app, "filesAdd").tap()
+        XCTAssertTrue(item(app, "filesNewFolder").waitForExistence(timeout: 5))
+        look(app, "91-files-add", steps: 1)
+        item(app, "filesNewFolder").tap()
+        XCTAssertTrue(app.textFields["fileName"].waitForExistence(timeout: 5))
+        app.textFields["fileName"].typeText("Notizen.txt")
+        app.buttons["fileNameSend"].tap()
+        XCTAssertTrue(item(app, "fileNameProblem").waitForExistence(timeout: 5))
+        look(app, "92-files-name", steps: 1)
+        app.buttons["Abbrechen"].firstMatch.tap()
+        sleep(1)
+
+        item(app, "filesMore").tap()
+        XCTAssertTrue(item(app, "filesSelect").waitForExistence(timeout: 5))
+        look(app, "93-files-more", steps: 1)
+        item(app, "filesSelect").tap()
+        XCTAssertTrue(item(app, "filesSelectDone").waitForExistence(timeout: 5))
+        reach(app, file("Notizen.txt"))
+        file("Notizen.txt").tap()
+        look(app, "94-files-chosen", steps: 2)
+        item(app, "filesMove").tap()
+        XCTAssertTrue(item(app, "folder-Dokumente").waitForExistence(timeout: 5))
+        look(app, "95-files-chooser", steps: 1)
+        app.buttons["Abbrechen"].firstMatch.tap()
+        sleep(1)
+        item(app, "filesSelectDone").tap()
+
+        menu("Notizen.txt", "Löschen")
+        XCTAssertTrue(app.alerts.buttons["Abbrechen"].firstMatch.waitForExistence(timeout: 5))
+        look(app, "96-files-delete", steps: 1)
+        app.alerts.buttons["Abbrechen"].firstMatch.tap()
+        menu("Notizen.txt", "Info")
+        XCTAssertTrue(item(app, "fileInfoDone").waitForExistence(timeout: 5))
+        look(app, "97-files-info", steps: 1)
+        item(app, "fileInfoDone").tap()
+        sleep(1)
+
+        reach(app, file("Backup.vbk"))
+        file("Backup.vbk").tap()
+        XCTAssertTrue(item(app, "filesTransfers").waitForExistence(timeout: 5))
+        look(app, "98-files-progress", steps: 1)
+        XCTAssertTrue(item(app, "previewDone").waitForExistence(timeout: 60))
+        look(app, "99-files-preview", steps: 1)
+        item(app, "previewDone").tap()
     }
 
     /// A question is in the middle with its own way back, whatever it was asked from.

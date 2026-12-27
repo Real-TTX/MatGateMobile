@@ -341,6 +341,9 @@ public final class NetworkStream: StartTLSStream, TrafficCounting, @unchecked Se
                 } else if error != nil, let ended = self?.ended {
                     // close() cancelled the connection under a pending read: the end, not a network error.
                     continuation.resume(throwing: ended)
+                } else if case .posix(.ENODATA)? = error {
+                    // The end came together with the last bytes: the read after them finds nothing more.
+                    continuation.resume(throwing: StreamClosed())
                 } else if let error {
                     continuation.resume(throwing: ScreenError(.network, NetworkStream.describe(error)))
                 } else if isComplete {

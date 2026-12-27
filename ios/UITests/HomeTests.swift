@@ -14,11 +14,11 @@ final class HomeTests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(device)-\(name).png"))
     }
 
-    private func launch(_ appearance: String) {
+    private func launch(_ appearance: String, first: Bool = false) {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
-        app.launchEnvironment["MATGATE_DEMO"] = "1"
+        app.launchEnvironment[first ? "MATGATE_RESET" : "MATGATE_DEMO"] = "1"
         app.launchEnvironment["MATGATE_APPEARANCE"] = appearance
         app.launchEnvironment["MATGATE_NO_BROWSER"] = "1"
         app.launch(for: self)
@@ -92,7 +92,7 @@ final class HomeTests: XCTestCase {
         field.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "10.0.0.5")
         let ways = app.buttons.matching(identifier: "home.connect")
         XCTAssertTrue(ways.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertEqual(ways.count, 3)
+        XCTAssertEqual(ways.count, 5, "as many kinds as Matgate's page offers")
         sleep(1)
         shot("home-address")
         for name in ["Abbrechen", "Schließen"] where app.buttons[name].firstMatch.exists { app.buttons[name].firstMatch.tap(); break }
@@ -134,6 +134,39 @@ final class HomeTests: XCTestCase {
         XCTAssertTrue(app.textFields["server"].waitForExistence(timeout: 5))
         sleep(1)
         shot("server-add")
+    }
+
+    /// The maker's pages in the settings, on a first start (no account, no server): each opens in Safari. In both appearances.
+    func test6MakerPages() {
+        for appearance in ["light", "dark"] {
+            launch(appearance, first: true)
+            let start = app.buttons["startLocal"]
+            XCTAssertTrue(start.waitForExistence(timeout: 30))
+            start.tap()
+            let pad = item("sidebar.settings"), phone = app.tabBars.buttons["Einstellungen"]
+            XCTAssertTrue(pad.waitForExistence(timeout: 5) || phone.waitForExistence(timeout: 5))
+            (pad.exists ? pad : phone).tap()
+            XCTAssertTrue(item("appHeader").waitForExistence(timeout: 5))
+            let last = item("licences")
+            for _ in 0..<8 where !(last.exists && last.isHittable) { app.swipeUp() }
+            app.swipeUp()
+            sleep(1)
+            shot("settings-about-\(appearance)")
+            let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+            for (link, name) in [("privacyPolicy", "Datenschutzerklärung"), ("help", "Hilfe und Support"), ("imprint", "Impressum")] {
+                XCTAssertEqual(item(link).label, name)
+                XCTAssertTrue(item(link).isHittable, link)
+                guard appearance == "light" else { continue }
+                item(link).tap()
+                XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 20), "\(link) opens")
+                // the page itself is for the eye: the simulator's Safari does not let a test read it, and its first start takes a while
+                sleep(link == "privacyPolicy" ? 15 : 4)
+                shot("page-\(link)")
+                app.activate()
+                XCTAssertTrue(item(link).waitForExistence(timeout: 10))
+                sleep(1)
+            }
+        }
     }
 
     /// The library: a list, then tiles, and back.

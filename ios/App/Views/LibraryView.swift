@@ -527,9 +527,10 @@ struct FolderRow: View {
     }
 }
 
-/// A connection: a tap opens its session (RDP, VNC); the others are shown dimmed ("In MatGate noch nicht").
+/// A connection: a tap opens its session or its files; the others are shown dimmed ("In MatGate noch nicht").
 struct ConnectionRow: View {
     @Environment(AppModel.self) private var model
+    @Environment(FilesWindow.self) private var files
     @Environment(LibraryEditor.self) private var editor
     let entry: ConnectionEntry
     var showsFolder = false
@@ -541,7 +542,7 @@ struct ConnectionRow: View {
 
     var body: some View {
         Button {
-            if let tapped { tapped() } else { model.open(entry) }
+            if let tapped { tapped() } else { model.open(entry, in: files) }
         } label: {
             HStack(spacing: 12) {
                 ConnectionIcon(entry: entry)
@@ -576,10 +577,9 @@ struct ConnectionRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        // not `.disabled` for a protocol MatGate cannot open: that took the context menu and the swipes too, so a connection of ThixGate (SSH, a
-        // website …) could not be edited or deleted here; a tap on it does nothing (`AppModel.open` opens only RDP and VNC)
-        .accessibilityHint(entry.opensInApp ? (entry.protocolKind.isDatabase ? Text("Opens the database") : Text("Opens the website"))
-                           : entry.isSupported ? Text("Opens the session") : Text("Not yet in MatGate"))
+        // not `.disabled` for a protocol MatGate cannot open: that took the context menu and the swipes too, so a connection of ThixGate (a
+        // website …) could not be edited or deleted here; a tap on it does nothing (`AppModel.open`)
+        .accessibilityHint(entry.hint)
         .accessibilityIdentifier("connection")
         .contextMenu { ConnectionMenu(entry: entry) }
         .swipeActions(edge: .trailing) {
@@ -643,11 +643,11 @@ struct ConnectionNote: View {
     var body: some View {
         Group {
             if !entry.isSupported {
-                Text("Not yet in MatGate")
+                entry.whyNot
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            } else if entry.opensInApp {
-                if entry.isWatchOnly && entry.protocolKind.isDatabase {
+            } else if entry.opensInApp || entry.opensFiles && entry.local == nil {
+                if entry.isWatchOnly && !entry.protocolKind.isWebsite {
                     Text("Read only")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -656,11 +656,11 @@ struct ConnectionNote: View {
                 Text("Watch only")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            } else if entry.protocolKind == .vnc && entry.local != nil {
+            } else if entry.local?.isUnencrypted == true {
                 Text("Unencrypted")
                     .font(.caption)
                     .foregroundStyle(.orange)
-            } else if let local = entry.local, local.protocolKind == .rdp, local.ignoreCertificate {
+            } else if entry.local?.skipsCertificate == true {
                 Text("Certificate not checked")
                     .font(.caption)
                     .foregroundStyle(.orange)
@@ -669,9 +669,25 @@ struct ConnectionNote: View {
     }
 }
 
+extension ConnectionEntry {
+    /// Why it does not open: this app has nothing for it, or its Matgate is too old for the app.
+    var whyNot: Text {
+        needsNewerMatgate ? Text("This MatGate server needs an update") : Text("Not yet in MatGate")
+    }
+
+    /// What a tap does, for VoiceOver.
+    var hint: Text {
+        guard isSupported else { return whyNot }
+        if opensFiles { return Text("Opens the files") }
+        if opensInApp { return protocolKind.isDatabase ? Text("Opens the database") : Text("Opens the website") }
+        return Text("Opens the session")
+    }
+}
+
 /// What a long press on a connection offers.
 struct ConnectionMenu: View {
     @Environment(AppModel.self) private var model
+    @Environment(FilesWindow.self) private var files
     @Environment(LibraryEditor.self) private var editor
     @Environment(\.openWindow) private var openWindow
     @Environment(\.supportsMultipleWindows) private var multipleWindows
@@ -679,12 +695,14 @@ struct ConnectionMenu: View {
 
     var body: some View {
         if entry.opensInApp {
-            Button("Open in the app", systemImage: "arrow.up.forward.app") { model.open(entry) }
+            Button("Open in the app", systemImage: "arrow.up.forward.app") { model.open(entry, in: files) }
+        } else if entry.opensFiles {
+            Button("Open files", systemImage: "folder") { model.open(entry, in: files) }
         } else if entry.isSupported {
-            Button("Connect", systemImage: "play.fill") { model.open(entry) }
+            Button("Connect", systemImage: "play.fill") { model.open(entry, in: files) }
             if multipleWindows && UIDevice.current.userInterfaceIdiom == .pad, let target = SessionTarget(entry) {
                 Button("Open in new window", systemImage: "macwindow.badge.plus") {
-                    model.open(entry, present: false)
+                    model.open(entry, in: files, present: false)
                     openWindow(id: "session", value: target.id)
                 }
             }

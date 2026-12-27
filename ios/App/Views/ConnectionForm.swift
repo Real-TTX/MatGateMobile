@@ -3,7 +3,8 @@ import MatSSH
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A connection of this device, new or changed: what it IS (ThixGate's fields) and, only when asked for, its password in the keychain.
+/// A connection of this device, new or changed: what it IS (ThixGate's fields) and, only when asked for, its password in the keychain. The fields are those
+/// of its kind; what another kind had is not kept (`LibraryRules.normalize`).
 struct ConnectionForm: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -21,7 +22,7 @@ struct ConnectionForm: View {
     /// Counts the saves that were refused: each one scrolls to its message, also when it is the same one again.
     @State private var refusals = 0
     @FocusState private var focused: String?
-    /// The SSH key: what saving does with it, whether the keychain has one, and the importer.
+    /// The key (SSH, SFTP): what saving does with it, whether the keychain has one, and the importer.
     @State private var keyChange = KeyChange.keep
     @State private var hasStoredKey = false
     @State private var importingKey = false
@@ -55,19 +56,13 @@ struct ConnectionForm: View {
                         .accessibilityIdentifier("connectionName")
                     problemLine(at: "Name")
                     if draft.protocolKind.isSupported {
-                        Picker("Protocol", selection: $draft.protocolKind) {
-                            Text(verbatim: "RDP").tag(RemoteProtocol.rdp)
-                            Text(verbatim: "VNC").tag(RemoteProtocol.vnc)
-                            Text(verbatim: "SSH").tag(RemoteProtocol.ssh)
-                        }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("connectionProtocol")
+                        ProtocolPicker(selection: $draft.protocolKind)
                     } else {
                         LabeledContent("Protocol") {
                             Text(verbatim: draft.protocolKind.label)
                         }
                     }
-                    TextField("Address (computer name or IP)", text: $draft.host)
+                    TextField(draft.protocolKind == .webdav ? "Address or URL (https://…)" : "Address (computer name or IP)", text: $draft.host)
                         .textContentType(.URL)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
@@ -75,15 +70,25 @@ struct ConnectionForm: View {
                         .focused($focused, equals: "Host")
                         .accessibilityIdentifier("connectionHost")
                     problemLine(at: "Host")
-                    TextField("Port", text: $portText)
-                    .keyboardType(.numberPad)
-                    .focused($focused, equals: "Port")
-                    .accessibilityIdentifier("connectionPort")
-                    problemLine(at: "Port")
+                    if !hasWholeURL {
+                        TextField("Port", text: $portText)
+                            .keyboardType(.numberPad)
+                            .focused($focused, equals: "Port")
+                            .accessibilityIdentifier("connectionPort")
+                        problemLine(at: "Port")
+                    }
+                    if draft.protocolKind.isFiles {
+                        TextField(startFolderPrompt, text: $draft.rootPath)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .focused($focused, equals: "RootPath")
+                            .accessibilityIdentifier("connectionRootPath")
+                        problemLine(at: "RootPath")
+                    }
                 } footer: {
                     if !draft.protocolKind.isSupported {
                         Text("MatGate cannot open this protocol yet; the connection is kept as it is.")
-                    } else {
+                    } else if !hasWholeURL {
                         Text("Port empty: \(String(draft.protocolKind.defaultPort)).")
                     }
                 }
@@ -94,10 +99,11 @@ struct ConnectionForm: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .accessibilityIdentifier("connectionUser")
-                    if draft.protocolKind == .rdp {
+                    if draft.protocolKind.hasDomain {
                         TextField("Domain", text: $draft.domain)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            .accessibilityIdentifier("connectionDomain")
                     }
                     SecureField(text: $password, prompt: hasStoredPassword ? Text("Saved") : Text("Password")) {
                         Text("Password")
@@ -121,8 +127,12 @@ struct ConnectionForm: View {
                     }
                 }
 
-                if draft.protocolKind == .ssh {
+                if draft.protocolKind.hasKey {
                     keySection
+                }
+
+                if draft.protocolKind == .ftp || draft.protocolKind == .webdav {
+                    encryptionSection
                 }
 
                 Section {
@@ -134,7 +144,7 @@ struct ConnectionForm: View {
                     }
                 }
 
-                if draft.protocolKind.isSupported && !draft.protocolKind.isTerminal {
+                if draft.protocolKind.isScreen {
                     Section {
                         Picker("Quality", selection: $draft.quality) {
                             ForEach(SessionQuality.allCases, id: \.self) { quality in
@@ -190,6 +200,8 @@ struct ConnectionForm: View {
             .onChange(of: draft.name) { problem = nil }
             .onChange(of: draft.host) { problem = nil }
             .onChange(of: portText) { problem = nil }
+            .onChange(of: draft.rootPath) { problem = nil }
+            .onChange(of: draft.protocolKind) { _, kind in changed(to: kind) }
             .navigationTitle(original == nil ? Text("New connection") : Text("Edit"))
             .navigationBarTitleDisplayMode(.inline)
             .solidBar()
@@ -226,7 +238,59 @@ struct ConnectionForm: View {
         }
     }
 
-    // MARK: - the SSH key
+    // MARK: - files
+
+    /// The address is the whole URL of a WebDAV server: it has its own port.
+    private var hasWholeURL: Bool { draft.protocolKind == .webdav && draft.host.contains("://") }
+
+    private var startFolderPrompt: LocalizedStringKey {
+        switch draft.protocolKind {
+        case .smb: return "Share/folder (empty: all shares)"
+        case .webdav: return "Start folder (optional)"
+        default: return "Start folder (e.g. /home/anna)"
+        }
+    }
+
+    /// FTP and WebDAV: whether the way is encrypted and its certificate checked.
+    private var encryptionSection: some View {
+        Section {
+            if draft.protocolKind == .ftp {
+                Picker("Encryption", selection: Binding(get: { draft.ftpPlain == true }, set: { draft.ftpPlain = $0 ? true : nil })) {
+                    Text("Automatic").tag(false)
+                    Text("Off").tag(true)
+                }
+                .accessibilityIdentifier("connectionEncryption")
+            }
+            if !typed.isUnencrypted {
+                Toggle("Do not check the certificate", isOn: $draft.ignoreCertificate)
+                    .accessibilityIdentifier("ignoreCertificate")
+            }
+        } header: {
+            Text("Security")
+        } footer: {
+            if typed.isUnencrypted {
+                Text("\(draft.protocolKind.label) without encryption: only in your own network or through a VPN.")
+                    .accessibilityIdentifier("unencryptedHint")
+            } else if draft.ignoreCertificate {
+                Text("Without the check MatGate does not notice when another computer answers at this address.")
+            }
+        }
+    }
+
+    /// The draft with the port as it is typed.
+    private var typed: RemoteConnection {
+        var connection = draft
+        connection.port = Int(portText.trimmingCharacters(in: .whitespaces)) ?? 0
+        return connection
+    }
+
+    /// Another kind: what only the one before had goes when saving; the certificate is checked again unless this very kind came with the check off.
+    private func changed(to kind: RemoteProtocol) {
+        problem = nil
+        draft.ignoreCertificate = original.map { $0.protocolKind == kind && $0.ignoreCertificate } ?? false
+    }
+
+    // MARK: - the key (SSH, SFTP)
 
     /// Whether the connection has a key now (in the keychain, or chosen in this form).
     private var hasKey: Bool {
@@ -357,7 +421,7 @@ struct ConnectionForm: View {
     }
 
     /// The fields that show the message of a refused save right below them; any other message stands at the top of the form.
-    private static let fieldsWithMessage: Set<String> = ["Name", "Host", "Port"]
+    private static let fieldsWithMessage: Set<String> = ["Name", "Host", "Port", "RootPath"]
 
     @ViewBuilder private func problemLine(at field: String) -> some View {
         if let problem, problem.field == field { problemLine(problem) }
@@ -378,7 +442,7 @@ struct ConnectionForm: View {
 
     private func save() {
         let trimmed = portText.trimmingCharacters(in: .whitespaces)
-        if trimmed.isEmpty {
+        if trimmed.isEmpty || hasWholeURL {
             draft.port = 0
         } else if let port = Int(trimmed) {
             draft.port = port
@@ -392,7 +456,7 @@ struct ConnectionForm: View {
             defer { saving = false }
             do {
                 try await model.save(draft, password: password, keepPassword: keepPassword,
-                                     key: draft.protocolKind == .ssh ? keyChange : (hasStoredKey ? .remove : .keep))
+                                     key: draft.protocolKind.hasKey ? keyChange : (hasStoredKey ? .remove : .keep))
                 dismiss()
             } catch let error as LibraryError {
                 refuse(error)
