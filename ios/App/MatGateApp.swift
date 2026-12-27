@@ -7,6 +7,10 @@ struct MatGateApp: App {
     @State private var model = AppModel.shared
     @State private var editor = LibraryEditor()
 
+    init() {
+        FileTemp.emptyAtStart()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -45,6 +49,11 @@ struct RootView: View {
             if ProcessInfo.processInfo.environment["MATGATE_NARROW"] == "1" {
                 // the screenshots of a narrow window on the iPad (Slide Over, a third of the screen): XCUITest cannot make one
                 content.environment(\.horizontalSizeClass, .compact)
+            } else if ProcessInfo.processInfo.environment["MATGATE_NARROW"] == "upright" {
+                // the window that becomes narrow and wide again while something is open: by turning the iPad
+                GeometryReader { window in
+                    content.environment(\.horizontalSizeClass, window.size.width < window.size.height ? .compact : .regular)
+                }
             } else {
                 content
             }
@@ -64,6 +73,7 @@ struct RootView: View {
     private var content: some View {
         if model.started {
             LibraryRoot()
+                .browsingFiles()
         } else {
             WelcomeView()
         }

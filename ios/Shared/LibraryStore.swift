@@ -28,7 +28,7 @@ enum LibraryRules {
         let resolution = c.resolution.trimmingCharacters(in: .whitespaces).lowercased()
         c.resolution = resolution.isEmpty ? "auto" : resolution
 
-        // fields that do not apply to the protocol are not kept (MatGate edits RDP and VNC; the others are kept as they came)
+        // fields that do not apply to the protocol are not kept (of the ones MatGate edits; the others are kept as they came)
         if c.protocolKind.isSupported {
             if !c.protocolKind.hasDomain {
                 c.domain = ""
@@ -37,16 +37,28 @@ enum LibraryRules {
                 c.monitors = ""
                 c.drives = ""
             }
-            if c.protocolKind != .ssh {
+            if !c.protocolKind.isScreen {
+                c.quality = .auto
+                c.resolution = "auto"
+                c.pointerMode = nil
+                c.gfxVideo = nil
+            }
+            if !c.protocolKind.hasKey {
                 c.keyFile = ""
             }
+            c.rootPath = c.protocolKind.isFiles ? c.rootPath.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            // only "never TLS" is a setting; nil is the default
+            c.ftpPlain = c.protocolKind == .ftp && c.ftpPlain == true ? true : nil
+            if c.protocolKind == .webdav && c.host.contains("://") {
+                // the URL has its own port
+                c.port = 0
+            }
             c.url = ""
-            c.rootPath = ""
             c.database = ""
         }
 
         // a session on Matgate is for remote desktops über Matgate only
-        if c.via == .direct || !c.protocolKind.isSupported || c.protocolKind.isTerminal {
+        if c.via == .direct || !c.protocolKind.isScreen {
             c.sessionOnMatgate = false
         }
         if c.via == .direct {
@@ -68,7 +80,11 @@ enum LibraryRules {
         if c.host.isEmpty {
             return LibraryError(message: String(localized: "Please enter the address (computer name or IP)."), field: "Host")
         }
-        if c.host.utf16.count > 253 || !isHost(c.host) {
+        if c.protocolKind == .webdav && c.host.contains("://") {
+            if !isWebAddress(c.host) {
+                return LibraryError(message: String(localized: "The address is not valid (https://server/path, without a user name and without “?”)."), field: "Host")
+            }
+        } else if c.host.utf16.count > 253 || !isHost(c.host) {
             return LibraryError(message: String(localized: "The address is not valid (a computer name, IPv4 or IPv6, without spaces and without a port)."), field: "Host")
         }
         if c.port < 0 || c.port > 65535 {
@@ -76,6 +92,9 @@ enum LibraryRules {
         }
         if c.userName.utf16.count > 256 || c.domain.utf16.count > 256 {
             return LibraryError(message: String(localized: "User name and domain may be at most 256 characters long."), field: "UserName")
+        }
+        if c.protocolKind.isFiles && !isStartFolder(c.rootPath) {
+            return LibraryError(message: String(localized: "The start folder is not valid (at most 500 characters, without “..”)."), field: "RootPath")
         }
         if c.notes.utf16.count > 4000 {
             return LibraryError(message: String(localized: "The note may be at most 4000 characters long."), field: "Notes")
@@ -106,6 +125,20 @@ enum LibraryRules {
     static func isHost(_ text: String) -> Bool {
         text.range(of: #"^[A-Za-z0-9_]+(?:-+[A-Za-z0-9_]+)*(?:\.[A-Za-z0-9_]+(?:-+[A-Za-z0-9_]+)*)*\.?$|^[0-9A-Fa-f:.%]+$"#,
                    options: .regularExpression) != nil
+    }
+
+    /// The whole URL of a WebDAV server: http or https, a host as above, a path – no user, no query, no blanks (at most 2000 characters, as ThixGate's URL).
+    static func isWebAddress(_ text: String) -> Bool {
+        guard text.utf16.count <= 2000, !text.contains(where: \.isWhitespace), let url = URLComponents(string: text),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let host = url.host,
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { return false }
+        return isHost(host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))) && (url.port.map { (1...65535).contains($0) } ?? true)
+    }
+
+    /// The root of a file connection: any path of the server, but none that leads up, and no line breaks (in FTP a second command).
+    static func isStartFolder(_ text: String) -> Bool {
+        text.utf16.count <= 500 && !text.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
+            && !text.split(whereSeparator: { $0 == "/" || $0 == "\\" }).contains { $0 == ".." || $0 == "." }
     }
 
     /// ThixGate's `SaveFolder` checks.

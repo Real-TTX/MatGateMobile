@@ -49,12 +49,16 @@ struct NetDate: Codable, Hashable, Comparable, Sendable {
     }
 }
 
-/// The protocol of a connection, stored by its name as ThixGate's `ConnectionProtocol` ("Rdp", "Vnc", "Ssh", …). MatGate opens RDP, VNC and SSH; the others
-/// (files, websites, databases of ThixGate) are kept as they are and shown as not supported.
+/// The protocol of a connection, stored by its name as ThixGate's `ConnectionProtocol` ("Rdp", "Vnc", "Ssh", "Sftp", …). MatGate opens RDP, VNC and SSH as
+/// sessions and the files of SFTP, FTP, SMB and WebDAV; the others (websites, databases of ThixGate) are kept as they are and shown as not supported.
 enum RemoteProtocol: Hashable, Sendable, Codable {
     case rdp
     case vnc
     case ssh
+    case sftp
+    case ftp
+    case smb
+    case webdav
     case other(String)
 
     /// ThixGate's names in the order of its enum (its numbers, for a file written with numbers).
@@ -65,6 +69,10 @@ enum RemoteProtocol: Hashable, Sendable, Codable {
         case "rdp": self = .rdp
         case "vnc": self = .vnc
         case "ssh": self = .ssh
+        case "sftp": self = .sftp
+        case "ftp": self = .ftp
+        case "smb": self = .smb
+        case "webdav": self = .webdav
         default: self = .other(Self.thixGateNames.first { $0.caseInsensitiveCompare(name) == .orderedSame } ?? name)
         }
     }
@@ -93,15 +101,32 @@ enum RemoteProtocol: Hashable, Sendable, Codable {
         case .rdp: return "Rdp"
         case .vnc: return "Vnc"
         case .ssh: return "Ssh"
+        case .sftp: return "Sftp"
+        case .ftp: return "Ftp"
+        case .smb: return "Smb"
+        case .webdav: return "WebDav"
         case .other(let name): return name
         }
     }
 
-    /// What MatGate opens: RDP, VNC and SSH (a terminal).
-    var isSupported: Bool { self == .rdp || self == .vnc || self == .ssh }
+    /// The kinds MatGate connects to by itself, in the order and the groups of Matgate's form ("Fernzugriff", "Dateien").
+    static let remoteAccess: [RemoteProtocol] = [.rdp, .vnc, .ssh]
+    static let files: [RemoteProtocol] = [.sftp, .ftp, .smb, .webdav]
+
+    /// What MatGate opens by itself: a desktop, a terminal or files.
+    var isSupported: Bool { isScreen || isTerminal || isFiles }
+
+    /// A desktop: a picture with its quality and resolution.
+    var isScreen: Bool { self == .rdp || self == .vnc }
 
     /// A terminal, not a desktop.
     var isTerminal: Bool { self == .ssh }
+
+    /// The files of a server: opened in the file browser (`FilesWindow`), never a session.
+    var isFiles: Bool { Self.files.contains(self) }
+
+    /// SSH and SFTP sign in with a key as well (ThixGate's `HasKeyFile`).
+    var hasKey: Bool { self == .ssh || self == .sftp }
 
     /// A database (SQL Server, MySQL/MariaDB, PostgreSQL): a Matgate's opens in the database browser (`DatabaseBrowserView`).
     var isDatabase: Bool { self == .other("MsSql") || self == .other("MySql") || self == .other("Postgres") }
@@ -110,7 +135,7 @@ enum RemoteProtocol: Hashable, Sendable, Codable {
     var isWebsite: Bool { self == .other("Web") }
 
     /// RDP and SMB have a domain.
-    var hasDomain: Bool { self == .rdp || self == .other("Smb") }
+    var hasDomain: Bool { self == .rdp || self == .smb }
 
     /// Shown in the lists ("RDP", "VNC", "SSH", "Website" …).
     var label: String {
@@ -314,7 +339,7 @@ struct RemoteConnection: Identifiable, Hashable, Sendable, Codable {
     /// ThixGate's saved credentials (their passwords never come to this device); kept.
     var credentialId: UUID?
     var userName = ""
-    /// RDP only.
+    /// RDP and SMB.
     var domain = ""
     var notes = ""
     /// Comma separated.
@@ -325,7 +350,7 @@ struct RemoteConnection: Identifiable, Hashable, Sendable, Codable {
     var quality: SessionQuality = .auto
     /// "auto" (follow the screen), "native" or "WxH".
     var resolution = "auto"
-    /// RDP: accept the certificate without asking. ThixGate's default is true; a connection made in MatGate starts with false (`ConnectionDraft`).
+    /// RDP, WebDAV, FTP with TLS: accept the certificate without asking. ThixGate's default is true; a connection made in MatGate starts with false (`ConnectionDraft`).
     var ignoreCertificate = true
     /// RDP: the Windows keyboard layout (0x407 German, 0x409 US).
     var keyboardLayout: UInt32 = 0x407
@@ -334,10 +359,12 @@ struct RemoteConnection: Identifiable, Hashable, Sendable, Codable {
     var drives = ""
     var playSound = true
 
-    // what ThixGate's other protocols have (kept)
+    /// SSH and SFTP: the name of the key (its text is in the keychain).
     var keyFile = ""
-    var url = ""
+    /// Files: the folder on the server that is the root of the connection ("/home/anna"; SMB: "share/folder"); empty: the server's own.
     var rootPath = ""
+    // what ThixGate's websites and databases have (kept)
+    var url = ""
     var database = ""
 
     // Gateway
@@ -358,6 +385,8 @@ struct RemoteConnection: Identifiable, Hashable, Sendable, Codable {
     var cmdKey: String?
     /// Video of the remote desktop (RDPGFX) once the engine has it; nil: off.
     var gfxVideo: Bool?
+    /// FTP: never TLS, also when the server offers it; nil: TLS when it does.
+    var ftpPlain: Bool?
 
     /// Fields of a newer ThixGate, kept.
     var others: [String: JSONValue] = [:]
@@ -367,16 +396,35 @@ struct RemoteConnection: Identifiable, Hashable, Sendable, Codable {
     /// The port that is connected to.
     var effectivePort: Int { port > 0 ? port : protocolKind.defaultPort }
 
-    /// `host:port` as shown, the port only when it is not the protocol's.
-    var address: String {
+    /// `host:port` as shown, the port only when it is not the protocol's; the whole URL of a WebDAV server as it is.
+    var address: String { Self.address(host, port, protocolKind) }
+
+    static func address(_ host: String, _ port: Int, _ kind: RemoteProtocol) -> String {
+        if kind == .webdav, host.contains("://") { return host }
         let shownHost = host.contains(":") ? "[\(host)]" : host
-        return port > 0 && port != protocolKind.defaultPort ? "\(shownHost):\(port)" : shownHost
+        return port > 0 && port != kind.defaultPort ? "\(shownHost):\(port)" : shownHost
+    }
+
+    /// Nothing of it is encrypted, known before connecting: VNC, FTP told to do without TLS, WebDAV over http (a URL says it; a name alone is https at
+    /// 443 and http at any other port, as in Matgate).
+    var isUnencrypted: Bool {
+        switch protocolKind {
+        case .vnc: return true
+        case .ftp: return ftpPlain == true
+        case .webdav: return host.contains("://") ? !host.lowercased().hasPrefix("https://") : effectivePort != 443
+        default: return false
+        }
+    }
+
+    /// Any certificate is accepted, where there is one.
+    var skipsCertificate: Bool {
+        ignoreCertificate && !isUnencrypted && (protocolKind == .rdp || protocolKind == .webdav || protocolKind == .ftp)
     }
 
     static let keys = ["Id", "Name", "Protocol", "Host", "Port", "FolderId", "CredentialId", "UserName", "Domain", "Notes", "Tags", "IsFavorite",
                        "Quality", "Resolution", "IgnoreCertificate", "KeyboardLayout", "Monitors", "Drives", "PlaySound", "KeyFile", "Url", "RootPath",
                        "Database", "Via", "MatgateAccountId", "MatgateConnectionId", "SessionOnMatgate", "LastUsed", "CreateDate", "UpdateDate",
-                       "PointerMode", "CmdKey", "GfxVideo"]
+                       "PointerMode", "CmdKey", "GfxVideo", "FtpPlain"]
 
     init(from decoder: Decoder) throws {
         let f = try LooseFields(decoder)
@@ -413,6 +461,7 @@ struct RemoteConnection: Identifiable, Hashable, Sendable, Codable {
         pointerMode = try f.value("PointerMode")
         cmdKey = try f.value("CmdKey")
         gfxVideo = try f.value("GfxVideo")
+        ftpPlain = try f.value("FtpPlain")
         others = try f.others(known: Self.keys)
     }
 
@@ -452,6 +501,7 @@ struct RemoteConnection: Identifiable, Hashable, Sendable, Codable {
         if let pointerMode { try c.put(pointerMode, "PointerMode") }
         if let cmdKey { try c.put(cmdKey, "CmdKey") }
         if let gfxVideo { try c.put(gfxVideo, "GfxVideo") }
+        if let ftpPlain { try c.put(ftpPlain, "FtpPlain") }
         try c.putOthers(others)
     }
 }
