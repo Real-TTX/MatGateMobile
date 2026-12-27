@@ -18,7 +18,7 @@ final class FilesTests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(isPad ? "ipad" : "iphone")-files-\(name).png"))
     }
 
-    private func launch(_ appearance: String = "light", slow: Bool = false) {
+    private func launch(_ appearance: String = "light", slow: Bool = false, asks: Bool = false) {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-files.sort", "name", "-files.sort.reversed", "NO", "-files.hidden", "NO"]
@@ -26,6 +26,7 @@ final class FilesTests: XCTestCase {
         app.launchEnvironment["MATGATE_FILES_DEMO"] = "1"
         if appearance == "dark" { app.launchEnvironment["MATGATE_FILES_PLAIN"] = "1" }
         if slow { app.launchEnvironment["MATGATE_FILES_SLOW"] = "1" }
+        if asks { app.launchEnvironment["MATGATE_FILES_ASKS"] = "1" }
         if narrows { app.launchEnvironment["MATGATE_NARROW"] = "upright" }
         app.launchEnvironment["MATGATE_APPEARANCE"] = appearance
         app.launch(for: self)
@@ -266,6 +267,29 @@ final class FilesTests: XCTestCase {
         file("Dokumente").tap()
         XCTAssertTrue(file("Notizen 2.txt").waitForExistence(timeout: 5))
         XCTAssertTrue(file("Backup 2.vbk").exists)
+    }
+
+    /// Messages and questions that come at once: each is seen, none closes another.
+    func test12MessagesAndQuestions() {
+        launch(asks: true)
+        XCTAssertTrue(app.alerts["Nachricht 1"].waitForExistence(timeout: 10))
+        XCTAssertFalse(item("conflictSkip").exists)
+        app.alerts.buttons["OK"].tap()
+        let first = app.staticTexts["Frage 1"], second = app.staticTexts["Frage 2"]
+        XCTAssertTrue(first.waitForExistence(timeout: 10), "the first question after the message")
+        sleep(1)
+        shot("80-question")
+        // put away with the finger: that answers this one only
+        app.navigationBars["Name schon vergeben"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        XCTAssertTrue(second.waitForExistence(timeout: 10), "the second question")
+        sleep(5)
+        XCTAssertTrue(second.exists, "a message does not close it")
+        item("conflictSkip").tap()
+        XCTAssertTrue(app.alerts["Nachricht 3"].waitForExistence(timeout: 10), "what came meanwhile")
+        app.alerts.buttons["OK"].tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(item("closeFiles").isHittable)
     }
 
     /// The sheet of the quick connection makes room for the files.

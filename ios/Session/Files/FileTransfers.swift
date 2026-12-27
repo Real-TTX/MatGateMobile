@@ -170,6 +170,8 @@ extension FilesModel {
     /// Stops it, or takes it from the list.
     func cancel(_ transfer: FileTransfer) {
         guard transfer.state == .running else { return remove(transfer) }
+        // also when it was just going back into the queue
+        transfer.goesBack = false
         dropQuestions(of: transfer.id)
         transfer.task?.cancel()
     }
@@ -191,6 +193,8 @@ extension FilesModel {
         paused = true
         guard let running = transfers.first(where: { $0.state == .running }) else { return }
         running.goesBack = true
+        // its question goes along and is asked anew: an answer to this run would be lost
+        dropQuestions(of: running.id)
         running.task?.cancel()
     }
 
@@ -410,7 +414,11 @@ extension FilesModel {
     /// For servers that cannot copy themselves: every file comes here and goes back, one after another.
     func copyThroughDevice(_ file: RemoteFile, to path: String, overwrite: Bool, thenDelete: Bool) {
         enqueue(.copy, name: file.name, total: file.size.map { $0 * 2 }, changes: [FilePath.parent(path)] + (thenDelete ? [FilePath.parent(file.path)] : [])) { [temp] system, transfer in
-            // tried again, a copy that is there is not made once more: it would meet itself
+            // tried again, a copy that is there is not made once more: it would meet itself – one that was taken away meanwhile is, before the original goes
+            if transfer.copied {
+                let name = FilePath.name(path).lowercased()
+                transfer.copied = try await system.list(FilePath.parent(path)).contains { $0.name.lowercased() == name }
+            }
             if !transfer.copied { try await Self.copy(file, to: path, overwrite: overwrite, whole: thenDelete, system: system, transfer: transfer, temp: temp) }
             guard thenDelete else { return }
             transfer.copied = true

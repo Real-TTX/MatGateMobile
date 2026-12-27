@@ -352,6 +352,26 @@ final class FilesModelTests: XCTestCase {
         XCTAssertTrue(files.exists("/Zweite/a.txt"))
     }
 
+    /// The copy was taken away before "Try again": the original does not go without another one.
+    func testAMoveByCopyNeverDeletesTheOnlyFile() async throws {
+        files.put("/Daten/a.txt", Data("a".utf8))
+        files.put("/Zweite")
+        files.before = { operation, _ in
+            if operation == .move { throw FileError(.unsupported, "shares", reason: .betweenShares) }
+            if operation == .delete { throw FileError(.denied, "no") }
+        }
+        let model = await live()
+        await model.load("/Daten")
+        await model.move([try file("/Daten/a.txt", model)], to: "/Zweite")
+        await until("the delete was refused") { model.transfers.first?.hasFailed == true }
+        files.before = nil
+        try await files.delete(RemoteFile(name: "a.txt", path: "/Zweite/a.txt", isFolder: false, size: 1, modified: nil))
+        model.retry(try XCTUnwrap(model.transfers.first))
+        await until("moved") { model.transfers.isEmpty }
+        XCTAssertFalse(files.exists("/Daten/a.txt"))
+        XCTAssertEqual(files.data("/Zweite/a.txt"), Data("a".utf8))
+    }
+
     func testMovingGoesOnAfterARefusal() async throws {
         for name in ["a", "b", "c"] { files.put("/" + name, Data(count: 1)) }
         files.put("/Ziel")
@@ -409,6 +429,39 @@ final class FilesModelTests: XCTestCase {
         try await uploading.value
         await until("the other one") { model.transfers.isEmpty && self.files.data("/b.txt") == Data("neu".utf8) }
         XCTAssertEqual(files.data("/a.txt"), Data("fremd".utf8))
+    }
+
+    /// iOS's time was up while a transfer asked: it asks once more when the app is back, and that answer counts.
+    func testAQuestionAfterTheBackgroundIsAskedAnew() async throws {
+        let model = await live()
+        files.before = { [files] operation, path in
+            if operation == .upload, path == "/a.txt", files?.exists("/a.txt") == false { files?.put("/a.txt", Data("fremd".utf8)) }
+        }
+        await model.upload([try staged("a.txt", Data("neu".utf8), model)], to: "/")
+        await until("it asks") { model.conflict != nil }
+        let before = model.conflict?.id
+        model.backgroundExpired()
+        await until("back in the queue") { model.transfers.first?.state == .waiting }
+        XCTAssertNil(model.conflict)
+        model.enterForeground()
+        await until("it asks again") { model.conflict != nil }
+        XCTAssertNotEqual(model.conflict?.id, before)
+        model.answerConflict(.replace)
+        await until("uploaded") { model.transfers.isEmpty }
+        XCTAssertEqual(files.data("/a.txt"), Data("neu".utf8))
+        XCTAssertNil(model.conflict)
+    }
+
+    /// Stopped while iOS's time runs out: it is gone, not back in the queue.
+    func testStoppedWhileGoingBackIntoTheQueue() async throws {
+        files.put("/gross.bin", Data(count: 1000))
+        files.seconds = 5
+        let model = await live()
+        let transfer = try XCTUnwrap(model.fetch([try file("/gross.bin", model)]) { _ in })
+        await until("on its way") { transfer.state == .running }
+        model.backgroundExpired()
+        model.cancel(transfer)
+        await until("gone") { model.transfers.isEmpty }
     }
 
     func testClosingAnswersEveryQuestion() async throws {

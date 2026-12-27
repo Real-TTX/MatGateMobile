@@ -80,7 +80,10 @@ private struct FilesQuestions: ViewModifier {
     @Bindable var pages: FilesPages
     let end: () -> Void
     /// The question on screen: a sheet that goes answers its own, never the next one, which is there already.
-    @State private var asked: UUID?
+    @State private var asked: FilesModel.Conflict?
+    /// The message on screen.
+    @State private var told: FilesModel.Problem?
+    @State private var page = PageLookout()
 
     func body(content: Content) -> some View {
         content
@@ -98,10 +101,17 @@ private struct FilesQuestions: ViewModifier {
                     FileTransfersSheet(model: model)
                 }
             }
-            .sheet(item: Binding(get: { model.conflict }, set: { if $0 == nil, let asked { model.answerConflict(.cancel, to: asked) } })) { conflict in
+            .sheet(item: Binding(get: { asked }, set: { if $0 == nil { leave() } })) { conflict in
                 FileConflictSheet(conflict: conflict) { model.answerConflict($0, forAll: $1, to: conflict.id) }
-                    .onAppear { asked = conflict.id }
             }
+            // one after another, and only when nothing else lies over the page: SwiftUI never shows a question that comes under a message or the share sheet (its
+            // transfer would wait for ever), and a message closes the sheet that is open, which would answer the question
+            .task(id: [model.problem?.id, model.conflict?.id]) {
+                if asked?.id != model.conflict?.id { asked = nil }
+                guard model.problem != nil || model.conflict != nil, await page.isFree() else { return }
+                if let problem = model.problem { told = problem } else { asked = model.conflict }
+            }
+            .background(PageLookout.Controller(lookout: page))
             // a question that comes while a sheet is open would wait below it, unseen
             .onChange(of: model.conflict?.id) { _, id in
                 if id != nil { pages.sheet = nil }
@@ -127,12 +137,25 @@ private struct FilesQuestions: ViewModifier {
             } message: {
                 Text("Files are still on their way.")
             }
-            .alert(Text(verbatim: model.problem?.title ?? ""), isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
+            .alert(Text(verbatim: told?.title ?? ""), isPresented: Binding(get: { told != nil }, set: { if !$0 { heard() } }), presenting: told) { _ in
                 Button("OK", role: .cancel) {}
-            } message: {
-                Text(verbatim: model.problem?.message ?? "")
+            } message: { problem in
+                Text(verbatim: problem.message)
             }
             .background(FilesOut(outgoing: pages.outgoing) { pages.outgoing = nil })
+    }
+
+    /// Another message may have come meanwhile.
+    private func heard() {
+        if model.problem?.id == told?.id { model.problem = nil }
+        told = nil
+    }
+
+    /// The question was put away with the finger.
+    private func leave() {
+        guard let gone = asked else { return }
+        asked = nil
+        model.answerConflict(.cancel, to: gone.id)
     }
 
     private var deleteTitle: Text {

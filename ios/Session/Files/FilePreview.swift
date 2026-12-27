@@ -17,6 +17,36 @@ struct OutgoingFiles: Identifiable {
     let way: Way
 }
 
+/// Whether something lies over the page, whoever presented it: UIKit knows, but does not say when that changes, so it is looked at.
+@MainActor
+final class PageLookout {
+    fileprivate weak var controller: UIViewController?
+
+    /// Waits until the page is free (twice in a row: a message may just be coming); false when the task was cancelled.
+    func isFree() async -> Bool {
+        var looks = 0
+        while looks < 2 {
+            do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return false }
+            looks = controller?.view.window != nil && controller?.presentedViewController == nil ? looks + 1 : 0
+        }
+        return true
+    }
+
+    struct Controller: UIViewControllerRepresentable {
+        let lookout: PageLookout
+
+        func makeUIViewController(context: Context) -> UIViewController {
+            let controller = UIViewController()
+            controller.view.backgroundColor = .clear
+            controller.view.isUserInteractionEnabled = false
+            lookout.controller = controller
+            return controller
+        }
+
+        func updateUIViewController(_ controller: UIViewController, context: Context) {}
+    }
+}
+
 /// Presents the share sheet of iOS, or the choice of a folder of Files, from the page behind it – while something else lies over the page (a name is typed, a file
 /// looked at), as soon as that is gone. UIKit presents it, not `.sheet`: inside a sheet of SwiftUI iOS never says that it was closed (as MatDrive's `ShareSheet`).
 struct FilesOut: UIViewControllerRepresentable {

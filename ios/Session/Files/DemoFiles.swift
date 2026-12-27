@@ -159,7 +159,7 @@ final class MemoryFiles: RemoteFileSystem, @unchecked Sendable {
 
 /// The invented files of `MATGATE_DEMO`, for every file connection of the invented library, and `MATGATE_FILES_DEMO=1`: the browser open at the start
 /// (without a connection in the library). `MATGATE_FILES_SLOW=1`: every file takes eight seconds, its progress shows;
-/// `MATGATE_FILES_PLAIN=1`: a connection without encryption.
+/// `MATGATE_FILES_PLAIN=1`: a connection without encryption; `MATGATE_FILES_ASKS=1`: a message and two questions at once, a message more during the second.
 enum DemoFiles {
     static let atStart = FilesTarget(source: .local(UUID(uuidString: "6d617467-6174-4500-8000-0000000000f0")!), name: "NAS", protocolKind: RemoteProtocol(name: "Sftp"))
 
@@ -170,6 +170,23 @@ enum DemoFiles {
         guard DebugHooks.flag("FILES_DEMO"), !opened else { return }
         opened = true
         files.open(atStart, app: app)
+        guard DebugHooks.flag("FILES_ASKS"), let model = files.model else { return }
+        @Sendable @MainActor func ask(_ name: String) async {
+            let file = RemoteFile(name: name, path: "/" + name, isFolder: false)
+            _ = await model.ask(FilesModel.Conflict(name: name, existing: file, isFolder: false, canReplace: true, several: false))
+        }
+        Task {
+            while model.phase != .live { try? await Task.sleep(nanoseconds: 50_000_000) }
+            model.problem = FilesModel.Problem(title: "Nachricht 1", message: "")
+            Task { await ask("Frage 1") }
+            Task {
+                await ask("Frage 2")
+                model.problem = FilesModel.Problem(title: "Nachricht 3", message: "")
+            }
+            while model.conflict?.name != "Frage 2" { try? await Task.sleep(nanoseconds: 50_000_000) }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            model.problem = FilesModel.Problem(title: "Nachricht 2", message: "")
+        }
     }
 
     /// Every file connection of the invented library and the invented Matgate – not the live targets ("Live …") and not the test Matgate.
