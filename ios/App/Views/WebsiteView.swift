@@ -75,7 +75,7 @@ struct WebsiteView: View {
     /// A wide screen has room for everything in the line of the title; a phone has the arrows at the bottom, where the thumb is.
     @ToolbarContentBuilder
     private var bar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
+        ToolbarItem(placement: .topBarLeading) {
             Button {
                 app.browsing = nil
             } label: {
@@ -88,6 +88,8 @@ struct WebsiteView: View {
         }
         if isOpen {
             if wide {
+                // "Schließen" stands for itself
+                if #available(iOS 26, *) { ToolbarSpacer(.fixed, placement: .topBarLeading) }
                 ToolbarItemGroup(placement: .topBarLeading) {
                     back
                     forward

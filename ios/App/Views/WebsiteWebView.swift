@@ -304,7 +304,8 @@ struct WebsiteWebView: UIViewRepresentable {
                 }
                 guard let login = await own.login(for: origin, failures: challenge.previousFailureCount, tried: tried, page: page.webView?.url.flatMap(WebsiteOrigin.init))
                 else { return (.rejectProtectionSpace, nil) }
-                return (.useCredential, URLCredential(user: login.userName, password: login.password, persistence: .forSession))
+                // (kept by `OwnWebsite` only: WebKit would go on with it after the view closed)
+                return (.useCredential, URLCredential(user: login.userName, password: login.password, persistence: .none))
 
             case NSURLAuthenticationMethodNegotiate:
                 return (.rejectProtectionSpace, nil)

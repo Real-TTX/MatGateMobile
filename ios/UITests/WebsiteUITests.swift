@@ -134,6 +134,7 @@ final class WebsiteUITests: XCTestCase {
         // nothing over another, and on the iPad one line
         let (close, back, reload) = (item("closeBrowser").frame, item("websiteBack").frame, item("reloadWebsite").frame)
         XCTAssertFalse(close.intersects(back))
+        if isPad { XCTAssertLessThan(close.maxX, back.minX, "closing is first") }
         XCTAssertFalse(item("websiteAddress").frame.intersects(item("websiteMenu").frame))
         if isPad { XCTAssertEqual(close.midY, back.midY, accuracy: 4) } else { XCTAssertGreaterThan(back.minY, close.maxY + 200) }
         XCTAssertEqual(back.midY, reload.midY, accuracy: 4)
@@ -189,11 +190,16 @@ final class WebsiteUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Dateien auswählen"].firstMatch.waitForExistence(timeout: 10) || app.buttons["Datei auswählen"].firstMatch.exists, app.debugDescription)
         shot("upload")
         app.buttons["Fotomediathek"].firstMatch.tap()
-        let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Foto'")).firstMatch
+        let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 20), app.debugDescription)
         photo.tap()
         shot("upload-picked")
-        for name in ["Fertig", "Hinzufügen"] where app.buttons[name].firstMatch.exists && app.buttons[name].firstMatch.isHittable { app.buttons[name].firstMatch.tap(); break }
+        // the iPad wants it confirmed
+        let confirm = app.buttons["Fertig"].firstMatch
+        if confirm.waitForExistence(timeout: 5) {
+            sleep(2)
+            confirm.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
         XCTAssertTrue(app.webViews.buttons["Hochladen"].waitForExistence(timeout: 10))
         sleep(2)
         app.webViews.buttons["Hochladen"].tap()
@@ -285,6 +291,13 @@ final class WebsiteUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Die Anmeldung wurde abgelehnt'")).firstMatch.waitForExistence(timeout: 20), "asked again\n" + app.debugDescription)
         shot("sign-in-refused")
         sleep(70)
+        signIn(nil, password)
+        expect("Port 14884")
+        link("Seite zwei")
+        expect("Die zweite Seite")
+        XCTAssertFalse(app.secureTextFields["credentialPassword"].exists, "once while it is open")
+        item("closeBrowser").tap()
+        open("Live Digest")
         signIn(nil, password, remember: true)
         expect("Port 14884")
         item("closeBrowser").tap()
