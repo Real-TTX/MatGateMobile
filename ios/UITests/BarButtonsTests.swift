@@ -299,6 +299,27 @@ final class BarButtonsTests: XCTestCase {
         check("the card closes") { !self.item("clipboardPanel").exists }
     }
 
+    /// A picture copied in another app and one touch on the bar's paste button (27.12.2026: from WhatsApp nothing happened) – what lies there is only a JPEG.
+    func testThePasteButtonTakesAPicture() {
+        open("beside", .portrait)
+        let jpeg = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 200)).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 320, height: 200))
+        }.jpegData(compressionQuality: 0.9)!
+        UIPasteboard.general.setData(jpeg, forPasteboardType: "public.jpeg")
+        sleep(1)
+        let history = number("history")
+        item("bar.paste").tap()
+        check("the picture is pasted, and said") { self.item("bar.said").exists }
+        shot("paste-picture")
+        XCTAssertEqual(number("history"), history, "no text went")
+        // and text as before
+        UIPasteboard.general.string = "danach ein Text"
+        sleep(3)
+        item("bar.paste").tap()
+        check("text still goes") { self.number("history") == history + 1 }
+    }
+
     /// The way back: a picture, a photo as a file, documents – what the invented desktop copies after each text it gets.
     func testWhatWasCopiedOnTheComputer() {
         open("beside", .portrait, more: ["MATGATE_DEMO_COPIES": "1"])

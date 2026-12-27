@@ -680,6 +680,31 @@ final class SessionModel: Identifiable, ScreenHost {
         }
     }
 
+    /// A copied picture can be pasted: as a picture, or as a file where only files go.
+    var canPastePictures: Bool { canSendPictures || canSendFiles }
+
+    /// What this device's clipboard handed over (the bar's paste button, ⌘V) onto the computer's and Strg+V there. The word for the person: a picture shows
+    /// nothing by itself while it is on its way.
+    func paste(_ providers: [NSItemProvider]) async -> String? {
+        let found = await ClipboardSource.pasted(providers, pictures: canPastePictures, textFirst: true)
+        if let text = found.text {
+            pasteOrType(text)
+            return nil
+        }
+        guard let image = found.image else { return providers.isEmpty ? nil : String(localized: "This cannot be pasted here.") }
+        // beside the picture of the session: a photo takes a moment
+        guard let picture = await Task.detached(priority: .userInitiated, operation: { ClipboardSource.picture(image) }).value else {
+            return String(localized: "This cannot be pasted here.")
+        }
+        guard phase == .live, canPastePictures else { return String(localized: "The session is not connected. Paste again.") }
+        if canSendPictures {
+            sendClipboard(picture: picture, paste: true)
+        } else {
+            sendClipboard(files: [ClipboardSource.file(picture: picture)], paste: true)
+        }
+        return String(localized: "Pasting the picture …")
+    }
+
     /// "Als Tastendrücke eintippen": the text as typing, for a place where pasting does not work (a sign-in screen): a line break is Enter, a tab
     /// is Tab, everything else goes as text, which every engine turns into keys.
     func typeText(_ text: String) {
