@@ -24,7 +24,7 @@ sources (`gh api`, the web): ✔ checked, ⚠ still open.
 | `MatgateScreen` (step 6) | **built**: the screen socket, live against the throwaway ("Test RDP" picture and input, "Test RDP ohne Passwort" asks once) |
 | App (step 7) | **built**: library, tree, accounts, sign-in, views; the device sign-in **live** against the throwaway (`MatgateSignInTests`, `LiveMatgateAPITests`, 11.12.2026) |
 | Session (step 8) | **built**: `SessionModel` (credentials, trust on first use, reconnect, background), `RenderView` (Metal, CoreGraphics fallback), touch/keyboard/mouse input, the key bar, iPad tabs and windows; UI tests live against TigerVNC, xrdp and Matgate ("Test VNC", "Test RDP"). Not checked by a test or on a device yet: a hardware keyboard, mouse and trackpad, ⌘V, a session in a second window, the CoreGraphics path |
-| SSH (section 16) | **built** on `feature/matgate-ssh` (11.12.2026): `MatSSH` (SwiftNIO SSH: host key on first use, password, Ed25519/ECDSA keys with passphrases, PTY, resize) and the terminal (SwiftTerm, key bar, phone and iPad); live against the throwaway SSH server :14854. **SSH through Matgate** (D7, user 11.12.2026 "SSH über Matgate auch einbauen"): built on `feature/matgate-ssh-via-matgate` with Matgate's `/app/api/ssh/{id}/terminal` (Matgate branch `feature/app-ssh`, 0.75.0) – section 16 |
+| SSH (section 16) | **built** on `feature/matgate-ssh` (11.12.2026): `MatSSH` (SwiftNIO SSH: host key on first use, password, Ed25519/ECDSA/RSA keys with passphrases, PTY, resize) and the terminal (SwiftTerm, key bar, phone and iPad); live against the throwaway SSH server :14854. **SSH through Matgate** (D7, user 11.12.2026 "SSH über Matgate auch einbauen"): built on `feature/matgate-ssh-via-matgate` with Matgate's `/app/api/ssh/{id}/terminal` (Matgate branch `feature/app-ssh`, 0.75.0) – section 16 |
 
 ---
 
@@ -557,7 +557,7 @@ Lanes run in parallel, each with an adversarial review. Every check runs headles
 - **Clipboard and audio**: pictures and files; sound on by default (RDP rdpsnd, Matgate PCM) once tested live.
 - **iPad extras**: a scene for an external display, pointer lock, Bonjour discovery. **Input**: dictation (UITextInput diffing).
 - **Library**: Matgate write-back and "Übernehmen", ThixCloud `gate` sync, `.rdp` / `.thixgate.json` import. Touch settings and key bar from Matgate.
-- **SSH** (section 16): RSA keys, keyboard-interactive, port forwarding. **Release**: CI build of MatGate, the App Review demo mode.
+- **SSH** (section 16): keyboard-interactive, port forwarding. **Release**: CI build of MatGate, the App Review demo mode.
 
 ---
 
@@ -648,7 +648,7 @@ The user asked on 11.12.2026: "Und baust du kurzfristig noch SSH ein?" Built on 
 connection** (stored on this device, no Matgate). **SSH through Matgate** followed the same day (below): the terminal runs on Matgate, as in its browser.
 
 **Libraries** (checked 11.12.2026, licences in Settings › Lizenzen, `Resources/ThirdPartyNotices.txt`):
-- **SwiftNIO SSH 0.15.4** (Apache 2.0, `exact`) with SwiftNIO 2.x, **NIO Transport Services** 1.28 (Network.framework – the same transport as the
+- **SwiftNIO SSH 0.15.4** (Apache 2.0; since 27.12.2026 our copy with RSA in `ios/Packages/swift-nio-ssh`, its `MATGATE.md`) with SwiftNIO 2.x, **NIO Transport Services** 1.28 (Network.framework – the same transport as the
   other engines, no BSD sockets) and their dependencies (swift-crypto, which on Apple platforms is CryptoKit; atomics, collections, system, asn1 –
   all Apache 2.0). In `ios/Packages/MatRemote` as its own product **`MatSSH`**, so only it pulls in SwiftNIO; `swift test` on the Mac as the other engines.
 - **SwiftTerm 1.10.1** (MIT, `exactVersion` in `project.yml`): the emulator (xterm-256color, colours, UTF-8, bracketed paste, OSC 52, mouse
@@ -657,10 +657,18 @@ connection** (stored on this device, no Matgate). **SSH through Matgate** follow
 - Not taken: Citadel (MIT, builds on a personal fork of swift-nio-ssh 0.3), libssh2/NMSSH (C, OpenSSL to cross-build).
 
 **What SwiftNIO SSH can and cannot** (and so MatGate): key exchange curve25519/ECDH, AES-GCM, host keys Ed25519 and ECDSA (servers have one of
-them besides RSA); user keys **Ed25519 and ECDSA only** – SwiftNIO SSH has no RSA signatures and no API for other key types, so an RSA key is refused
-with a sentence and the password is asked instead; **no keyboard-interactive** (a server with only that, e.g. a PAM one-time code, cannot be
-signed in to – the session says so); no agent, no port forwarding (SFTP: section 19). Deferred: RSA keys (a fork, or SwiftNIO SSH growing custom key
-types), keyboard-interactive, an upload from the terminal (Matgate's has a paste-a-file one), port forwarding, mosh-like roaming.
+them besides RSA) and, in our copy, RSA; user keys Ed25519, ECDSA and RSA (below); **no keyboard-interactive** (a server with only that, e.g. a PAM one-time code, cannot be
+signed in to – the session says so); no agent, no port forwarding (SFTP: section 19). No AES-GCM, no connection (a Dropbear of Alpine has none, checked 27.12.2026). Deferred:
+keyboard-interactive, an upload from the terminal (Matgate's has a paste-a-file one), port forwarding, mosh-like roaming.
+
+**RSA** (27.12.2026, branch `feature/rsa`; the owner: websites, RSA keys and SMB 3 for connections on the device). Upstream has neither RSA nor an API for keys of
+one's own (0.15.5, `main`), so `ios/Packages/swift-nio-ssh` is a copy of 0.15.4 with it; its `MATGATE.md` lists the changes and how to update.
+- Signatures `rsa-sha2-512` and `rsa-sha2-256` (RFC 8332), never SHA-1; 2048 to 8192 bits; the mathematics is Security.framework's.
+- **User keys** (`RSAKeyFile`): OpenSSH's format (with a passphrase too), PKCS#1, PKCS#8; the numbers are tried with one signature on reading. The client sends
+  `ext-info-c`; the server's `server-sig-algs` chooses the algorithm, without it 512 and then 256 are tried (two refusals at the server for a key it does not
+  know). An older OpenSSH (seen with 7.7) told to take `rsa-sha2-256` only still names both: the key is refused there, as with `ssh` itself.
+- **Host keys**: RSA is offered after Ed25519 and ECDSA, so a server known by one of these shows the same one as before. Checked: the numbers' form, the size, an odd
+  exponent of 3 to 32 bits, the algorithm agreed on in the signature. An OpenSSH before 7.2 with an RSA host key alone cannot be reached.
 
 **The engine** (`ios/Packages/MatRemote/Sources/MatSSH`, our own – no C# to port; Matgate's `EndpointMapping.Ssh.cs` is the reference of behaviour):
 - `SSHTerminal` (`connect(host:columns:rows:)`, `run() -> EndReason`, `send`, `resize`, `close`, `onOutput`): `NIOTSConnectionBootstrap`
@@ -677,8 +685,8 @@ types), keyboard-interactive, an upload from the terminal (Matgate's has a paste
   `ssh-keygen -lf` shows on the server; the tests compare with `ssh-keygen`). Asked through `SSHHost.trust` before the sign-in.
 - **Key files** (`SSHPrivateKey`): OpenSSH (`openssh-key-v1`, `ssh-keygen`'s default) without and with a passphrase – `bcrypt_pbkdf` ported from
   OpenBSD (`BcryptPBKDF`, Blowfish's tables generated from π: `BlowfishConstants.swift`; the reference vector of Blowfish in the tests) and AES
-  128/192/256 CTR/CBC through CommonCrypto; PKCS#8 (`BEGIN PRIVATE KEY`, Ed25519 and ECDSA) and SEC1 (`BEGIN EC PRIVATE KEY`, parsed by hand); CRLF
-  and indentation are fine. RSA/DSA → `unsupportedType`, an encrypted PKCS#8 or PEM → `unsupportedCipher`.
+  128/192/256 CTR/CBC through CommonCrypto; PKCS#8 (`BEGIN PRIVATE KEY`), SEC1 (`BEGIN EC PRIVATE KEY`, parsed by hand) and PKCS#1 (`BEGIN RSA PRIVATE KEY`); CRLF
+  and indentation are fine. DSA → `unsupportedType`, an RSA key of another size → `rsaSize`, an encrypted PKCS#8 or PEM → `unsupportedCipher`.
 
 **The app** (`ios/`):
 - `RemoteProtocol.ssh` (ThixGate's "Ssh", number 2; `isTerminal`); `LibraryRules.normalize` keeps `KeyFile` on an SSH connection (it is the NAME of
@@ -689,7 +697,7 @@ types), keyboard-interactive, an upload from the terminal (Matgate's has a paste
 - **Known hosts**: the same `known-hosts.json`, an SSH host key under `ssh://host:port` (a key is no certificate; one server may have both);
   Settings › Zertifikate shows it as "SHA256:…" (`KnownHosts.display(key:sha256:)`), the algorithm as the subject ("Ed25519").
 - **Form** (`ConnectionForm`): RDP | VNC | SSH; for SSH user, password + "Im Schlüsselbund speichern", the section **Schlüssel** – "Schlüsseldatei
-  importieren" (`fileImporter`, ≤ 64 KB), "Einfügen" (`PasteButton`: no question of iOS), "Schlüssel entfernen"; a public key, rubbish or an RSA key
+  importieren" (`fileImporter`, ≤ 64 KB), "Einfügen" (`PasteButton`: no question of iOS), "Schlüssel entfernen"; a public key, rubbish or an RSA key that is too short
   is said at once (`keyProblem`); ThixGate's path of a key not on this device is shown with a hint. No quality/resolution for SSH.
 - **Session** (`Session/TerminalModel.swift`, `TerminalSessionView.swift`, `DemoTerminal.swift`; `SessionModel`/`SessionView` only got a branch):
   `SessionManager` keeps a `TerminalModel` per SSH target beside the desktop models (`terminal(_:)`; the same `sessions`, soft caps, background).
@@ -719,11 +727,13 @@ types), keyboard-interactive, an upload from the terminal (Matgate's has a paste
 **Tests** (11.12.2026, all green):
 - `MatSSHTests` (`MAC_PKG_DIR=Development/MatRemote-ssh scripts/mac-package.sh MatRemote test --filter MatSSHTests`): `SSHKeyTests` – keys made
   by `ssh-keygen` of the Mac each run (Ed25519 with and without passphrase, the ciphers aes128-ctr/aes192-ctr/aes256-cbc, ECDSA 256/384/521,
-  PKCS#8 and SEC1 rewritten by `ssh-keygen -p -m`, Ed25519 PKCS#8 as OpenSSL writes it, RSA and rubbish refused, CRLF), fingerprints against
+  PKCS#8 and SEC1 rewritten by `ssh-keygen -p -m`, Ed25519 PKCS#8 as OpenSSL writes it, RSA in every size and format, with wrong numbers and too short, rubbish refused, CRLF), fingerprints against
   `ssh-keygen -l`, Blowfish's reference vector; `LiveSSHTests` (below): password, host key, shell, `stty size` 30×100 → resize → 40×132, UTF-8,
   `exit 3`; a wrong password asked again, cancel; a stored wrong one + three refusals = logon failure (no two-minute wait); a refused host key ends
-  before the sign-in; no user name stored; keys Ed25519/P-256/P-521, Ed25519 and P-384 with a passphrase (a wrong one first), a stored passphrase,
-  an RSA key falling back to the password; port 1 = network.
+  before the sign-in; no user name stored; keys Ed25519/P-256/P-521, Ed25519 and P-384 with a passphrase (a wrong one first), a stored passphrase;
+  port 1 = network. `LiveRSATests` (`MATGATE_LIVE_RSA` = the host, `_PASSWORD`, `_KEYS` = the folder of the test keys on the Mac; 27.12.2026, throwaway servers on
+  ve-docker-2 :14886–14894): keys of 2048 to 8192 bits, with a passphrase, PKCS#1 and PKCS#8, servers that take `rsa-sha2-256` only, RSA host keys alone,
+  OpenSSH 10.3 and 7.7, each with the terminal and SFTP; the password after an unknown key and with OpenSSH 6.8 (SHA-1 only); a host key of 1024 bits refused.
 - App: `TerminalModelTests` (a fake backend: the request from the vault, the demo, typing and resize, the password sheet – saved only when asked,
   reused by "Neu verbinden" with its line –, passphrase and password remembered, cancel, the host key unknown → trusted under `ssh://` → known,
   changed → warning → cancel = `certificateRejected`, background, the manager, OSC 52, the end texts, a Matgate SSH entry not opened, `normalize`

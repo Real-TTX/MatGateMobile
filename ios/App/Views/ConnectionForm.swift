@@ -331,7 +331,7 @@ struct ConnectionForm: View {
             if !hasKey && !draft.keyFile.isEmpty {
                 Text("The key is not on this device yet. Import it here.")
             } else {
-                Text("Ed25519 or ECDSA; the key stays on this device.")
+                Text("Ed25519, ECDSA or RSA; the key stays on this device.")
             }
         }
     }
@@ -340,7 +340,7 @@ struct ConnectionForm: View {
         takeKey(KeyText.read(url) ?? "", name: url.lastPathComponent)
     }
 
-    /// A key from a file or the clipboard: checked (a public key, an RSA key, rubbish are said), kept when saving.
+    /// A key from a file or the clipboard: checked (a public key, a DSA key, rubbish are said), kept when saving.
     private func takeKey(_ text: String, name: String) {
         let answer = KeyText.forDevice(text)
         keyProblem = answer.problem

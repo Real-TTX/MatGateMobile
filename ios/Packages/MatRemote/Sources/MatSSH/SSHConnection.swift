@@ -219,6 +219,9 @@ final class SSHConnection: @unchecked Sendable {
             if case ChannelError.connectTimeout = error { return "\(host):\(port) did not answer." }
             return "\(host):\(port) could not be reached."
         }
+        // the host key: a key of the person was looked at before (`SSHPrivateKey`)
+        if case NIOSSHRSAKeyError.size(let bits) = error { return "The server's RSA key has \(bits) bits; 2048 to 8192 are supported." }
+        if error is NIOSSHRSAKeyError { return "The server's RSA key is damaged." }
         if let ssh = error as? NIOSSHError {
             return "SSH: \(ssh)"
         }
@@ -384,7 +387,7 @@ final class SignIn: NIOSSHClientUserAuthenticationDelegate, @unchecked Sendable 
             } catch SSHPrivateKey.ParseError.wrongPassphrase {
                 failed = true
             } catch {
-                // a key that cannot be used (RSA, damaged): the password may still do
+                // a key that cannot be used (DSA, too short, damaged): the password may still do
                 lock.withLock { if _refusal == nil { _refusal = SSHTerminal.keyProblem(error) } }
                 return nil
             }

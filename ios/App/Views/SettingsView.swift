@@ -225,7 +225,7 @@ struct LicencesView: View {
         Form {
             Section {
                 Text("The engines of MatGate (RDP and VNC) are Swift ports of Mat.Remote, the engine of the MatGate server (MIT licence, same maker). VNC's DES is the MatGate server's VncDes, written from the standard (FIPS 46-3).")
-                Text("TLS, the network and the cryptography of the sign-ins are those of iOS. The terminal (SSH) uses SwiftNIO SSH (Apache 2.0, its cryptography is CryptoKit of iOS) and SwiftTerm (MIT).")
+                Text("TLS, the network and the cryptography of the sign-ins are those of iOS. The terminal (SSH) uses SwiftNIO SSH (Apache 2.0, with RSA keys added by MatGate; its cryptography is that of iOS) and SwiftTerm (MIT).")
             } header: {
                 Text("MatGate")
             }

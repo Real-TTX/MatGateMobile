@@ -146,7 +146,9 @@ extension SSHTerminal {
     public static func keyProblem(_ error: Error) -> String {
         switch error as? SSHPrivateKey.ParseError {
         case .unsupportedType(let type)?:
-            return "\(type) keys are not supported yet; use an Ed25519 or ECDSA key."
+            return "\(type) keys are not supported; use an Ed25519, ECDSA or RSA key."
+        case .rsaSize(let bits)?:
+            return "The RSA key has \(bits) bits; 2048 to 8192 are supported."
         case .unsupportedCipher(let cipher)?:
             return "The key file is encrypted with \(cipher), which is not supported."
         case .notAKey?:

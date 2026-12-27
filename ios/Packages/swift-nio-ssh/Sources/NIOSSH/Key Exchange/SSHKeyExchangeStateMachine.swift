@@ -129,7 +129,9 @@ struct SSHKeyExchangeStateMachine {
 
         return .init(
             cookie: rng.randomCookie(allocator: self.allocator),
-            keyExchangeAlgorithms: Self.supportedKeyExchangeAlgorithms,
+            // MatGate: "ext-info-c" (RFC 8308) in a client's first key exchange, so that the server says which signatures it takes
+            keyExchangeAlgorithms: Self.supportedKeyExchangeAlgorithms
+                + (self.role.isClient && self.previousSessionIdentifier == nil ? ["ext-info-c"] : []),
             serverHostKeyAlgorithms: self.supportedHostKeyAlgorithms,
             encryptionAlgorithmsClientToServer: encryptionAlgorithms,
             encryptionAlgorithmsServerToClient: encryptionAlgorithms,
@@ -289,7 +291,9 @@ struct SSHKeyExchangeStateMachine {
         case .keyExchangeInitSent(exchange: var exchanger, let negotiated):
             switch self.role {
             case .client:
-                guard message.hostKey.keyPrefix.elementsEqual(negotiated.negotiatedHostKeyAlgorithm.utf8) else {
+                // MatGate: matches(…) instead of comparing the prefix, for RSA
+                guard message.hostKey.matches(negotiated: negotiated.negotiatedHostKeyAlgorithm, signature: message.signature)
+                else {
                     throw NIOSSHError.invalidHostKeyForKeyExchange(
                         expected: negotiated.negotiatedHostKeyAlgorithm,
                         got: message.hostKey.keyPrefix
@@ -603,6 +607,8 @@ extension SSHKeyExchangeStateMachine {
     /// All known host key algorithms.
     static let supportedServerHostKeyAlgorithms: [Substring] = [
         "ssh-ed25519", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp521",
+        // MatGate: RSA last, so that a server known by one of the others keeps showing that one
+        "rsa-sha2-512", "rsa-sha2-256",
     ]
 }
 
@@ -626,7 +632,9 @@ extension SSHKeyExchangeStateMachine {
         func negotiatedHostKey(_ keys: [NIOSSHPrivateKey]) -> NIOSSHPrivateKey {
             // This force-unwrap is safe: to fail to obtain it is a programming error, as we must have negotiated
             // the host key algorithm.
+            // MatGate: an RSA key signs with the algorithm agreed on
             keys.first { $0.hostKeyAlgorithms.contains(self.negotiatedHostKeyAlgorithm) }!
+                .signing(with: RSASignatureAlgorithm(rawValue: String(self.negotiatedHostKeyAlgorithm)))
         }
     }
 

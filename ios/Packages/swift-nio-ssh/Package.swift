@@ -13,25 +13,15 @@
 //
 //===----------------------------------------------------------------------===//
 
+// MatGate: changed – only the library and the tests of what MatGate added (RSA); see MATGATE.md.
+
 import PackageDescription
-
-let strictConcurrencyDevelopment = false
-
-var swiftSettings: [SwiftSetting] = []
-
-if strictConcurrencyDevelopment {
-    // -warnings-as-errors here is a workaround so that IDE-based development can
-    // get tripped up on -require-explicit-sendable.
-    swiftSettings.append(.unsafeFlags(["-Xfrontend", "-require-explicit-sendable", "-warnings-as-errors"]))
-}
 
 let package = Package(
     name: "swift-nio-ssh",
     platforms: [
         .macOS(.v10_15),
         .iOS(.v13),
-        .watchOS(.v6),
-        .tvOS(.v13),
     ],
     products: [
         .library(name: "NIOSSH", targets: ["NIOSSH"])
@@ -51,38 +41,7 @@ let package = Package(
                 .product(name: "Crypto", package: "swift-crypto"),
                 .product(name: "Atomics", package: "swift-atomics"),
             ],
-            swiftSettings: swiftSettings
-        ),
-        .executableTarget(
-            name: "NIOSSHClient",
-            dependencies: [
-                "NIOSSH",
-                .product(name: "NIOCore", package: "swift-nio"),
-                .product(name: "NIOPosix", package: "swift-nio"),
-                .product(name: "NIOConcurrencyHelpers", package: "swift-nio"),
-            ],
-            swiftSettings: swiftSettings
-        ),
-        .executableTarget(
-            name: "NIOSSHServer",
-            dependencies: [
-                "NIOSSH",
-                .product(name: "NIOCore", package: "swift-nio"),
-                .product(name: "NIOPosix", package: "swift-nio"),
-                .product(name: "NIOFoundationCompat", package: "swift-nio"),
-                .product(name: "Crypto", package: "swift-crypto"),
-            ],
-            swiftSettings: swiftSettings
-        ),
-        .executableTarget(
-            name: "NIOSSHPerformanceTester",
-            dependencies: [
-                "NIOSSH",
-                .product(name: "NIOCore", package: "swift-nio"),
-                .product(name: "NIOEmbedded", package: "swift-nio"),
-                .product(name: "Crypto", package: "swift-crypto"),
-            ],
-            swiftSettings: swiftSettings
+            swiftSettings: [.enableUpcomingFeature("MemberImportVisibility")]
         ),
         .testTarget(
             name: "NIOSSHTests",
@@ -91,24 +50,9 @@ let package = Package(
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOEmbedded", package: "swift-nio"),
                 .product(name: "NIOFoundationCompat", package: "swift-nio"),
+                .product(name: "Crypto", package: "swift-crypto"),
             ],
-            swiftSettings: swiftSettings
+            swiftSettings: [.enableUpcomingFeature("MemberImportVisibility")]
         ),
     ]
 )
-
-// ---    STANDARD CROSS-REPO SETTINGS DO NOT EDIT   --- //
-for target in package.targets {
-    switch target.type {
-    case .regular, .test, .executable:
-        var settings = target.swiftSettings ?? []
-        // https://github.com/swiftlang/swift-evolution/blob/main/proposals/0444-member-import-visibility.md
-        settings.append(.enableUpcomingFeature("MemberImportVisibility"))
-        target.swiftSettings = settings
-    case .macro, .plugin, .system, .binary:
-        ()  // not applicable
-    @unknown default:
-        ()  // we don't know what to do here, do nothing
-    }
-}
-// --- END: STANDARD CROSS-REPO SETTINGS DO NOT EDIT --- //

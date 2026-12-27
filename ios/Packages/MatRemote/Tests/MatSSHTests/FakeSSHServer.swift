@@ -15,7 +15,8 @@ final class FakeSSHServer: @unchecked Sendable {
     private var listener: Channel?
     private var children: [Channel] = []
     private var _password = "right"
-    private var _key = NIOSSHPrivateKey(ed25519Key: Curve25519.Signing.PrivateKey())
+    private var _keys = [NIOSSHPrivateKey(ed25519Key: Curve25519.Signing.PrivateKey())]
+    private var _userKey: NIOSSHPublicKey?
     private var _connections = 0
     private var _passwordsSeen: [String] = []
     /// The subsystem is refused / answers this instead of SFTP.
@@ -31,18 +32,21 @@ final class FakeSSHServer: @unchecked Sendable {
     var connections: Int { lock.withLock { _connections } }
     var passwordsSeen: [String] { lock.withLock { _passwordsSeen } }
     fileprivate func seen(_ password: String) -> Bool { lock.withLock { _passwordsSeen.append(password); return password == _password } }
-    func newHostKey() { lock.withLock { _key = NIOSSHPrivateKey(ed25519Key: Curve25519.Signing.PrivateKey()) } }
+    func newHostKey() { hostKeys = [NIOSSHPrivateKey(ed25519Key: Curve25519.Signing.PrivateKey())] }
+    var hostKeys: [NIOSSHPrivateKey] { get { lock.withLock { _keys } } set { lock.withLock { _keys = newValue } } }
+    /// A key that signs in besides the password.
+    var userKey: NIOSSHPublicKey? { get { lock.withLock { _userKey } } set { lock.withLock { _userKey = newValue } } }
 
     func start() async throws {
         let listener = try await NIOTSListenerBootstrap(group: NIOTSEventLoopGroup.singleton)
             .childChannelInitializer { channel in
-                let key = self.lock.withLock { () -> NIOSSHPrivateKey in
+                let keys = self.lock.withLock { () -> [NIOSSHPrivateKey] in
                     self._connections += 1
                     self.children.append(channel)
-                    return self._key
+                    return self._keys
                 }
                 return channel.eventLoop.makeCompletedFuture {
-                    let ssh = NIOSSHHandler(role: .server(.init(hostKeys: [key], userAuthDelegate: FakeSignIn(server: self))), allocator: channel.allocator) { child, _ in
+                    let ssh = NIOSSHHandler(role: .server(.init(hostKeys: keys, userAuthDelegate: FakeSignIn(server: self))), allocator: channel.allocator) { child, _ in
                         child.setOption(ChannelOptions.allowRemoteHalfClosure, value: true).flatMap {
                             child.eventLoop.makeCompletedFuture { try child.pipeline.syncOperations.addHandler(FakeSession(server: self)) }
                         }
@@ -73,10 +77,11 @@ final class FakeSSHServer: @unchecked Sendable {
 private final class FakeSignIn: NIOSSHServerUserAuthenticationDelegate {
     let server: FakeSSHServer
     init(server: FakeSSHServer) { self.server = server }
-    var supportedAuthenticationMethods: NIOSSHAvailableUserAuthenticationMethods { .password }
+    var supportedAuthenticationMethods: NIOSSHAvailableUserAuthenticationMethods { server.userKey == nil ? .password : [.publicKey, .password] }
 
     func requestReceived(request: NIOSSHUserAuthenticationRequest, responsePromise: EventLoopPromise<NIOSSHUserAuthenticationOutcome>) {
         server.signingIn?()
+        if case .publicKey(let given) = request.request { return responsePromise.succeed(given.publicKey == server.userKey ? .success : .failure) }
         guard case .password(let given) = request.request, server.seen(given.password) else { return responsePromise.succeed(.failure) }
         responsePromise.succeed(.success)
     }

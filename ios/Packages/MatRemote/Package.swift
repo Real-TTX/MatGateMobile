@@ -8,7 +8,7 @@ import PackageDescription
 //   MatRDP         RDP (MS-RDPBCGR): X.224, TLS, NLA (CredSSP + NTLMv2), MCS, the bitmaps and orders, the channels (clipboard, display control, sound)
 //   MatVNC         VNC (RFB 3.3–3.8): VNC auth, Apple Remote Desktop, VeNCrypt, Tight/ZRLE/Hextile/RRE/CopyRect/Raw, extended clipboard
 //   MatgateScreen  a session on Matgate (/app/api/screen/{id}): Matgate's engine runs there, the picture comes as zlib tiles
-//   MatSSH         an SSH terminal (SwiftNIO SSH, Apache 2.0, over Network.framework): host key on first use, password and keys (Ed25519, ECDSA;
+//   MatSSH         an SSH terminal (SwiftNIO SSH, Apache 2.0, over Network.framework): host key on first use, password and keys (Ed25519, ECDSA, RSA;
 //                  OpenSSH files with bcrypt passphrases), a PTY and a shell – its own product: only it pulls in SwiftNIO; and SFTP over the same sign-in
 //   MatFiles       the files of a server (RemoteFileSystem): the contract, FTP and WebDAV
 //   MatSMB         the same for SMB 2/3 on SMBClient (MIT) – its own product: only it pulls that in
@@ -22,7 +22,8 @@ let package = Package(
         .library(name: "MatSMB", targets: ["MatSMB"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/apple/swift-nio-ssh.git", exact: "0.15.4"),
+        // SwiftNIO SSH 0.15.4 with RSA added by MatGate (its MATGATE.md)
+        .package(path: "../swift-nio-ssh"),
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.81.0"),
         .package(url: "https://github.com/apple/swift-nio-transport-services.git", from: "1.28.0"),
         // main of April 2026, the commit MatPhoto and MatPaper use too

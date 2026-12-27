@@ -359,6 +359,8 @@ extension NIOSSHCertifiedPublicKey {
             return Self.p384KeyPrefix
         case .ecdsaP521:
             return Self.p521KeyPrefix
+        case .rsa:  // MatGate: none is ever read (baseKeyPrefixForKeyPrefix), MatGate makes none
+            preconditionFailure("certificates of RSA keys are not supported")
         case .certified:
             preconditionFailure("base key cannot be certified")
         }

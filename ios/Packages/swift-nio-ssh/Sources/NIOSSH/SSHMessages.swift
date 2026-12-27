@@ -29,6 +29,7 @@ enum SSHMessage: Equatable {
     case debug(DebugMessage)
     case serviceRequest(ServiceRequestMessage)
     case serviceAccept(ServiceAcceptMessage)
+    case extInfo(ExtInfoMessage)  // MatGate: RFC 8308
     case keyExchange(KeyExchangeMessage)
     case keyExchangeInit(KeyExchangeECDHInitMessage)
     case keyExchangeReply(KeyExchangeECDHReplyMessage)
@@ -402,6 +403,11 @@ extension ByteBuffer {
                     return nil
                 }
                 return .serviceAccept(message)
+            case SSHMessage.ExtInfoMessage.id:  // MatGate: RFC 8308
+                guard let message = self.readExtInfoMessage() else {
+                    return nil
+                }
+                return .extInfo(message)
             case SSHMessage.KeyExchangeMessage.id:
                 guard let message = self.readKeyExchangeMessage() else {
                     return nil
@@ -709,6 +715,18 @@ extension ByteBuffer {
                     } else {
                         method = .publicKey(.known(key: publicKey, signature: nil))
                     }
+                } else if expectSignature, let algorithm = RSASignatureAlgorithm(name: algorithmName.readableBytesView) {
+                    // MatGate: RSA – the algorithm is the signature's, the key is "ssh-rsa". (Asking without a signature is answered as an
+                    // unknown algorithm: only the tests of MatGate are a server.)
+                    guard let publicKey = try keyBytes.readSSHHostKey(), var signatureBytes = self.readSSHString(),
+                        let signature = try signatureBytes.readSSHSignature()
+                    else {
+                        return nil
+                    }
+                    guard publicKey.isRSA, signature.rsaAlgorithm == algorithm else {
+                        throw NIOSSHError.invalidSSHMessage(reason: "algorithm and key mismatch in user auth request")
+                    }
+                    method = .publicKey(.known(key: publicKey, signature: signature))
                 } else {
                     // This is not an algorithm we know. Consume the signature if we're expecting it.
                     if expectSignature {
@@ -1201,6 +1219,9 @@ extension ByteBuffer {
         case .serviceAccept(let message):
             writtenBytes += self.writeInteger(SSHMessage.ServiceAcceptMessage.id)
             writtenBytes += self.writeServiceAcceptMessage(message)
+        case .extInfo(let message):  // MatGate: RFC 8308
+            writtenBytes += self.writeInteger(SSHMessage.ExtInfoMessage.id)
+            writtenBytes += self.writeExtInfoMessage(message)
         case .keyExchange(let message):
             writtenBytes += self.writeInteger(SSHMessage.KeyExchangeMessage.id)
             writtenBytes += self.writeKeyExchangeMessage(message)
@@ -1373,7 +1394,7 @@ extension ByteBuffer {
         case .publicKey(.known(key: let key, signature: let signature)):
             writtenBytes += self.writeSSHString("publickey".utf8)
             writtenBytes += self.writeSSHBoolean(signature != nil)
-            writtenBytes += self.writeSSHString(key.keyPrefix)
+            writtenBytes += self.writeSSHString(signature?.rsaAlgorithm?.rawValue.utf8 ?? key.keyPrefix)  // MatGate: RSA
             writtenBytes += self.writeCompositeSSHString { buffer in
                 buffer.writeSSHHostKey(key)
             }

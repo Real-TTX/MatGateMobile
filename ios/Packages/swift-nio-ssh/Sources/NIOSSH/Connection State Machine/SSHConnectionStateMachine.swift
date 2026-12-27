@@ -287,6 +287,11 @@ struct SSHConnectionStateMachine {
                         self = .receivedNewKeys(state)
                         return .noMessage
 
+                    case .extInfo(let message):  // MatGate: RFC 8308
+                        state.userAuthStateMachine.receiveExtInfo(message)
+                        self = .receivedNewKeys(state)
+                        return .noMessage
+
                     case .serviceAccept, .userAuthRequest, .userAuthSuccess, .userAuthFailure:
                         throw NIOSSHError.protocolViolation(
                             protocolName: "user auth",
@@ -353,6 +358,11 @@ struct SSHConnectionStateMachine {
 
                     case .ignore, .debug:
                         // Ignore these
+                        self = .userAuthentication(state)
+                        return .noMessage
+
+                    case .extInfo(let message):  // MatGate: RFC 8308
+                        state.userAuthStateMachine.receiveExtInfo(message)
                         self = .userAuthentication(state)
                         return .noMessage
 

@@ -20,6 +20,9 @@ struct UserAuthenticationStateMachine {
     private let loop: EventLoop
     private var sessionID: ByteBuffer
 
+    /// MatGate: how an RSA key is offered.
+    private let rsaOffers = RSAUserAuthOffers()
+
     /// The maximum number of `SSH_MSG_USERAUTH_REQUEST` messages this server will process before
     /// disconnecting. Taken from `SSHServerConfiguration`; `.max` for clients, which never enforce it.
     private let maxAuthAttempts: Int
@@ -241,6 +244,8 @@ extension UserAuthenticationStateMachine {
             // Ok, the server didn't like that much. Let's try another one.
             self.state = .awaitingNextRequest(attempts: attempts)
             precondition(responseCount == 1, "We don't support parallel authentication attempts yet!")
+            // MatGate: an RSA key once more with the other algorithm, before the delegate is asked
+            if let again = try self.rsaOffers.next(after: message) { return self.loop.makeSucceededFuture(again) }
             return self.requestNextAuthRequest(methods: .init(message), delegate: delegate)
         case (.client, .authenticationSucceeded):
             // We should ignore all further auth messages in this state.
@@ -264,6 +269,11 @@ extension UserAuthenticationStateMachine {
                 violation: "client sent user auth failure"
             )
         }
+    }
+
+    /// MatGate: SSH_MSG_EXT_INFO (RFC 8308).
+    func receiveExtInfo(_ message: SSHMessage.ExtInfoMessage) {
+        self.rsaOffers.received(message)
     }
 
     mutating func receiveUserAuthBanner(_: SSHMessage.UserAuthBannerMessage) throws {
@@ -471,8 +481,9 @@ extension UserAuthenticationStateMachine {
         delegate.nextAuthenticationType(availableMethods: methods, nextChallengePromise: promise)
 
         // The explicit capture list is here to force a copy of the buffer, rather than capturing self.
-        return promise.futureResult.flatMapThrowing { [sessionID = self.sessionID] request in
-            try request.map { try SSHMessage.UserAuthRequestMessage(request: $0, sessionID: sessionID) }
+        // MatGate: rsaOffers makes the message, for RSA
+        return promise.futureResult.flatMapThrowing { [sessionID = self.sessionID, rsaOffers = self.rsaOffers] request in
+            try request.map { try rsaOffers.message(for: $0, sessionID: sessionID) }
         }
     }
 }
@@ -505,7 +516,8 @@ extension UserAuthenticationStateMachine {
                 sessionIdentifier: sessionID,
                 userName: request.username,
                 serviceName: request.service,
-                publicKey: key
+                publicKey: key,
+                rsaAlgorithm: signature.rsaAlgorithm  // MatGate: RSA
             )
             let supportedMethods = delegate.supportedAuthenticationMethods
 

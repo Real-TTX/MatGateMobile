@@ -1,5 +1,7 @@
 import Foundation
 import MatRemoteCore
+import NIOSSH
+import Security
 import XCTest
 @testable import MatSSH
 
@@ -72,5 +74,56 @@ final class SSHTerminalTests: XCTestCase {
         XCTAssertTrue(distrustful.requests.isEmpty)
         await server.stop()
         await fails(.network, terminal(), Answers(passwords: []))
+    }
+
+    // MARK: - RSA
+
+    /// A key as a person has it in a file, and as the server knows it.
+    private func rsaKey(_ bits: Int = 2048) throws -> (text: String, key: NIOSSHPrivateKey) {
+        let made = try XCTUnwrap(SecKeyCreateRandomKey([kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: bits] as CFDictionary, nil))
+        let der = try XCTUnwrap(SecKeyCopyExternalRepresentation(made, nil) as Data?)
+        let text = "-----BEGIN RSA PRIVATE KEY-----\n\(der.base64EncodedString(options: .lineLength64Characters))\n-----END RSA PRIVATE KEY-----\n"
+        return (text, try SSHPrivateKey(text: text).key)
+    }
+
+    func testAnRsaKeyAndAnRsaHostKey() async throws {
+        let (user, host) = (try rsaKey(), try rsaKey())
+        server.hostKeys = [host.key]
+        server.userKey = user.key.publicKey
+        let answers = Answers(passwords: [])
+        let terminal = SSHTerminal(target: .init(host: "127.0.0.1", port: server.port, userName: "demo", privateKey: user.text))
+        try await terminal.connect(host: answers, columns: 80, rows: 24)
+        XCTAssertTrue(answers.requests.isEmpty)
+        XCTAssertEqual(answers.hostKeys.map(\.algorithm), ["ssh-rsa"])
+        XCTAssertEqual(answers.hostKeys.first?.algorithmName, "RSA")
+        terminal.close()
+    }
+
+    func testAnRsaKeyTheServerDoesNotKnowFallsBackToThePassword() async throws {
+        server.userKey = try rsaKey().key.publicKey
+        let answers = Answers(passwords: ["right"])
+        let terminal = SSHTerminal(target: .init(host: "127.0.0.1", port: server.port, userName: "demo", privateKey: try rsaKey().text))
+        try await terminal.connect(host: answers, columns: 80, rows: 24)
+        XCTAssertEqual(answers.requests.map(\.failed), [false])
+        terminal.close()
+    }
+
+    /// A server that gets an RSA key besides the one it is known by is no changed server.
+    func testAServerKnownByItsOtherKeyKeepsShowingIt() async throws {
+        let first = Answers(passwords: [])
+        let before = terminal(password: "right")
+        try await before.connect(host: first, columns: 80, rows: 24)
+        before.close()
+        server.hostKeys = [try rsaKey().key] + server.hostKeys
+        let second = Answers(passwords: [])
+        let after = terminal(password: "right")
+        try await after.connect(host: second, columns: 80, rows: 24)
+        after.close()
+        XCTAssertEqual(first.hostKeys, second.hostKeys)
+        XCTAssertEqual(second.hostKeys.first?.algorithm, "ssh-ed25519")
+    }
+
+    func testTheWordsForAHostKeyThatIsTooShort() {
+        XCTAssertEqual(SSHConnection.describe(NIOSSHRSAKeyError.size(1024), host: "h", port: 22), "The server's RSA key has 1024 bits; 2048 to 8192 are supported.")
     }
 }
