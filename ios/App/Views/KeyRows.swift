@@ -65,7 +65,7 @@ enum KeyText {
         } catch SSHPrivateKey.ParseError.unsupportedType(let type) {
             return (true, String(localized: "MatGate cannot use \(type) keys. Take an Ed25519, ECDSA or RSA key."))
         } catch SSHPrivateKey.ParseError.rsaSize(let bits) {
-            return (true, String(localized: "This RSA key has \(bits) bits. MatGate takes 2048 to 8192."))
+            return (true, String(localized: "This RSA key has \(String(bits)) bits. MatGate takes 2048 to 8192."))
         } catch {
             return (false, String(localized: "The key cannot be read."))
         }

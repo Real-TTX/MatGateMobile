@@ -313,7 +313,7 @@
 "The file is no private key." = "Die Datei ist kein privater Schlüssel.";
 "This is a public key. MatGate needs the private key (the file without .pub)." = "Das ist ein öffentlicher Schlüssel. MatGate braucht den privaten Schlüssel (die Datei ohne .pub).";
 "MatGate cannot use %@ keys. Take an Ed25519, ECDSA or RSA key." = "%@-Schlüssel kann MatGate nicht. Nimm einen Ed25519-, ECDSA- oder RSA-Schlüssel.";
-"This RSA key has %lld bits. MatGate takes 2048 to 8192." = "Dieser RSA-Schlüssel hat %lld Bit. MatGate nimmt 2048 bis 8192.";
+"This RSA key has %@ bits. MatGate takes 2048 to 8192." = "Dieser RSA-Schlüssel hat %@ Bit. MatGate nimmt 2048 bis 8192.";
 "The key cannot be read." = "Der Schlüssel lässt sich nicht lesen.";
 "Checking the host key…" = "Prüfe den Hostschlüssel…";
 "Connected as %@" = "Verbunden als %@";
