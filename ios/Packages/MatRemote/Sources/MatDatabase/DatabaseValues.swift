@@ -86,6 +86,8 @@ public enum DatabaseLimits {
 
     /// Columns of one result: more no server gives.
     public static let columns = 4096
+    /// Bytes of the definitions of a result's columns, all together: 4096 of the longest names a server allows.
+    public static let columnBytes = 5 * 1024 * 1024
     /// Memory for the values of one batch, all results together; then its results are cut.
     public static let batchBytes = 32 * 1024 * 1024
     public static let messages = 100

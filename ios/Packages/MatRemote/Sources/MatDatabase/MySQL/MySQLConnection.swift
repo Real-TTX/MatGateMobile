@@ -20,6 +20,8 @@ final class MySQLConnection: TextConnection, @unchecked Sendable {
     private let login: Credentials
     private let readable: PasswordAllowed
     private let greeting: Greeting
+    /// Written while signing in, by the one task that has the connection; read afterwards.
+    private var origin: Origin?
 
     init(_ session: DatabaseSession, stream: ByteStream, packets: MySQLPackets, greeting: Greeting, login: Credentials, readable: PasswordAllowed) {
         self.session = session; self.stream = stream; self.packets = packets; self.greeting = greeting; self.login = login; self.readable = readable
@@ -35,14 +37,15 @@ final class MySQLConnection: TextConnection, @unchecked Sendable {
 
     // MARK: - connecting
 
-    static func open(_ session: DatabaseSession, database: String, login: Credentials, readable: PasswordAllowed) async throws -> MySQLConnection {
+    static func open(_ session: DatabaseSession, database: String, login: Credentials, readable: PasswordAllowed,
+                     address: String? = nil) async throws -> MySQLConnection {
         for value in [database, login.userName, login.password] where value.utf8.contains(0) {
             throw DatabaseError(.other, "Not a valid name.", reason: .invalidName)
         }
         var tls = true
         // Again without the framer for TLS where the server has none, with it when it suddenly has, and after a question that took its time.
         for _ in 0..<5 {
-            let stream = try await session.open(tls: tls)
+            let stream = try await session.open(tls: tls, address: address)
             do {
                 // Before TLS nothing is read ahead: what comes behind the greeting is refused by the transport.
                 var packets = MySQLPackets(stream, ahead: !tls)
@@ -153,8 +156,7 @@ final class MySQLConnection: TextConnection, @unchecked Sendable {
             let body = try await timed { [packets] in try await packets.next(); return try await packets.rest(limit: Self.messageBytes) }
             switch body.first {
             case 0x00:
-                // Behind it a statement that does nothing: MariaDB lets an expired password in and then refuses every statement but SET.
-                try await timed { _ = try await self.batch("SET NAMES utf8mb4; DO 0", rowLimit: 1) }
+                try await setUp()
                 return
             case 0xFF:
                 throw Self.signInError(Self.refusal(body))
@@ -188,6 +190,19 @@ final class MySQLConnection: TextConnection, @unchecked Sendable {
             }
         }
         throw Self.broken("the sign-in does not end.")
+    }
+
+    /// Behind SET NAMES a statement that does nothing: MariaDB lets an expired password in and then refuses every statement but SET. The last one takes the
+    /// warnings away that ours may have given.
+    private func setUp() async throws {
+        let names = "SET NAMES utf8mb4; DO 0"
+        do {
+            origin = Origin(try await timed { try await self.batch("\(names); \(Origin.question("CONNECTION_ID()")); DO 0", rowLimit: 10).0 })
+        } catch let error as DatabaseError where error.kind == .statement {
+            try await timed { _ = try await self.batch(names, rowLimit: 1) }
+        }
+        // Something in between that counts its own connections (ProxySQL): the number would mean another one to it than to the server.
+        if let id = origin?.thread, UInt32(truncatingIfNeeded: id) != greeting.thread { origin = nil }
     }
 
     /// The first answer of a way: a proof where there is one.
@@ -225,7 +240,7 @@ final class MySQLConnection: TextConnection, @unchecked Sendable {
 
     // MARK: - statements
 
-    func run(_ sql: String, rowLimit: Int) async throws -> DbBatch {
+    func run(_ sql: String, rowLimit: Int, isOwn: Bool) async throws -> DbBatch {
         var (batch, warnings) = try await batch(sql, rowLimit: rowLimit)
         // Only the last statement's are still there.
         if warnings > 0, let said = try? await self.batch("SHOW WARNINGS LIMIT \(DatabaseLimits.messages)", rowLimit: DatabaseLimits.messages).0.results.first {
@@ -270,9 +285,12 @@ final class MySQLConnection: TextConnection, @unchecked Sendable {
 
     private func result(_ count: Int, _ collector: inout ResultCollector, sql: String?) async throws -> (warnings: Int, goesOn: Bool) {
         var columns: [MySQLValues.Column] = []
+        var left = DatabaseLimits.columnBytes
         for _ in 0..<count {
             try await packets.next()
-            columns.append(try Self.column(try await packets.rest(limit: Self.messageBytes)))
+            let definition = try await packets.rest(limit: min(left, Self.messageBytes))
+            left -= definition.count
+            columns.append(try Self.column(definition))
         }
         try await packets.next()
         guard try await packets.byte() == 0xFE else { throw Self.broken("columns without an end.") }
@@ -341,7 +359,8 @@ final class MySQLConnection: TextConnection, @unchecked Sendable {
            let number = Int(refusal.words.reversed().prefix { $0.isASCII && $0.isNumber }.reversed().map(String.init).joined()), number > 0 {
             // "… at line 3", in every language at the end; the server drops the spaces and lines before the statement first.
             let blank = sql.unicodeScalars.prefix { $0.value == 32 || (9...13).contains($0.value) }.count
-            line = number.addingReportingOverflow(DatabaseText.line(ofScalar: blank, in: sql) - 1).partialValue
+            let (sum, overflow) = number.addingReportingOverflow(DatabaseText.line(ofScalar: blank, in: sql) - 1)
+            line = overflow ? nil : sum
         }
         return DatabaseError(isGone ? .network : .statement, isGone ? "The server ended the connection." : "The server refused the statement.",
                              serverMessage: refusal.words, code: String(refusal.code), line: line)
@@ -351,12 +370,40 @@ final class MySQLConnection: TextConnection, @unchecked Sendable {
 
     /// Ends the connection with its statement (KILL) – not only the statement (KILL QUERY), which would miss a batch between two of its statements or before
     /// the first. Nothing else runs on this connection, and what it had not committed is taken back.
-    func stop() async {
-        let session = session, login = login, readable = readable, thread = greeting.thread
-        _ = try? await databaseRace(late: { (_: Void) in }) {
-            let other = try await Self.open(session, database: "", login: login, readable: readable)
-            _ = try? await other.timed { try await other.batch("KILL \(thread)", rowLimit: 1).1 }
+    ///
+    /// The number of a connection holds for one server only, and the same address may lead to another (HAProxy before a Galera cluster): there it would be
+    /// somebody else's. So the word goes out only where this very connection is found; else false – the next try may get to the right one.
+    func stop() async -> Bool {
+        guard let origin else { return false }
+        let session = session, login = login, readable = readable, address = DatabaseSession.address(of: stream)
+        return (try? await databaseRace {
+            let other = try await Self.open(session, database: "", login: login, readable: readable, address: address)
+            let isStopped = try? await other.timed {
+                guard Origin(try await other.batch(Origin.question("\(origin.thread)"), rowLimit: 10).0) == origin else { return false }
+                _ = try await other.batch("KILL \(origin.thread)", rowLimit: 1)
+                return true
+            }
             await other.end()
+            return isStopped ?? false
+        }) ?? false
+    }
+
+    /// Which connection of which server this is: the server's names, and where the server sees the connection come from.
+    struct Origin: Equatable, Sendable {
+        let thread: UInt64
+        private let from: String
+        private let server: [[String?]]
+
+        /// `SHOW` leaves out what a server does not have (`server_uuid` is MySQL's, `server_uid` MariaDB's); one's own connections everybody may see.
+        static func question(_ thread: String) -> String {
+            "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('hostname', 'port', 'server_uuid', 'server_uid'); "
+                + "SELECT ID, HOST FROM information_schema.PROCESSLIST WHERE ID = \(thread)"
+        }
+
+        init?(_ answer: DbBatch) {
+            guard answer.results.count == 2, !answer.results[0].rows.isEmpty, answer.results[1].rows.count == 1,
+                  let row = answer.results.last?.rows.first, row.count == 2, let id = row[0], let thread = UInt64(id), let from = row[1] else { return nil }
+            self.thread = thread; self.from = from; server = answer.results[0].rows
         }
     }
 

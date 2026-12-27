@@ -24,13 +24,15 @@ struct ResultCollector {
         guard !columns.isEmpty else { return }
         guard batch.results.count < DatabaseLimits.results else { batch.truncated = true; return }
         resultStarted = clock.now
-        open = DbResult(columns: columns.prefix(DatabaseLimits.columns).map(DbText.cell))
+        let names = columns.prefix(DatabaseLimits.columns).map(DbText.cell)
+        bytes += names.reduce(0) { $0 + MemoryLayout<String>.size + $1.utf8.count }
+        open = DbResult(columns: names)
     }
 
-    /// Whether the next row is wanted.
+    /// Whether the next row is wanted. The first of a result is, also when a long one before took the memory – but not without end.
     var keepsRows: Bool {
         guard let open else { return false }
-        return open.rows.count < rowLimit && (bytes < DatabaseLimits.batchBytes || open.rows.isEmpty)
+        return open.rows.count < rowLimit && bytes < (open.rows.isEmpty ? 2 : 1) * DatabaseLimits.batchBytes
     }
 
     /// A row; cut to the limits and to the columns (a missing value is NULL). One too many only marks the result as cut.

@@ -72,8 +72,9 @@ final class DatabaseSession: @unchecked Sendable {
         switch result {
         case .success(let value): return value
         case .failure(let error):
-            if stopped { throw DatabaseError(.cancelled, "Stopped.") }
-            if Task.isCancelled { throw CancellationError() }
+            let isUnconfirmed = (error as? DatabaseError)?.reason == .stopUnconfirmed
+            if stopped { throw isUnconfirmed ? Self.unconfirmedStop : DatabaseError(.cancelled, "Stopped.") }
+            if Task.isCancelled { throw isUnconfirmed ? Self.unconfirmedStop : CancellationError() }
             throw Self.error(error)
         }
     }
@@ -95,6 +96,7 @@ final class DatabaseSession: @unchecked Sendable {
         for cancel in cancels { cancel() }
     }
 
+    static let unconfirmedStop = DatabaseError(.cancelled, "The server did not confirm that the statement was stopped.", reason: .stopUnconfirmed)
     static let closedError = DatabaseError(.cancelled, "The connection was closed.")
     /// What `NetworkTransport` says of a name nobody knows (internal there; a test holds the two together).
     static let unknownHostMessage = "The host's name is not known."
@@ -120,14 +122,17 @@ final class DatabaseSession: @unchecked Sendable {
     // MARK: - connecting
 
     /// A TCP connection that can turn into TLS. `tls: false` for a server already known not to have it: the plaintext side of a connection that waits
-    /// for TLS has no backpressure (docs/MATGATE.md › 2), so nothing large may be read through it.
-    func open(tls: Bool = true) async throws -> StartTLSStream {
+    /// for TLS has no backpressure (docs/MATGATE.md › 2), so nothing large may be read through it. `address`: of a connection that stands
+    /// (`DatabaseSession.address(of:)`), for a second one to the same machine – the name may lead to several.
+    func open(tls: Bool = true, address: String? = nil) async throws -> StartTLSStream {
         let settings = tls ? TLSSettings(serverName: target.host) { [weak self] in await self?.check($0) ?? false } : nil
-        let (host, port) = (target.host, target.effectivePort)
+        let (host, port) = (address ?? target.host, target.effectivePort)
         return try await databaseRace(late: { $0.close() }) {
             try await NetworkTransport.connect(host: host, port: port, timeout: .seconds(DatabaseLimits.connectSeconds), tls: settings)
         }
     }
+
+    static func address(of stream: ByteStream) -> String? { (stream as? NetworkStream)?.remoteAddress }
 
     /// TLS on a connection of `open()`. After a failure the connection is dead; there is no way back to plaintext.
     func startTLS(_ stream: StartTLSStream) async throws {

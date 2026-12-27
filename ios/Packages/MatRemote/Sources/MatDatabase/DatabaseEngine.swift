@@ -11,7 +11,9 @@ import MatRemoteCore
 ///
 /// **Errors** are `DatabaseError` (and `CancellationError`, when the calling task was cancelled); nothing else leaves an engine.
 ///
-/// **Stopping**: `cancel(id:)`, a cancelled calling task, a time limit and `close` all stop the statement ON THE SERVER, not only the waiting for it.
+/// **Stopping**: `cancel(id:)`, a cancelled calling task, a time limit and `close` all stop the statement ON THE SERVER, not only the waiting for it. When
+/// the server did not confirm that (it takes no second connection, say), the error of `query` carries the reason `.stopUnconfirmed` – also instead of a
+/// `CancellationError` –, and the app must say that the statement may be carried out nevertheless.
 ///
 /// **Limits** are `DatabaseLimits`; what is longer is cut and says so (`DbResult.truncated`, "…" in a cell). What the limits leave out is read past,
 /// never kept. Every length of the wire is checked before it is believed.
@@ -33,7 +35,7 @@ public protocol DatabaseEngine: AnyObject, Sendable {
     /// it. No time limit. The WHOLE batch runs, also behind a result that was cut at the limit. A statement the server refuses throws
     /// (`.statement`); results of the ones before it are then lost, as in Matgate. `id` is for `cancel`.
     func query(_ sql: String, database: String, id: String) async throws -> DbBatch
-    /// Stops the statement of that id on the server; its `query` throws `.cancelled`. Nothing runs under that id (any more): nothing happens.
+    /// Stops the statement of that id on the server; its `query` throws `.cancelled` (look at its `reason`). Nothing runs under that id (any more): nothing happens.
     func cancel(id: String)
     /// Ends it for good; what runs is stopped and throws `.cancelled`.
     func close()

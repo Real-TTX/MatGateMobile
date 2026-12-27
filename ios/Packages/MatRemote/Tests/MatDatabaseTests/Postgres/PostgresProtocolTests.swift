@@ -24,7 +24,7 @@ final class PostgresProtocolTests: XCTestCase {
 
     private func run(_ bytes: [UInt8], piece: Int = .max) async throws -> DbBatch {
         let session = DatabaseSession(DatabaseTarget(kind: .postgres, host: "db.test"))
-        return try await PostgresConnection(session, stream: RecordedStream(bytes, piece: piece), encrypted: false).run("SELECT 1", rowLimit: 1000)
+        return try await PostgresConnection(session, stream: RecordedStream(bytes, piece: piece), encrypted: false).run("SELECT 1", rowLimit: 1000, isOwn: false)
     }
 
     private var ready: [UInt8] { message("Z", [0x49]) }
@@ -66,12 +66,32 @@ final class PostgresProtocolTests: XCTestCase {
         }
     }
 
+    private func refusal(position: String) -> [UInt8] {
+        message("1", []) + message("t", [0, 0]) + message("E", Array("SERROR\0VERROR\0C42703\0Mno\0P\(position)\0\0".utf8)) + ready
+    }
+
+    func testAnErrorsPositionMayBeAnything() async {
+        for (position, line) in [("1", 1), ("99", 1), ("0", nil), ("-1", nil), ("-9223372036854775808", nil), ("9223372036854775807", 1), ("99999999999999999999", nil),
+                                 ("x", nil)] as [(String, Int?)] {
+            let error = await databaseError { _ = try await run(refusal(position: position)) }
+            XCTAssertEqual(error?.code, "42703")
+            XCTAssertEqual(error?.line, line, position)
+        }
+    }
+
+    /// "SELECT FROM generate_series(1, 3)"
+    func testRowsWithoutColumns() async throws {
+        let batch = try await run(message("1", []) + message("t", [0, 0]) + columns([]) + message("2", []) + row([]) + row([]) + message("C", Array("SELECT 2\0".utf8)) + ready)
+        XCTAssertEqual(batch.results, [])
+        XCTAssertNil(batch.affected)
+    }
+
     /// Any byte may be anything: it ends in a result or an error, never in a crash.
     func testChangedBytesNeverCrash() async {
         var random = Seeded(state: 1)
-        let answer = answer
-        for _ in 0..<20_000 {
-            var bytes = answer
+        let answers = [answer, refusal(position: "-9223372036854775807")]
+        for index in 0..<20_000 {
+            var bytes = answers[index % answers.count]
             for _ in 0..<Int.random(in: 1...3, using: &random) { bytes[Int.random(in: bytes.indices, using: &random)] = UInt8.random(in: 0...255, using: &random) }
             _ = try? await run(bytes)
         }
@@ -153,6 +173,30 @@ final class PostgresProtocolTests: XCTestCase {
         let server = try await server { try await $0.write(sasl); _ = try await $0.read(20); try await $0.write(ok + ready) }
         let error = await refusal(of: server)
         XCTAssertEqual(error?.kind, .other)
+    }
+
+    /// No key to stop with (a pooler may give none): the statement goes on, and nobody says that it was stopped.
+    func testAStopWithoutAKeyIsNotConfirmed() async throws {
+        let welcome = message("R", [0, 0, 0, 0]) + ready, set = message("C", Array("SET\0".utf8)) + ready
+        let server = try await FakeServer { peer, _ in
+            let length = try await peer.read(4)
+            guard try await !peer.read(Int(length[3]) - 4).starts(with: [4, 210, 22, 47]) else { return try await peer.write([UInt8(ascii: "N")]) }
+            try await peer.write(welcome)
+            while true { // SETs and the goodbye; a statement is never answered
+                let head = try await peer.read(5)
+                _ = try await peer.read(Int(head[4]) - 4 + Int(head[3]) << 8)
+                if head[0] == UInt8(ascii: "Q") { try await peer.write(set) }
+                if head[0] == UInt8(ascii: "X") { return }
+            }
+        }
+        let engine = server.engine(.postgres)
+        try await engine.connect(host: FakeDatabaseHost(unencrypted: true))
+        let running = Task { try await engine.query("SELECT 1", database: "", id: "a") }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        engine.cancel(id: "a")
+        let error = await databaseError { _ = try await running.value }
+        XCTAssertEqual(error?.kind, .cancelled)
+        XCTAssertEqual(error?.reason, .stopUnconfirmed)
     }
 
     func testWaysToSignInThatAreMissing() async throws {

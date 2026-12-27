@@ -263,6 +263,7 @@ final class LiveMySQLTests: XCTestCase {
                 engine.cancel(id: "long")
                 let error = await databaseError { _ = try await running.value }
                 XCTAssertEqual(error?.kind, .cancelled)
+                XCTAssertNil(error?.reason)
                 XCTAssertLessThan(ContinuousClock.now - began, .seconds(3))
                 try await Task.sleep(nanoseconds: 200_000_000)
                 let left = try await engine.query("SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE INFO LIKE '%stopme%' AND ID <> CONNECTION_ID()", database: "", id: "b")
@@ -271,6 +272,72 @@ final class LiveMySQLTests: XCTestCase {
             let rows = try await engine.query("SELECT COUNT(*) FROM stopped", database: "", id: "c")
             XCTAssertEqual(rows.results[0].rows, [["0"]], "the statements behind the stopped one did not run")
         }
+    }
+
+    /// The server takes no second connection of this account: nobody is told that the statement was stopped.
+    func testAStopThatCannotReachTheServerSaysSo() async throws {
+        let admin = try await root()
+        _ = try await admin.query("""
+            CREATE OR REPLACE TABLE single(a int); CREATE OR REPLACE USER single@'%' IDENTIFIED BY 'single-test-pw' WITH MAX_USER_CONNECTIONS 1; GRANT ALL ON demo.* TO single@'%'
+            """, database: "", id: "a")
+        let engine = try await engine(user: "single", password: "single-test-pw")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let running = Task { try await engine.query("INSERT INTO single SELECT SLEEP(12)", database: "", id: "long") }
+        try await Task.sleep(nanoseconds: 700_000_000)
+        engine.cancel(id: "long")
+        let error = await databaseError { _ = try await running.value }
+        XCTAssertEqual(error?.kind, .cancelled)
+        XCTAssertEqual(error?.reason, .stopUnconfirmed)
+        try await Task.sleep(nanoseconds: 5_000_000_000)
+        let rows = try await admin.query("SELECT COUNT(*) FROM single; DROP TABLE single; DROP USER single@'%'", database: "", id: "b")
+        XCTAssertEqual(rows.results[0].rows, [["1"]], "it was carried out all the same")
+    }
+
+    /// One address, two servers (a proxy before a cluster): the number of a connection is somebody else's on the other.
+    func testAStopHitsNobodyOnAnotherServer() async throws {
+        let host = try LiveDatabase.target(.mysql, port: 0).host
+        let relay = try await Relay(host: host, ports: [LiveDatabase.mysqlPlain])
+        let target = DatabaseTarget(kind: .mysql, host: "127.0.0.1", port: relay.port, userName: "root", password: "my-root-test-pw", database: "demo", certificateRule: .ignore)
+        let here = DatabaseEngines.make(target), hereDirect = try await engine(LiveDatabase.mysqlPlain, user: "root", password: "my-root-test-pw")
+        let there = try await engine(LiveDatabase.mysqlOther, user: "root", password: "my-root-test-pw")
+        try await here.connect(host: FakeDatabaseHost(unencrypted: true))
+        func number(_ engine: DatabaseEngine) async throws -> Int {
+            let value = try await engine.query("SELECT CONNECTION_ID()", database: "", id: "n")
+            return try XCTUnwrap(value.results[0].rows[0][0].flatMap(Int.init))
+        }
+        let ahead = try await number(there) + 10
+        while try await number(hereDirect) < ahead {}
+
+        let running = Task { try await here.query("SELECT SLEEP(60), 'stopme3'", database: "", id: "long") }
+        try await Task.sleep(nanoseconds: 700_000_000)
+        let found = try await hereDirect.query("SELECT ID FROM information_schema.PROCESSLIST WHERE INFO LIKE '%stopme3%' AND ID <> CONNECTION_ID()", database: "", id: "a")
+        let thread = try XCTUnwrap(found.results[0].rows.first?[0].flatMap(Int.init))
+        // A call takes two connections on a server without TLS (the first asks for it), so the numbers come in twos.
+        if try await (thread - number(there)) % 2 != 0 { try await NetworkTransport.connect(host: host, port: LiveDatabase.mysqlOther).close() }
+        while try await number(there) < thread - 2 {}
+        let other = Task { try await there.query("SELECT CONNECTION_ID(), SLEEP(12)", database: "", id: "other") }
+        try await Task.sleep(nanoseconds: 700_000_000)
+
+        relay.lead(to: [LiveDatabase.mysqlOther])
+        here.cancel(id: "long")
+        let error = await databaseError { _ = try await running.value }
+        XCTAssertEqual(error?.kind, .cancelled)
+        XCTAssertEqual(error?.reason, .stopUnconfirmed)
+        let untouched = try await other.value
+        XCTAssertEqual(untouched.results[0].rows, [["\(thread)", "0"]])
+        _ = try? await hereDirect.query("KILL \(thread)", database: "", id: "b")
+
+        // In turn: the first word lands on the other server, a later one on the right one.
+        relay.lead(to: [LiveDatabase.mysqlPlain])
+        let second = Task { try await here.query("SELECT SLEEP(60), 'stopme3'", database: "", id: "long") }
+        try await Task.sleep(nanoseconds: 700_000_000)
+        relay.lead(to: [LiveDatabase.mysqlOther, LiveDatabase.mysqlOther, LiveDatabase.mysqlPlain])
+        here.cancel(id: "long")
+        let stopped = await databaseError { _ = try await second.value }
+        XCTAssertEqual(stopped?.kind, .cancelled)
+        XCTAssertNil(stopped?.reason)
+        let left = try await hereDirect.query("SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE INFO LIKE '%stopme3%' AND ID <> CONNECTION_ID()", database: "", id: "c")
+        XCTAssertEqual(left.results[0].rows, [["0"]])
     }
 
     func testATableTooBigToCountGoesWithoutItsNumber() async throws {

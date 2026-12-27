@@ -3,10 +3,12 @@ import MatRemoteCore
 
 /// A signed-in connection of PostgreSQL or MySQL, for one call of the contract.
 protocol TextConnection: AnyObject, Sendable {
-    /// Runs a text of one or more statements to its end. Not stoppable by itself (`TextEngine.run`).
-    func run(_ sql: String, rowLimit: Int) async throws -> DbBatch
-    /// Has the server stop what this connection runs, over another connection; within a few seconds, never throwing.
-    func stop() async
+    /// Runs a text of one or more statements to its end. Not stoppable by itself (`TextEngine.run`). `isOwn`: a statement of the engine's own, which
+    /// gives few rows by itself – the server need not be asked for fewer.
+    func run(_ sql: String, rowLimit: Int, isOwn: Bool) async throws -> DbBatch
+    /// Has the server stop what this connection runs, over another connection; within a few seconds, never throwing. True: the server said that it does –
+    /// false when it said nothing, or could not be told.
+    func stop() async -> Bool
     /// Says goodbye and closes.
     func end() async
     /// Closes at once.
@@ -55,7 +57,7 @@ struct TextEngine<Connection: TextConnection>: Sendable {
                 do {
                     let count = try await own(connection, kind.count(of: table), seconds: DatabaseLimits.countSeconds)
                     page.total = count.results.first?.rows.first?.first.flatMap { $0 }.flatMap(Int.init)
-                } catch is DatabaseError {
+                } catch let error as DatabaseError where error.kind != .cancelled {
                     // Too many to count in time: the page does without the number.
                 }
                 return page
@@ -68,7 +70,7 @@ struct TextEngine<Connection: TextConnection>: Sendable {
             throw DatabaseError(.other, "There is no statement.", reason: .noStatement)
         }
         return try await session.run(id: id) {
-            try await with(database) { try await run($0, sql, seconds: nil, rowLimit: DatabaseLimits.rows) }
+            try await with(database) { try await run($0, sql, seconds: nil, rowLimit: DatabaseLimits.rows, isOwn: false) }
         }
     }
 
@@ -87,9 +89,9 @@ struct TextEngine<Connection: TextConnection>: Sendable {
         }
     }
 
-    private func run(_ connection: Connection, _ sql: String, seconds: Double?, rowLimit: Int) async throws -> DbBatch {
+    private func run(_ connection: Connection, _ sql: String, seconds: Double?, rowLimit: Int, isOwn: Bool) async throws -> DbBatch {
         try await databaseStoppable(seconds: seconds, stop: { await connection.stop() }, abort: { connection.abort() }) {
-            try await connection.run(sql, rowLimit: rowLimit)
+            try await connection.run(sql, rowLimit: rowLimit, isOwn: isOwn)
         }
     }
 
@@ -97,10 +99,11 @@ struct TextEngine<Connection: TextConnection>: Sendable {
     private func own(_ connection: Connection, _ sql: String, seconds: Double = DatabaseLimits.statementSeconds,
                      rowLimit: Int = DatabaseLimits.rows) async throws -> DbBatch {
         do {
-            return try await run(connection, sql, seconds: seconds, rowLimit: rowLimit)
+            return try await run(connection, sql, seconds: seconds, rowLimit: rowLimit, isOwn: true)
         } catch var error as DatabaseError {
             if error.kind == .statement, let kind = error.code.flatMap(Connection.kind(ofCode:)) { error.kind = kind }
             error.line = nil // of a statement the person never saw
+            if error.reason == .stopUnconfirmed { error.reason = nil } // it changes nothing
             throw error
         }
     }

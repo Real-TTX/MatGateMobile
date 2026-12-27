@@ -861,16 +861,23 @@ in its own packets – its lane needs a framer of its own (or a small sans-I/O T
 Built 27.12.2026, live against PostgreSQL 18.7. Protocol 3.0, a connection per call. What it shares with MySQL is in `TextProtocol/`: `TextEngine` (the calls of
 the contract), `databaseStoppable` (a stop goes to the server, again after a moment, and after eight seconds the connection is closed), `DatabaseReader`.
 
+**Stopped is only what the server says is stopped**: the statement ends with an error of the server's, or the server took the KILL. Else – no second connection for the
+word (`MAX_USER_CONNECTIONS`, `max_connections`), no key from a pooler, an answer that came all the same – the error is `.cancelled` with the reason
+**`.stopUnconfirmed`**: a closed connection alone stops nothing, the statement may be carried out. The app has to say so. The word goes to the address the first
+connection really has, not to the name again.
+
 - **Sign-in**: SCRAM-SHA-256, inside TLS bound to the certificate (`-PLUS`, `tls-server-end-point`), the server's proof demanded; MD5; the password itself (without TLS
   only after the question `.password`). Not: GSS, SSPI, client certificates, direct TLS (`sslnegotiation=direct`). `28P01` asks for the password again; `28000` (pg_hba,
   a role that may not log in) is `.denied`: no other password helps.
 - **One statement or several**: the text first goes to `Parse`. One statement: `Execute` for 1001 rows, and the rest runs through on the server with `MOVE` – its
-  functions have their effect and its errors come, but no rows. Several: `Parse` refuses them before anything ran, and they go through the simple protocol, where all
+  functions have their effect and its errors come, but no rows. The price: PostgreSQL runs a statement it is asked only a part of without parallel workers, so a heavy
+  report typed alone takes longer than through the gateway (`EXPLAIN` still shows the workers; with a second statement behind it they work). The engine's own – the count,
+  the catalogue, a page – are asked for whole and run in parallel. Several: `Parse` refuses them before anything ran, and they go through the simple protocol, where all
   rows are sent and read past. Nothing here takes SQL apart. Both are one transaction: an error takes everything back.
-- **Stop**: CancelRequest over a second connection, encrypted when the first is.
+- **Stop**: CancelRequest over a second connection, encrypted when the first is. The server does not answer it: the statement's own end (`57014`) says that it worked.
 - **Values** are the server's text, except: bool, float and bytea as the gateway, a timestamp at midnight only its date, the offset of a `timestamptz` in full (`+01:00`; the gateway
   shows UTC without saying so). `interval`, `bit`, `money` and arrays are the server's text (the gateway: a .NET span that knows no months, a bool or a type's name).
-  `DateStyle` is set to ISO when a role has another.
+  `DateStyle` is set to ISO when a role has another, and `extra_float_digits` to 3: before PostgreSQL 12 (or by a role's setting) numbers come rounded.
 - **Errors**: message, detail and hint in `serverMessage`; the line counts in the whole text typed. COPY from or to the client is refused.
 
 #### MySQL and MariaDB
@@ -883,6 +890,9 @@ Protocol 10 with texts, a connection per call.
   `dialog`, GSSAPI, the old passwords before 4.1 – `.signInMethod` names them.
 - The server hangs up ten seconds after the connection began (`connect_timeout`). So a question to the person is answered first, and then the sign-in begins anew.
 - **Stop**: `KILL <id>` over a second connection, not `KILL QUERY`: that one would miss a batch between two of its statements. What was not committed is taken back.
+  The number holds for one server only, and an address may lead to several (HAProxy before a Galera cluster): KILL goes out only where the server's names (`hostname`, `port`,
+  `server_uuid`/`server_uid`) and the row of the process list (number, where the connection comes from) are those of the sign-in; else the next try may find it. A proxy with
+  numbers of its own (ProxySQL): no KILL, the stop stays `.stopUnconfirmed`.
 - **All rows are sent**, also of a result that is cut: MySQL has no way to ask for fewer without changing the statement.
 - **Values** as the gateway: `tinyint(1)` true/false (another number in it stays a number), BIT as a number, TIME as a .NET span (`-34.22:59:59`), binary data and geometry as hex.
   ZEROFILL keeps its zeros, and a zero date is shown (the gateway fails on it).
@@ -891,7 +901,7 @@ Protocol 10 with texts, a connection per call.
 - `LOAD DATA LOCAL` is not offered; a server that asks for a file nevertheless gets a closed connection.
 
 **Live tests of both**: `MATGATE_LIVE_DB=<host> scripts/mac-package.sh MatRemote test --filter 'LivePostgres|LiveMySQL'` against throwaway servers – PostgreSQL 14840 (TLS, self-signed) and
-14841 (`ssl=off`), MariaDB 14842 and 14843 (`--skip-ssl`), invented logins in `LiveDatabase.swift` and the tests. The containers need the users `clear_user`, `md5_user`, `umlaut`, `few`,
+14841 (`ssl=off`), MariaDB 14842, 14843 and 14844 (the last two `--skip-ssl`; a `Relay` on the loopback leads one address to both), invented logins in `LiveDatabase.swift` and the tests. The containers need the users `clear_user`, `md5_user`, `umlaut`, `few`,
 `nolog` and `sha2_user`, `locked`, `expired`, `plainless`; MariaDB the plugin `auth_mysql_sha2` with an RSA key.
 
 #### SQL Server

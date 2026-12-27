@@ -15,6 +15,8 @@ final class PostgresConnection: TextConnection, @unchecked Sendable {
     private let stream: ByteStream
     private let reader: DatabaseReader
     private let encrypted: Bool
+    /// Where this connection went, for the word that stops it.
+    private let address: String?
     // Written while signing in, by the one task that has the connection; read afterwards.
     private var stopKey: [UInt8]?
     private var parameters: [String: String] = [:]
@@ -22,6 +24,7 @@ final class PostgresConnection: TextConnection, @unchecked Sendable {
     init(_ session: DatabaseSession, stream: ByteStream, encrypted: Bool) {
         self.session = session; self.stream = stream; self.encrypted = encrypted
         reader = DatabaseReader(stream)
+        address = DatabaseSession.address(of: stream)
     }
 
     static func kind(ofCode code: String) -> DatabaseError.Kind? {
@@ -166,8 +169,14 @@ final class PostgresConnection: TextConnection, @unchecked Sendable {
         throw Self.broken("the sign-in does not end.")
     }
 
-    /// Dates as ISO, whatever the role's setting; the order of day and month in what is typed stays as it is set.
+    /// Dates as ISO, whatever the role's setting; the order of day and month in what is typed stays as it is set. And floating point numbers in full: before
+    /// PostgreSQL 12 they came rounded to 15 or 6 digits, and a role or database may still have it so. Not in the start message: PgBouncer refuses it there.
     private func setUp() async throws {
+        do {
+            _ = try await timed { try await self.simple("SET extra_float_digits TO 3", rowLimit: 1) }
+        } catch let error as DatabaseError where error.kind == .statement {
+            // Something that only speaks PostgreSQL's protocol and does not know it.
+        }
         guard let style = parameters["DateStyle"], !style.hasPrefix("ISO") else { return }
         _ = try await timed { try await self.simple("SET DateStyle TO ISO", rowLimit: 1) }
     }
@@ -197,20 +206,21 @@ final class PostgresConnection: TextConnection, @unchecked Sendable {
 
     // MARK: - statements
 
-    func run(_ sql: String, rowLimit: Int) async throws -> DbBatch {
+    func run(_ sql: String, rowLimit: Int, isOwn: Bool) async throws -> DbBatch {
         guard !sql.utf8.contains(0) else { throw DatabaseError(.other, "A statement cannot have a NUL.", reason: .invalidName) }
-        if let batch = try await single(sql, rowLimit: rowLimit) { return batch }
+        if let batch = try await single(sql, rowLimit: rowLimit, isOwn: isOwn) { return batch }
         return try await simple(sql, rowLimit: rowLimit)
     }
 
     private static let portal = "matgate_rows"
 
-    /// The extended protocol; nil when the text is more than one statement (nothing of it has run then).
-    private func single(_ sql: String, rowLimit: Int) async throws -> DbBatch? {
+    /// The extended protocol; nil when the text is more than one statement (nothing of it has run then). The server runs a statement it is asked only a part
+    /// of without parallel workers: the engine's own, above all the count of a large table, are asked for whole.
+    private func single(_ sql: String, rowLimit: Int, isOwn: Bool) async throws -> DbBatch? {
         var collector = ResultCollector(rowLimit: rowLimit)
         // Parse and describe it. Flush, not Sync: all of it stays one transaction, also behind a pooler.
         try await send([("P", WireWriter().text("").text(sql).u16be(0).bytes), ("D", WireWriter().u8(UInt8(ascii: "S")).text("").bytes), ("H", [])])
-        var columns: [Column] = []
+        var columns: [Column]?
         parsing: while true {
             let message = try await next()
             switch message.type {
@@ -234,14 +244,15 @@ final class PostgresConnection: TextConnection, @unchecked Sendable {
         }
 
         let bind = WireWriter().text(Self.portal).text("").u16be(0).u16be(0).u16be(0).bytes
-        guard !columns.isEmpty else {
+        // Without a result, or with one that has rows but no columns ("SELECT FROM t").
+        guard let columns, !columns.isEmpty else {
             try await send([("B", bind), ("E", WireWriter().text(Self.portal).u32be(0).bytes), ("S", [])])
-            _ = try await results(&collector, sql: sql, columns: nil)
+            _ = try await results(&collector, sql: sql, columns: columns)
             return collector.finish()
         }
         collector.begin(columns: columns.map(\.name))
         // One more than is shown: so the result knows that it was cut.
-        try await send([("B", bind), ("E", WireWriter().text(Self.portal).u32be(rowLimit + 1).bytes), ("H", [])])
+        try await send([("B", bind), ("E", WireWriter().text(Self.portal).u32be(isOwn ? 0 : rowLimit + 1).bytes), ("H", [])])
         if try await results(&collector, sql: sql, columns: columns, untilPause: true) {
             // The statement runs to its end (what its functions do and change counts, and so do errors in later rows), but the rows stay there.
             // The last Execute says what kind of statement it was.
@@ -411,7 +422,7 @@ final class PostgresConnection: TextConnection, @unchecked Sendable {
         let code = fields["C"] ?? ""
         // The server goes: 57P01 … 57P05 (57014 is a statement that was stopped).
         let kind: DatabaseError.Kind = code.hasPrefix("57P") ? .network : .statement
-        let line = fields["P"].flatMap(Int.init).map { DatabaseText.line(ofScalar: $0 - 1, in: sql) }
+        let line = fields["P"].flatMap(Int.init).flatMap { $0 > 0 ? DatabaseText.line(ofScalar: $0 - 1, in: sql) : nil }
         return DatabaseError(kind, kind == .network ? "The server ended the connection." : "The server refused the statement.",
                              serverMessage: words(fields), code: fields["C"].map(DbText.cell), line: line)
     }
@@ -466,12 +477,12 @@ final class PostgresConnection: TextConnection, @unchecked Sendable {
     // MARK: - the end
 
     /// CancelRequest: a connection of its own, encrypted when this one is, with the key the server gave this one. The server answers nothing and hangs up
-    /// once it passed the word on.
-    func stop() async {
-        guard let key = stopKey else { return }
-        let session = session, encrypted = encrypted
+    /// once it passed the word on: whether it stopped anything only the statement's own end tells.
+    func stop() async -> Bool {
+        guard let key = stopKey else { return false }
+        let session = session, encrypted = encrypted, address = address
         _ = try? await databaseRace {
-            let stream = try await session.open(tls: encrypted)
+            let stream = try await session.open(tls: encrypted, address: address)
             defer { stream.close() }
             try await databaseTimed(5, closing: stream) {
                 if encrypted {
@@ -482,6 +493,7 @@ final class PostgresConnection: TextConnection, @unchecked Sendable {
                 _ = try await stream.read(max: 1)
             }
         }
+        return false
     }
 
     func end() async {

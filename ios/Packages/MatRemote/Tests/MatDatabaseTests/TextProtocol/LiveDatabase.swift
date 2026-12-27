@@ -6,7 +6,7 @@ import XCTest
 
 /// The throwaway servers of the live tests (docs/MATGATE.md › 17): `MATGATE_LIVE_DB=<host>`; their passwords are invented and stand here.
 enum LiveDatabase {
-    static let postgresTLS = 14840, postgresPlain = 14841, mysqlTLS = 14842, mysqlPlain = 14843
+    static let postgresTLS = 14840, postgresPlain = 14841, mysqlTLS = 14842, mysqlPlain = 14843, mysqlOther = 14844
 
     static func target(_ kind: DatabaseKind, port: Int, user: String = "demo", password: String? = nil, database: String = "demo",
                        rule: DatabaseTarget.CertificateRule = .ignore) throws -> DatabaseTarget {

@@ -54,6 +54,9 @@ public struct DatabaseError: Error, Sendable, Equatable, CustomStringConvertible
         case invalidName
         /// Called before `connect`.
         case notConnected
+        /// Beside `.cancelled` and `.timeout`: the statement was to be stopped, but the server did not confirm it – it could not be told, or it was through
+        /// already. The connection is closed; what the statement changes may have been done, or may still be.
+        case stopUnconfirmed
         /// This engine does not exist yet.
         case notBuilt
     }

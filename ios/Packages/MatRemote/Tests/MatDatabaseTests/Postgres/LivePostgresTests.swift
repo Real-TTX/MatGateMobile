@@ -215,6 +215,50 @@ final class LivePostgresTests: XCTestCase {
         _ = try await engine.query("ALTER ROLE md5_user RESET datestyle", database: "", id: "d")
     }
 
+    /// Before PostgreSQL 12 floating point numbers came rounded; a role may still have it so.
+    func testFloatingPointNumbersComeInFull() async throws {
+        let engine = try await engine()
+        _ = try await engine.query("ALTER ROLE md5_user SET extra_float_digits TO 0", database: "", id: "a")
+        let rounding = try await self.engine(user: "md5_user", password: "md5-test-pw")
+        let batch = try await rounding.query("SELECT 0.1::float8 + 0.2::float8, 123456.789::float4, 0.1::float8", database: "", id: "b")
+        XCTAssertEqual(batch.results[0].rows, [["0.30000000000000004", "123456.79", "0.1"]])
+        _ = try await engine.query("ALTER ROLE md5_user RESET extra_float_digits", database: "", id: "c")
+    }
+
+    func testRowsWithoutColumns() async throws {
+        let engine = try await engine()
+        for sql in ["SELECT FROM generate_series(1, 3)", "SELECT FROM generate_series(1, 3000)"] {
+            let batch = try await engine.query(sql, database: "", id: "a")
+            XCTAssertEqual(batch.results, [])
+        }
+        _ = try await engine.query("CREATE TABLE IF NOT EXISTS bare(); INSERT INTO bare DEFAULT VALUES", database: "", id: "b")
+        let page = try await engine.rows(of: DbObject(schema: "public", name: "bare", kind: .table), database: "", order: nil, offset: 0, limit: 100)
+        XCTAssertEqual(page.columns, [])
+        XCTAssertEqual(page.total, 1)
+        _ = try await engine.query("DROP TABLE bare", database: "", id: "c")
+    }
+
+    /// A row limit in `Execute` would take the parallel workers from the count of a large table.
+    func testALargeTableIsCountedInParallel() async throws {
+        let engine = try await engine()
+        _ = try await engine.query("DROP TABLE IF EXISTS large; CREATE TABLE large AS SELECT g FROM generate_series(1, 300000) g; ALTER TABLE large SET (parallel_workers = 2)",
+                                   database: "", id: "a")
+        _ = try await engine.query("VACUUM ANALYZE large", database: "", id: "b")
+        let plan = try await engine.query("EXPLAIN SELECT COUNT(*) FROM large", database: "", id: "c")
+        XCTAssertTrue(plan.results[0].rows.contains { $0[0]?.contains("Workers Planned: 2") ?? false }, "\(plan.results[0].rows)")
+        func launched() async throws -> Int {
+            try await Task.sleep(nanoseconds: 500_000_000)
+            let value = try await engine.query("SELECT parallel_workers_launched FROM pg_stat_database WHERE datname = current_database()", database: "", id: "d")
+            return try XCTUnwrap(value.results[0].rows[0][0].flatMap(Int.init))
+        }
+        let before = try await launched()
+        let page = try await engine.rows(of: DbObject(schema: "public", name: "large", kind: .table), database: "", order: nil, offset: 0, limit: 5)
+        XCTAssertEqual(page.total, 300_000)
+        let after = try await launched()
+        XCTAssertGreaterThan(after, before)
+        _ = try await engine.query("DROP TABLE large", database: "", id: "e")
+    }
+
     // MARK: statements
 
     func testSeveralResultsChangesAndMessages() async throws {
@@ -317,6 +361,7 @@ final class LivePostgresTests: XCTestCase {
                 engine.cancel(id: "long")
                 let error = await databaseError { _ = try await running.value }
                 XCTAssertEqual(error?.kind, .cancelled)
+                XCTAssertNil(error?.reason)
                 XCTAssertLessThan(ContinuousClock.now - began, .seconds(3))
                 let left = try await engine.query("SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%stopme%' AND pid <> pg_backend_pid()", database: "", id: "b")
                 XCTAssertEqual(left.results[0].rows, [["0"]])

@@ -15,7 +15,7 @@ final class StoppableStatementTests: XCTestCase {
         let log = Log()
         let began = ContinuousClock.now
         let error = await databaseError {
-            try await databaseStoppable(seconds: 0.1, stop: { log.stop() }, abort: { log.abort() }) {
+            try await databaseStoppable(seconds: 0.1, stop: { log.stop(); return false }, abort: { log.abort() }) {
                 while !log.isAborted { await Task.detached { try? await Task.sleep(nanoseconds: 10_000_000) }.value }
                 throw DatabaseError(.network, "closed")
             }
@@ -28,20 +28,44 @@ final class StoppableStatementTests: XCTestCase {
     func testAStatementThatEndsAsIfNothingHadBeenIsStoppedAllTheSame() async throws {
         let log = Log()
         let task = Task {
-            try await databaseStoppable(stop: { log.stop() }, abort: { log.abort() }) {
+            try await databaseStoppable(stop: { log.stop(); return false }, abort: { log.abort() }) {
                 while log.count == 0 { await Task.detached { try? await Task.sleep(nanoseconds: 5_000_000) }.value }
                 return 1
             }
         }
         try await Task.sleep(nanoseconds: 50_000_000)
         task.cancel()
-        do { _ = try await task.value; XCTFail("a value") } catch { XCTAssertTrue(error is CancellationError) }
+        let error = await databaseError { _ = try await task.value }
+        XCTAssertEqual(error?.kind, .cancelled)
+        XCTAssertEqual(error?.reason, .stopUnconfirmed, "it may have been carried out")
         XCTAssertFalse(log.isAborted)
+    }
+
+    /// Stopped is what the server says is stopped.
+    func testOnlyWhatTheServerConfirmsCountsAsStopped() async {
+        struct Case { var word: Bool, end: DatabaseError?, reason: DatabaseError.Reason? }
+        let refused = DatabaseError(.statement, "", code: "57014"), gone = DatabaseError(.network, "closed")
+        for one in [Case(word: false, end: refused, reason: nil), Case(word: true, end: gone, reason: nil), Case(word: false, end: gone, reason: .stopUnconfirmed),
+                    Case(word: true, end: nil, reason: .stopUnconfirmed)] {
+            let log = Log()
+            let error = await databaseError {
+                try await databaseStoppable(seconds: 0.05, stop: {
+                    log.stop()
+                    try? await Task.sleep(nanoseconds: 100_000_000) // its answer comes after the statement's end
+                    return one.word
+                }, abort: { log.abort() }) {
+                    while log.count == 0 { try await Task.sleep(nanoseconds: 5_000_000) }
+                    if let end = one.end { throw end }
+                }
+            }
+            XCTAssertEqual(error?.kind, .timeout)
+            XCTAssertEqual(error?.reason, one.reason)
+        }
     }
 
     func testWhatEndsInTimeIsLeftAlone() async throws {
         let log = Log()
-        let value = try await databaseStoppable(seconds: 0.05, stop: { log.stop() }, abort: { log.abort() }) { 7 }
+        let value = try await databaseStoppable(seconds: 0.05, stop: { log.stop(); return false }, abort: { log.abort() }) { 7 }
         try await Task.sleep(nanoseconds: 150_000_000)
         XCTAssertEqual(value, 7)
         XCTAssertEqual(log.count, 0)

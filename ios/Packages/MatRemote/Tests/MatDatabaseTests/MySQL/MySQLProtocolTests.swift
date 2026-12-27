@@ -26,7 +26,7 @@ final class MySQLProtocolTests: XCTestCase {
     }
 
     private func run(_ bytes: [UInt8], piece: Int = .max) async throws -> DbBatch {
-        try await connection(RecordedStream(bytes, piece: piece)).run("SELECT 1", rowLimit: 1000)
+        try await connection(RecordedStream(bytes, piece: piece)).run("SELECT 1", rowLimit: 1000, isOwn: false)
     }
 
     private var answer: [UInt8] {
@@ -72,18 +72,33 @@ final class MySQLProtocolTests: XCTestCase {
         }
     }
 
+    func testTheDefinitionsOfAllColumnsHaveOneLimit() async {
+        let name = String(repeating: "c", count: 1_000_000)
+        let error = await databaseError { _ = try await run(Self.packets([[20]] + (0..<20).map { _ in column(name, type: 3) } + [eof(), eof()])) }
+        XCTAssertEqual(error?.reason, .tooLarge)
+    }
+
+    func testAnErrorsLineMayBeAnything() async {
+        for (number, line) in [("3", 4), ("0", nil), ("9223372036854775807", nil), ("99999999999999999999", nil)] as [(String, Int?)] {
+            let stream = RecordedStream(Self.packets([[0xFF, 0x28, 0x04] + Array("#42000no at line \(number)".utf8)]))
+            let error = await databaseError { _ = try await connection(stream).run("\nSELECT 1", rowLimit: 10, isOwn: false) }
+            XCTAssertEqual(error?.code, "1064")
+            XCTAssertEqual(error?.line, line, number)
+        }
+    }
+
     func testAServerThatAsksForAFileGetsNothing() async {
         let stream = RecordedStream(Self.packets([[0xFB] + Array("/etc/passwd".utf8)]))
-        let error = await databaseError { _ = try await connection(stream).run("SELECT 1", rowLimit: 10) }
+        let error = await databaseError { _ = try await connection(stream).run("SELECT 1", rowLimit: 10, isOwn: false) }
         XCTAssertEqual(error?.kind, .unsupported)
         XCTAssertEqual(stream.written.count, 4 + 1 + 8, "only the statement")
     }
 
     func testChangedBytesNeverCrash() async {
         var random = Seeded(state: 2)
-        let answer = answer
-        for _ in 0..<20_000 {
-            var bytes = answer
+        let answers = [answer, Self.packets([[0xFF, 0x28, 0x04] + Array("#42000no at line 9223372036854775807".utf8)])]
+        for index in 0..<20_000 {
+            var bytes = answers[index % answers.count]
             for _ in 0..<Int.random(in: 1...3, using: &random) { bytes[Int.random(in: bytes.indices, using: &random)] = UInt8.random(in: 0...255, using: &random) }
             _ = try? await run(bytes)
         }
@@ -163,6 +178,28 @@ final class MySQLProtocolTests: XCTestCase {
             XCTAssertEqual(error?.kind, .unencrypted, plugin)
             XCTAssertFalse(String(decoding: server.received, as: UTF8.self).contains("secret"), plugin)
         }
+    }
+
+    /// A server that does not say who it is gets no KILL: the number could be somebody else's there.
+    func testNobodyIsKilledOnAServerThatIsNotKnown() async throws {
+        let server = try await FakeServer { peer, _ in
+            try await peer.write(Self.greeting(plugin: "mysql_native_password"))
+            _ = try await Self.packet(peer)
+            try await peer.write(Self.packets([[0, 0, 0, 2, 0, 0, 0]], from: 2))
+            while true {
+                let statement = String(decoding: try await Self.packet(peer), as: UTF8.self)
+                if !statement.contains("SLEEP") { try await peer.write(Self.packets([[0, 0, 0, 2, 0, 0, 0]])) }
+            }
+        }
+        let engine = server.engine(.mysql)
+        try await engine.connect(host: FakeDatabaseHost(unencrypted: true))
+        let running = Task { try await engine.query("SELECT SLEEP(60)", database: "", id: "a") }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        engine.cancel(id: "a")
+        let error = await databaseError { _ = try await running.value }
+        XCTAssertEqual(error?.kind, .cancelled)
+        XCTAssertEqual(error?.reason, .stopUnconfirmed)
+        XCTAssertFalse(String(decoding: server.received, as: UTF8.self).contains("KILL"))
     }
 
     func testGreetingsThatAreNone() async throws {

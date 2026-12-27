@@ -88,6 +88,19 @@ final class ResultCollectorTests: XCTestCase {
         XCTAssertTrue(batch.results[1].truncated)
     }
 
+    func testTheFirstRowsOfManyResultsHaveALimitToo() {
+        var collector = ResultCollector()
+        let cell = String(repeating: "x", count: 4000)
+        for _ in 0..<20 {
+            collector.begin(columns: Array(repeating: "c", count: 4096))
+            if collector.keepsRows { collector.row(Array(repeating: cell, count: 4096)) } else { collector.skippedRow() }
+        }
+        let batch = collector.finish()
+        XCTAssertEqual(batch.results.count, 20)
+        XCTAssertLessThanOrEqual(batch.results.reduce(0) { $0 + $1.rows.count }, 5)
+        XCTAssertTrue(batch.results[19].truncated)
+    }
+
     func testMessagesHaveLimits() {
         var collector = ResultCollector()
         for _ in 0..<500 { collector.message(String(repeating: "m", count: 5000)) }
