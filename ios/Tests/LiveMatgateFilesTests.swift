@@ -1,6 +1,7 @@
 import CryptoKit
 import MatFiles
 import MatKit
+import MatRemoteCore
 import XCTest
 @testable import MatGate
 
