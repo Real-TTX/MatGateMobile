@@ -25,12 +25,13 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
     private var closed = false
     /// Closed, and nothing is cleared away any more.
     private var isOver = false
-    private struct Upload { var share: String?; var task: Task<Void, Error> }
+    /// `holds`: itself, and what it still clears away when nobody waits for that any more.
+    private struct Upload { var share: String?; var task: Task<Void, Error>; var holds = 1 }
     private var uploads: [UUID: Upload] = [:]
     /// How many files are changing places right now.
     private var replacing = 0
-    /// Whether this is the work of an upload: it still gets a connection while the file system is being closed.
-    @TaskLocal private static var isUpload = false
+    /// The upload whose work this is: it still gets a connection while the file system is being closed.
+    @TaskLocal private static var current: UUID?
 
     public convenience init(target: FileTarget) { self.init(target: target, limits: SMBServer.Limits()) }
 
@@ -62,18 +63,32 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
         for upload in running { upload.task.cancel() }
         Task.detached {
             try? await Task.sleep(for: self.limits.closing)
-            while self.lock.withLock({ self.replacing > 0 }) { try? await Task.sleep(for: .milliseconds(100)) }
-            self.end()
+            while !self.end() { try? await Task.sleep(for: .milliseconds(100)) }
         }
     }
 
-    private func end() {
-        let open = lock.withLock { () -> [SMBConnection] in
+    /// Closes what is still open; not (false) in the middle of a replacement.
+    @discardableResult
+    private func end() -> Bool {
+        let open = lock.withLock { () -> [SMBConnection]? in
+            guard replacing == 0 else { return nil }
             isOver = true
             defer { connections = [:] }
             return Array(connections.values)
         }
+        guard let open else { return false }
         for connection in open { connection.close() }
+        return true
+    }
+
+    /// An upload, or something it clears away, ended: the last one closes the connections of a closed file system.
+    private func release(_ upload: UUID) {
+        let isLast = lock.withLock { () -> Bool in
+            uploads[upload]?.holds -= 1
+            if uploads[upload]?.holds == 0 { uploads[upload] = nil }
+            return closed && uploads.isEmpty
+        }
+        if isLast { end() }
     }
 
     // MARK: - connecting
@@ -377,9 +392,11 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
     private func tidy(_ work: @escaping @Sendable () async -> Void) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             let once = Once()
-            let isUpload = Self.isUpload
+            let upload = Self.current
+            if let upload { lock.withLock { uploads[upload]?.holds += 1 } }
             Task.detached {
-                await Self.$isUpload.withValue(isUpload) { await work() }
+                await Self.$current.withValue(upload) { await work() }
+                if let upload { self.release(upload) }
                 once.run { continuation.resume() }
             }
             Task.detached {
@@ -409,17 +426,11 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
             let id = UUID()
             let task = try self.lock.withLock { () -> Task<Void, Error> in
                 guard !self.closed else { throw Self.ended }
-                let task = Task { try await Self.$isUpload.withValue(true) { try await self.upload(url, to: exact, overwrite: overwrite, progress: progress) } }
+                let task = Task { try await Self.$current.withValue(id) { try await self.upload(url, to: exact, overwrite: overwrite, progress: progress) } }
                 self.uploads[id] = Upload(share: exact.share, task: task)
                 return task
             }
-            defer {
-                let isLast = self.lock.withLock { () -> Bool in
-                    self.uploads[id] = nil
-                    return self.closed && self.uploads.isEmpty
-                }
-                if isLast { self.end() }
-            }
+            defer { self.release(id) }
             try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
         }
     }
@@ -608,7 +619,7 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
         if entry.isFolder, !entry.isLink {
             let children = try await entries(place)
             // A name with a backslash or a colon would be a path to another file: seen before the first one goes.
-            for child in children { try SMBName.check(child.name) }
+            for child in children { try SMBName.checkEntry(child.name) }
             for child in children {
                 do {
                     try await delete(place.child(child.name), child)
@@ -761,7 +772,7 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
 
     private func connection(_ share: String) throws -> SMBConnection {
         try lock.withLock {
-            guard Self.isUpload ? !isOver : !closed else { throw Self.ended }
+            guard Self.current != nil ? !isOver : !closed else { throw Self.ended }
             guard let server else { throw Self.notConnected }
             if let known = connections[share.lowercased()] { return known }
             let made = SMBConnection(server: server, share: share)

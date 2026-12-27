@@ -700,15 +700,44 @@ final class SMBFileSystemTests: XCTestCase {
         for path in ["Data\\bleibt.txt", "Data\\Weg\\a.txt", "Data\\Weg\\sub\\b.txt"] { server.add(path, Data("x".utf8)) }
         let files = try await connected()
         let before = server.paths
-        for name in ["..\\bleibt.txt", "sub\\b.txt", "a.txt:strom", "../bleibt.txt"] {
+        for name in ["..\\bleibt.txt", "sub\\b.txt", "sub\\\u{301}b.txt", "a.txt:strom", "../bleibt.txt"] {
             server.extraNames = [name]
             await assertFails(.invalidName) { try await files.delete(RemoteFile(name: "Weg", path: "/Weg", isFolder: true)) }
             XCTAssertEqual(server.paths, before, name)
             XCTAssertFalse(server.seen.contains { $0.command == 5 && $0.path.contains(name) }, name)
         }
         server.extraNames = []
+        // a name no new file could have, but no path either: it goes with its folder
+        server.add("Data\\Weg\\Icon\r", Data())
         try await files.delete(RemoteFile(name: "Weg", path: "/Weg", isFolder: true))
         XCTAssertFalse(server.paths.contains("Data\\Weg"))
+    }
+
+    func testClosingWaitsForASlowServerToRemoveTheHalfFile() async throws {
+        let before = server.paths
+        let source = try local(bytes(4 << 20))
+        let files = try await connected()
+        let begun = expectation(description: "begun")
+        var writes = 0, isSlow = false
+        server.on = { seen in
+            if seen.command == 9 {
+                writes += 1
+                if writes == 2 { begun.fulfill() }
+                Thread.sleep(forTimeInterval: 0.05)
+            } else if seen.command == 5, writes > 0, !isSlow {
+                // removing it takes longer than the upload waits for that
+                isSlow = true
+                Thread.sleep(forTimeInterval: 4)
+            }
+            return .answer
+        }
+        let upload = Task { try await files.upload(source, to: "/neu.bin", overwrite: true) { _ in } }
+        await fulfillment(of: [begun], timeout: 5)
+        files.close()
+        await assertFails(.cancelled) { try await upload.value }
+        for _ in 0..<50 where server.paths != before { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(isSlow)
+        XCTAssertEqual(server.paths, before)
     }
 
     func testTheReasons() async throws {
