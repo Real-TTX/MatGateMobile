@@ -274,9 +274,7 @@ struct LibraryTree: Sendable {
             return nil
         }
 
-        func clean(_ path: String) -> String {
-            path.split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: "/")
-        }
+        let clean = MatgateLibrary.cleanPath
         func parent(_ path: String) -> String {
             path.lastIndex(of: "/").map { String(path[..<$0]) } ?? ""
         }

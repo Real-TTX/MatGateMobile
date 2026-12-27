@@ -280,7 +280,9 @@ enum DemoLibrary {
         var user = MatgateLibraryUser()
         user.userName = "anna"
         user.displayName = DemoLibrary.text("Anna Beispiel", "Anna Sample")
-        return MatgateLibrary(
+        user.canCreatePrivate = true
+        user.canCreateShared = true
+        var library = MatgateLibrary(
             revision: "demo-1",
             user: user,
             folders: [MatgateFolderItem(path: "Server"), MatgateFolderItem(path: "Server/Linux", parent: "Server"), MatgateFolderItem(path: DemoLibrary.text("Kunden", "Customers"))],
@@ -301,6 +303,25 @@ enum DemoLibrary {
                 MatgateConnectionItem(id: UUID(uuidString: "22222222-0000-4000-8000-000000000008")!, name: DemoLibrary.text("Zentrale Ablage", "Team files"), protocolName: "webdav",
                                       host: "https://cloud.intern/dav", hasStoredLogin: true),
             ])
+        // what Anna may do: manage some, change some, only use the others ("Kunde Müller") or watch ("Empfang")
+        for index in library.connections.indices {
+            var item = library.connections[index]
+            let name = item.name
+            let manages = [text("Dateiserver", "File server"), "Router", text("Warenwirtschaft", "Stock control"), text("Router-Verwaltung", "Router admin")].contains(name)
+            if manages || item.protocolName == "vnc" || item.protocolName == "webdav" { item.level = manages ? "Manage" : "Edit" }
+            item.canDelete = manages
+            if item.protocolName == "website" { item.url = "http://router.intern/" }
+            if item.protocolName == "webdav" {
+                // the sign-in of the team, kept once for several connections
+                item.credentialName = text("Team-Zugang", "Team sign-in")
+                item.userName = "team"
+            } else {
+                item.hasPassword = item.hasStoredLogin
+            }
+            item.ignoreCertificate = item.protocolName == "rdp"
+            library.connections[index] = item
+        }
+        return library
     }
 }
 #endif

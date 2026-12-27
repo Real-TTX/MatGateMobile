@@ -74,14 +74,46 @@ enum ClipboardSource {
         return RemotePicture(png: picture.png, thumbnail: whole.preparingThumbnail(of: small) ?? whole)
     }
 
-    /// What the paste button brought: the picture when there is one and `pictures` go there, else the text.
-    static func pasted(_ providers: [NSItemProvider], pictures: Bool) async -> (text: String?, image: UIImage?) {
-        if pictures, let provider = providers.first(where: { $0.canLoadObject(ofClass: UIImage.self) }) {
+    /// What the paste button brought. The card (`textFirst` false): the picture when there is one and `pictures` go there, else the text. The bar and ⌘V
+    /// (`textFirst`), as Matgate's page does with one tap (pasteNow): the text, else the picture – a mere address beside a picture is where it came from.
+    static func pasted(_ providers: [NSItemProvider], pictures: Bool, textFirst: Bool = false) async -> (text: String?, image: UIImage?) {
+        if textFirst, let text = await text(of: providers), !(pictures && isAddress(text) && providers.contains(where: hasPicture)) { return (text, nil) }
+        if pictures {
+            for provider in providers where hasPicture(provider) {
+                if let image = await image(of: provider) { return (nil, image) }
+            }
+        }
+        return (await text(of: providers), nil)
+    }
+
+    private static func hasPicture(_ provider: NSItemProvider) -> Bool {
+        provider.canLoadObject(ofClass: UIImage.self) || provider.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+    }
+
+    private static func isAddress(_ text: String) -> Bool {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.contains(where: \.isWhitespace), let scheme = URL(string: text)?.scheme?.lowercased() else { return false }
+        return ["http", "https", "file"].contains(scheme)
+    }
+
+    /// The picture of one item; a kind UIKit does not hand over itself is read from its bytes.
+    private static func image(of provider: NSItemProvider) async -> UIImage? {
+        if provider.canLoadObject(ofClass: UIImage.self) {
             let image: UIImage? = await withCheckedContinuation { continuation in
                 _ = provider.loadObject(ofClass: UIImage.self) { object, _ in continuation.resume(returning: object as? UIImage) }
             }
-            if let image { return (nil, image) }
+            if let image { return image }
         }
+        for type in provider.registeredTypeIdentifiers where UTType(type)?.conforms(to: .image) == true {
+            let data: Data? = await withCheckedContinuation { continuation in
+                _ = provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in continuation.resume(returning: data) }
+            }
+            if let data, let image = UIImage(data: data) { return image }
+        }
+        return nil
+    }
+
+    private static func text(of providers: [NSItemProvider]) async -> String? {
         var texts: [String] = []
         for provider in providers where provider.canLoadObject(ofClass: String.self) {
             let text: String? = await withCheckedContinuation { continuation in
@@ -89,6 +121,7 @@ enum ClipboardSource {
             }
             if let text { texts.append(text) }
         }
-        return (texts.isEmpty ? nil : texts.joined(separator: "\n"), nil)
+        let text = texts.joined(separator: "\n")
+        return text.isEmpty ? nil : text
     }
 }

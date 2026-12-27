@@ -322,7 +322,9 @@ transparent"). It took over the phone's toolbar and the small bar of 20.12.2026 
 `inputAccessoryView`). Never hidden:
 - **Folded**: unfold (`bar.menu`), the number of the open sessions (`switchSession`, below), the keyboard and paste (the last two chosen in "Anpassen": `sessionBar.left`/`.second`). Paste is iOS's
   own paste control (`BarPasteControl`, a `UIPasteControl` over the button's whole place – SwiftUI's `PasteButton` is smaller than its place): one tap puts the text on the computer's clipboard and presses Strg+V there, without the question "Allow paste?"; a session without
-  a clipboard gets the text typed (`SessionModel.pasteOrType`). It has to stay opaque: iOS ignores a paste button that is hard to see.
+  a clipboard gets the text typed (`SessionModel.pasteOrType`). A copied picture goes the same way since 27.12.2026 (`SessionModel.paste`, also ⌘V; until then only
+  the card took one, and a picture from another app did nothing here): text first, else the picture, as Matgate's page (`pasteNow`); as a file where only files go,
+  grey where neither does (VNC). It has to stay opaque: iOS ignores a paste button that is hard to see.
 - **Unfolded** (`SessionModel.controlsShown`; a tap on the arrow or three fingers; `SessionScreen.card`, the same in both placements): the session – back to
   the library, its name with the state and the numbers below it (`SessionNameLine`), the other sessions –, below it the actions evenly over the whole width –
   keys, clipboard, pointer, whole picture, Strg+Alt+Entf (`SessionBarLayout.others`), display, and disconnect, red, last. It folds itself 8 s after the last
@@ -922,3 +924,43 @@ page waits for it (`FilesOut`). Closing asks while files are on their way or sti
 (on `MatgateStub`), UI `FilesTests` (`SCREENSHOT_CLASS=FilesTests scripts/mac.sh screenshots`).
 
 Not yet: packing and unpacking archives, copying from one connection to another, editing a text, transfers that go on while the app is closed.
+
+---
+
+## 20. Changing the connections of a Matgate
+
+Owner, 27.12.2026: "auch würde ich gerne von den clients aus - connections editieren und pflegen können also mobile und desktop - und nicht nur die lokalen
+verbindungen". Matgate 0.102.0 takes the changes, 0.103.0 passwords and keys as well.
+
+**The API** (device token): `POST /app/api/connections` (201), `PUT /app/api/connections/{id}` (200), both with the library item as the answer, `DELETE` (204). Body:
+`name`, `protocol`, `host`, `port` (0 = the default), `userName`, `domain`, `folder` ("Labor/Linux"), `notes`, `keyboardLayout`, `ignoreCertificate`, `shared` (only a new
+one), `url`, `rootPath`, `database`; from 0.103.0 `password`, `privateKey`: absent = as it is, `""` = removed, text = set. Refused: `{"error","field"}` – 400 `required`,
+`too_long`, `invalid`, `protocol`, `protocol_fixed`, `credential` (it signs in with stored credentials), `invalid_request`; 403 `forbidden`; 404 `not_found`; 401 signed out.
+The library says what may be done: `user.canCreatePrivate/canCreateShared`, `level` (Edit, Manage), `canDelete`, and that there is a password or key
+(`hasPassword`, `hasPrivateKey`) – never which.
+
+**The app**
+- Only what was changed is sent, so a copy that is not fresh never undoes somebody else's change. The library is read again behind a form that opens; what was
+  not touched follows it.
+- `/health` first, as before every read: neither the token nor a password goes to an address that is no Matgate. An app sends password and key only to
+  0.103.0 and later (`hasConnectionLogin`); before, the form says that the server needs an update and keeps the rest.
+- A password or key goes to the server and nowhere else: not into the keychain, a file or a log, and iOS is not asked to keep it.
+- While it is saved the form is locked and cannot be swiped away: a refusal needs it. "Abbrechen" breaks the request off.
+- "Schlüssel entfernen" first takes back a key just taken in the form; the one on the server stays. Only without such a one it goes, and the form says so.
+- A folder nobody touched is not sent, also when the server has it in two spellings; its case can be corrected.
+- The answer stands in every list at once; the library is read again behind it, in full (the copy has no revision any more).
+- A connection that is gone already counts as deleted. A 401 signs the account out.
+
+**The form** (`MatgateConnectionForm`): the fields of `ConnectionForm` as far as the server has them, plus databases, a website's address and "Sichtbar für" (only a new one, where both are
+allowed). The kind of an existing one is fixed. With stored credentials the sign-in is only shown. A folder is chosen or typed; it goes with its last connection. Not here:
+stored credentials, rights, tunnels, renaming a server's folder – that is the browser's.
+
+**"Speichern auf"** (`NewConnection`): each place has a draft of its own, and leaving a form hands over what was changed in it – also the key, the keyboard
+layout and a certificate's switch set by hand (a server's usual "nicht prüfen" for RDP never comes to this device). What only one place has waits there: the
+folder (per server), the favourite, a website's address, "Im Schlüsselbund speichern" as it was chosen. A key this device cannot use stays with the server, and the form says why.
+
+**Ways in**: a long press and a swipe on a server's connection; "+" at the server's title and in its folders; "Speichern auf" in the form of every new
+connection, once a server takes one. Without a server nothing is different.
+
+**Demo and tests**: `DemoMatgate` (DEBUG) takes the changes of `MATGATE_DEMO` in memory (`MATGATE_EDIT_SLOW=1`: after eight seconds). `MatgateChangeTests` (on `MatgateStub`), UI `MatgateEditTests` (iPhone and iPad). Not run
+against a real Matgate 0.103.0 yet.

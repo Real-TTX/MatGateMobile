@@ -44,6 +44,8 @@ final class LayoutTests: XCTestCase {
     func test20OpenSessionsLargeLetters() { openSessions("b", Self.large) }
     func test21Files() { files("a", Self.usual) }
     func test22FilesLargeLetters() { files("b", Self.large) }
+    func test23ServerForms() { serverForms("a", Self.usual) }
+    func test24ServerFormsLargeLetters() { serverForms("b", Self.large) }
 
     private static let usual = "UICTContentSizeCategoryL", large = "UICTContentSizeCategoryAccessibilityM"
 
@@ -113,6 +115,41 @@ final class LayoutTests: XCTestCase {
         XCTAssertTrue(app.textFields["connectionName"].waitForExistence(timeout: 10))
         look(app, "22-edit", steps: 2)
         app.buttons["cancelConnection"].firstMatch.tap()
+    }
+
+    /// The form for the connections that live on a MatGate server, new and changed, and the question before one goes.
+    private func serverForms(_ prefix: String, _ size: String) {
+        self.prefix = prefix
+        let app = launch(size)
+        if isPad { item(app, "sidebar.matgate").tap() } else { connections(app) }
+        let add = item(app, isPad ? "add" : "matgate.add")
+        reach(app, add)
+        look(app, "23-server", steps: 1)
+        add.tap()
+        XCTAssertTrue(app.textFields["connectionName"].waitForExistence(timeout: 10))
+        look(app, "24-new-on-server")
+        app.buttons["cancelConnection"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["connectionName"].waitForNonExistence(timeout: 5))
+        sleep(1)
+
+        // one that Anna may change and delete
+        let row = app.buttons.matching(identifier: "connection").matching(NSPredicate(format: "label CONTAINS 'Dateiserver'")).firstMatch
+        reach(app, row)
+        row.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Bearbeiten"].firstMatch.waitForExistence(timeout: 5))
+        look(app, "25-menu", steps: 1)
+        app.buttons["Bearbeiten"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["connectionName"].waitForExistence(timeout: 10))
+        look(app, "26-edit-on-server")
+        app.buttons["cancelConnection"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["connectionName"].waitForNonExistence(timeout: 5))
+        sleep(1)
+        reach(app, row)
+        row.press(forDuration: 1.2)
+        app.buttons["Löschen"].firstMatch.tap()
+        XCTAssertTrue(app.alerts.buttons["Abbrechen"].firstMatch.waitForExistence(timeout: 5), "a question with a way back")
+        look(app, "27-delete-on-server", steps: 1)
+        app.alerts.buttons["Abbrechen"].firstMatch.tap()
     }
 
     /// The remote support of a desk server: its pages from the library.
