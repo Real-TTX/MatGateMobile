@@ -125,6 +125,7 @@ struct SettingsView: View {
         }
         .gatePage()
         .navigationTitle("Settings")
+        .settingsPage()
     }
 
     static var version: String {
@@ -186,16 +187,18 @@ struct KnownHostsView: View {
             }
         }
         .navigationTitle("Certificates")
+        .settingsPage()
         .toolbar {
             if !entries.isEmpty {
                 Button("Forget all") { askAll = true }
             }
         }
-        .confirmationDialog(Text("Forget every trusted certificate?"), isPresented: $askAll, titleVisibility: .visible) {
+        .alert(Text("Forget every trusted certificate?"), isPresented: $askAll) {
             Button("Forget all", role: .destructive) {
                 model.knownHosts.forgetAll()
                 reload()
             }
+            Button("Cancel", role: .cancel) {}
         }
         .onAppear(perform: reload)
     }
@@ -245,5 +248,6 @@ struct LicencesView: View {
         }
         .gatePage()
         .navigationTitle("Licences")
+        .settingsPage()
     }
 }

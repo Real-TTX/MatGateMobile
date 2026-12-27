@@ -1309,6 +1309,7 @@ struct BarCustomizeView: View {
             .gatePage()
             .navigationTitle("Customize")
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

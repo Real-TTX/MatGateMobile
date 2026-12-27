@@ -81,27 +81,27 @@ struct LibraryEditing: ViewModifier {
                 Button("Save") { saveFolder() }
                     .accessibilityIdentifier("saveFolder")
             }
-            .confirmationDialog(Text("Delete “\(editor.deleteConnection?.name ?? "")”?"),
-                                isPresented: Binding(get: { editor.deleteConnection != nil }, set: { if !$0 { editor.deleteConnection = nil } }),
-                                titleVisibility: .visible) {
+            .alert(Text("Delete “\(editor.deleteConnection?.name ?? "")”?"),
+                   isPresented: Binding(get: { editor.deleteConnection != nil }, set: { if !$0 { editor.deleteConnection = nil } })) {
                 Button("Delete connection", role: .destructive) {
                     if let connection = editor.deleteConnection {
                         Task { await model.delete(connection: connection.id) }
                     }
                     editor.deleteConnection = nil
                 }
+                Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Its saved password goes too.")
             }
-            .confirmationDialog(Text("Delete the folder “\(editor.deleteFolder?.name ?? "")”?"),
-                                isPresented: Binding(get: { editor.deleteFolder != nil }, set: { if !$0 { editor.deleteFolder = nil } }),
-                                titleVisibility: .visible) {
+            .alert(Text("Delete the folder “\(editor.deleteFolder?.name ?? "")”?"),
+                   isPresented: Binding(get: { editor.deleteFolder != nil }, set: { if !$0 { editor.deleteFolder = nil } })) {
                 Button("Delete folder", role: .destructive) {
                     if let folder = editor.deleteFolder {
                         Task { await model.delete(folder: folder.id) }
                     }
                     editor.deleteFolder = nil
                 }
+                Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Its connections and folders move to the folder above it – nothing is lost.")
             }

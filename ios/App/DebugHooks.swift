@@ -7,7 +7,7 @@ import UIKit
 /// The DEBUG hooks of the tests and screenshots (never in a Release build: `scripts/testflight.sh` looks for them in the binary):
 ///   MATGATE_RESET=1      a first start: nothing known, everything added kept in a folder thrown away and in memory
 ///   MATGATE_DEMO=1       an invented library (folders, RDP, VNC and SSH connections – the SSH one opens the invented shell) and an invented Matgate
-///                        "Matgate Büro" with its library – seeded anew every start, nothing kept
+///                        "Matgate Büro" with its library – seeded anew every start, nothing kept (MATGATE_DEMO_NAME=…: another name for it)
 ///   MATGATE_SERVER + MATGATE_TOKEN   the test Matgate (a token of a device sign-in of a TEST Matgate with admin@example.com) as the account
 ///                        `DebugHooks.testAccountID`; with MATGATE_KEEP=1 (`build.sh run`) the token goes into the keychain and the account is kept
 ///   MATGATE_APPEARANCE=dark|light, MATGATE_NARROW=1 (a narrow window on the iPad), MATGATE_NO_BROWSER=1 (the sign-in opens no page)
@@ -216,7 +216,7 @@ enum DemoLibrary {
     static func account() -> MatgateAccount {
         // the invented Matgate opens its database and website with the invented answers of DemoData (its version stays the one of the screenshots)
         MatgateAccount.demoWithData = DebugHooks.demoAccountID
-        var account = MatgateAccount(id: DebugHooks.demoAccountID, name: "MatGate Büro", serverUrl: "https://gate.example.invalid")
+        var account = MatgateAccount(id: DebugHooks.demoAccountID, name: DebugHooks.environment["MATGATE_DEMO_NAME"] ?? "MatGate Büro", serverUrl: "https://gate.example.invalid")
         account.userName = "anna"
         account.displayName = "Anna Beispiel"
         account.deviceId = "demo"

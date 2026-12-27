@@ -27,10 +27,33 @@ extension View {
         modifier(PageSearch(text: text, isPresented: isPresented, prompt: prompt))
     }
 
+    /// The field of a level or of a database's tables: always there below the title on a phone – iOS hides it until the page is drawn down –, in the bar on a wide
+    /// screen.
+    func listSearch(text: Binding<String>, prompt: LocalizedStringKey) -> some View {
+        modifier(ListSearch(text: text, prompt: prompt))
+    }
+
     /// A page's own title: large below the bar on a phone, on a wide screen as large but IN the bar, beside its buttons – the line of its own took 52 points
     /// of an iPad that is only 820 high held across (owner, 25.12.2026: "iPad … fehlt viel Platz in der Höhe").
     func pageTitle() -> some View {
-        modifier(PageTitle())
+        modifier(PageTitle()).pageBar()
+    }
+
+    /// The bar of a form, a sheet or a page with a small title on the ground of the page. Since iOS 26 its buttons are glass that floats over the rows: scrolled, the
+    /// field of a form lay right under "Abbrechen" and "Speichern" (user 26.12.2026: "buttons … übereinander").
+    func solidBar() -> some View {
+        toolbarBackground(PageLook.ground, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+    }
+
+    /// The same for a page with a large title (`PageBar`).
+    func pageBar() -> some View {
+        modifier(PageBar())
+    }
+
+    /// A page of the settings: a tab on the phone with a large title, a sheet on an iPad with a small one – there its button lay over the switches.
+    func settingsPage() -> some View {
+        modifier(SettingsPage()).pageBar()
     }
 
     /// The heading of a group in line with the edge of its card.
@@ -44,6 +67,46 @@ private struct PageTitle: ViewModifier {
 
     func body(content: Content) -> some View {
         content.toolbarTitleDisplayMode(wide ? .inlineLarge : .large)
+    }
+}
+
+private struct SettingsPage: ViewModifier {
+    @Environment(\.isSheet) private var isSheet
+
+    func body(content: Content) -> some View {
+        content.navigationBarTitleDisplayMode(isSheet ? .inline : .automatic)
+    }
+}
+
+/// On the phone a ground that is always there would cover the large title: iOS's own edge there, a hard one – what scrolls ends at the bar (and at the field below
+/// it). On a wide screen the title is in the bar, so the bar has its ground; and so has a sheet, whose title is small: it has a button in the bar.
+private struct PageBar: ViewModifier {
+    @WideLayout private var wide
+    @Environment(\.isSheet) private var isSheet
+
+    // one view for all: another one would begin the page anew when the window changes
+    func body(content: Content) -> some View {
+        let hasGround = wide || isSheet
+        if #available(iOS 26.0, *) {
+            content
+                .scrollEdgeEffectStyle(hasGround ? .automatic : .hard, for: .top)
+                .toolbarBackground(hasGround ? PageLook.ground : .clear, for: .navigationBar)
+                .toolbarBackground(hasGround ? .visible : .automatic, for: .navigationBar)
+        } else {
+            content
+        }
+    }
+}
+
+private struct ListSearch: ViewModifier {
+    let text: Binding<String>
+    let prompt: LocalizedStringKey
+    @WideLayout private var wide
+
+    func body(content: Content) -> some View {
+        content
+            .searchable(text: text, placement: wide ? .automatic : .navigationBarDrawer(displayMode: .always), prompt: Text(prompt))
+            .background(LargeTitle().frame(width: 0, height: 0))
     }
 }
 
@@ -99,6 +162,18 @@ extension EnvironmentValues {
     var showConnections: (@MainActor () -> Void)? {
         get { self[ShowConnectionsKey.self] }
         set { self[ShowConnectionsKey.self] = newValue }
+    }
+}
+
+/// Pages that are a tab on the phone and a sheet on an iPad (the settings).
+private struct IsSheetKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var isSheet: Bool {
+        get { self[IsSheetKey.self] }
+        set { self[IsSheetKey.self] = newValue }
     }
 }
 

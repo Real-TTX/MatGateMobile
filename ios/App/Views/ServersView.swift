@@ -121,16 +121,18 @@ struct ServerView: View {
         }
         .gatePage()
         .navigationTitle(Text(verbatim: server?.name ?? ""))
+        .settingsPage()
         .onAppear { name = server?.name ?? "" }
         .onDisappear(perform: rename)
-        .confirmationDialog(Text("Sign out of this server?"), isPresented: $askSignOut, titleVisibility: .visible) {
+        .alert(Text("Sign out of this server?"), isPresented: $askSignOut) {
             Button("Sign out", role: .destructive) {
                 if let server { Task { await model.signOut(server) } }
             }
+            Button("Cancel", role: .cancel) {}
         } message: {
             Text("Its connections disappear from this device until you sign in again.")
         }
-        .confirmationDialog(Text("Remove this server?"), isPresented: $askRemove, titleVisibility: .visible) {
+        .alert(Text("Remove this server?"), isPresented: $askRemove) {
             Button("Remove server", role: .destructive) {
                 guard let server else { return }
                 Task {
@@ -138,6 +140,7 @@ struct ServerView: View {
                     dismiss()
                 }
             }
+            Button("Cancel", role: .cancel) {}
         } message: {
             Text("This device signs out and forgets the server.")
         }

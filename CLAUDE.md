@@ -169,6 +169,15 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   the bar's own `Session/BarStyle.swift` (`surface`, `BarButtonStyle`). Dark on purpose: the terminal's text, `PerformanceOverlay`, the ground behind the
   picture with the bar over it. A filled button takes `.tint(MatTheme.gate)` (white on the tint's light green of the dark appearance cannot be read).
   Test `AppearanceTests` (switches the device's appearance and measures the brightness; a simulator that stays light: shut it down and boot it again).
+- **Buttons never lie over one another** (26.12.2026, user, first in MatDo: "teilweise sind die buttons in der ios app übereinander oder an der falschen stelle").
+  Since iOS 26 the buttons of a bar are glass that floats over the rows. *The bar has a ground* (`App/Views/PageLook.swift`): every form, sheet and page with a
+  small title gets `.solidBar()`, every page with a large one `.pageBar()` (iOS's hard edge – a ground would cover that title; `pageTitle()` brings it along), a page of
+  the settings `.settingsPage()` (a tab on the phone, on an iPad a sheet with a small title: `\.isSheet`). *No segmented control in a bar* (it has a glass of its own). *Nothing wide in a bar*: what has no room there goes into a "…" with its neighbours. *A question is an
+  `.alert`* with its own "Cancel": a `confirmationDialog` is a popover at the view it hangs on, without a way back. *The field of a search is always there* on the
+  phone (`pageSearch`, `listSearch`). `UITests/LayoutCheck.swift` measures it (the file is the same in every app of the family), `LayoutTests` goes through every page
+  at its top, scrolled and at its end, usual and large letters, iPhone and iPad (`SCREENSHOT_CLASS=LayoutTests`; `MATGATE_APPEARANCE=dark` for the dark pictures;
+  `<name>.layout.txt` beside each picture says what lies over what) and fails on two controls over one another and on one off the screen; what only shows through
+  under a bar is seen on the pictures. `MATGATE_DEMO_NAME` = another name for the invented Matgate (`test9LongName`).
 - **Session bar** (21.12.2026, owner: "jetzt haben wir zwei Leisten … ich dachte man nimmt die obere", "zwei Optionen: über dem Bild … verkleinert die Leiste das
   Bild bzw. den Platz um die Notch nutzen", "halb transparent"; docs/MATGATE.md › 7): one bar at the top, folded four half transparent buttons (the number of the open sessions is always there, 24.12.2026);
   `Preferences.barPlacement` over (iPhone) / beside (iPad: `SessionScreen.padBar`, one line of tabs and actions – below 860 points it changes between the two –; iPhone: around the Dynamic Island). It holds the toolbar's actions and the desktop

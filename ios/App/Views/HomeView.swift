@@ -313,6 +313,7 @@ struct QuickConnectSheet: View {
             .gatePage()
             .navigationTitle("Quick connect")
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
