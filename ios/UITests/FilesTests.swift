@@ -354,7 +354,11 @@ final class FilesTests: XCTestCase {
             for (key, value) in environment where key.hasPrefix("MATGATE_LIVE_FILES") { app.launchEnvironment[key] = value }
             app.launch(for: self)
             let library = app.tabBars.buttons["Verbindungen"]
-            if library.waitForExistence(timeout: 20) { library.tap() }
+            if isPad {
+                XCUIDevice.shared.orientation = .landscapeLeft
+                XCTAssertTrue(item("sidebar.own").waitForExistence(timeout: 30))
+                item("sidebar.own").tap()
+            } else if library.waitForExistence(timeout: 20) { library.tap() }
             let row = app.staticTexts[name].firstMatch
             _ = row.waitForExistence(timeout: 5)
             for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp() }
