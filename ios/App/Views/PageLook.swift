@@ -70,6 +70,24 @@ private struct PageTitle: ViewModifier {
     }
 }
 
+/// The title of a sheet between two buttons: smaller before it is cut off – a small iPhone showed "Neue Verbin…" between "Abbrechen" and "Anlegen".
+/// `.navigationTitle` stays beside it, for the way back and for VoiceOver.
+struct FittingTitle: ToolbarContent {
+    let title: Text
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            ViewThatFits(in: .horizontal) {
+                title.font(.headline).lineLimit(1)
+                title.font(.footnote.weight(.semibold)).lineLimit(1)
+                title.font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.large) // as iOS does with a small title
+            .accessibilityAddTraits(.isHeader)
+        }
+    }
+}
+
 private struct SettingsPage: ViewModifier {
     @Environment(\.isSheet) private var isSheet
 

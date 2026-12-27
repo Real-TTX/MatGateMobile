@@ -289,7 +289,7 @@ final class LayoutTests: XCTestCase {
         look(app, "95-files-chooser", steps: 1)
         app.buttons["Abbrechen"].firstMatch.tap()
         sleep(1)
-        item(app, "filesSelectDone").tap()
+        XCTAssertTrue(item(app, "filesSelectDone").waitForNonExistence(timeout: 5)) // the choice ended with the sheet
 
         menu("Notizen.txt", "Löschen")
         XCTAssertTrue(app.alerts.buttons["Abbrechen"].firstMatch.waitForExistence(timeout: 5))

@@ -324,6 +324,7 @@ struct QuickConnectSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .solidBar()
             .toolbar {
+                FittingTitle(title: Text("Quick connect"))
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                         .accessibilityIdentifier("quick.cancel")

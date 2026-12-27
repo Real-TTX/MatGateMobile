@@ -206,15 +206,7 @@ struct ConnectionForm: View {
             .navigationBarTitleDisplayMode(.inline)
             .solidBar()
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    // between "Abbrechen" and "Anlegen" it was cut off on a small iPhone
-                    Text(original == nil ? "New connection" : "Edit")
-                        .font(.headline)
-                        .dynamicTypeSize(...DynamicTypeSize.large) // as iOS does with a small title
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .accessibilityAddTraits(.isHeader)
-                }
+                FittingTitle(title: original == nil ? Text("New connection") : Text("Edit"))
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                         .accessibilityIdentifier("cancelConnection")

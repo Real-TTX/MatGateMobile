@@ -197,7 +197,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   Test `AppearanceTests` (switches the device's appearance and measures the brightness; a simulator that stays light: shut it down and boot it again).
 - **Buttons never lie over one another** (26.12.2026, user, first in MatDo: "teilweise sind die buttons in der ios app übereinander oder an der falschen stelle").
   Since iOS 26 the buttons of a bar are glass that floats over the rows. *The bar has a ground* (`App/Views/PageLook.swift`): every form, sheet and page with a
-  small title gets `.solidBar()`, every page with a large one `.pageBar()` (iOS's hard edge – a ground would cover that title; `pageTitle()` brings it along), a page of
+  small title gets `.solidBar()`, every page with a large one `.pageBar()` (iOS's hard edge – a ground would cover that title; `pageTitle()` brings it along; a sheet whose title stands between two words adds `FittingTitle`), a page of
   the settings `.settingsPage()` (a tab on the phone, on an iPad a sheet with a small title: `\.isSheet`). *No segmented control in a bar* (it has a glass of its own). *Nothing wide in a bar*: what has no room there goes into a "…" with its neighbours. *A question is an
   `.alert`* with its own "Cancel": a `confirmationDialog` is a popover at the view it hangs on, without a way back. *The field of a search is always there* on the
   phone (`pageSearch`, `listSearch`). `UITests/LayoutCheck.swift` measures it (the file is the same in every app of the family), `LayoutTests` goes through every page

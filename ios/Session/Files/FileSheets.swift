@@ -43,6 +43,7 @@ struct FileNameSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .solidBar()
             .toolbar {
+                FittingTitle(title: Text(title))
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                         .accessibilityIdentifier("fileNameCancel")
@@ -343,6 +344,8 @@ private struct ChooserPage: View {
                 .accessibilityIdentifier("chooserSend")
             }
         }
+        // nothing is typed here: on the iPad the bar stood in the middle of the page, over the rows, where the keyboard of the sheet before had been
+        .ignoresSafeArea(.keyboard)
         .sheet(isPresented: $naming) {
             FileNameSheet(title: "New folder", name: "", isFolder: true, action: "Create") { await model.createFolder($0, in: path) }
         }
@@ -511,6 +514,7 @@ struct FileTransfersSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .solidBar()
             .toolbar {
+                FittingTitle(title: Text("Transfers"))
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Stop all", role: .destructive) { model.cancelAll() }
                         .disabled(model.transfers.isEmpty)
