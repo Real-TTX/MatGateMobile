@@ -879,7 +879,7 @@ Every call is a connection of its own; `SqlServerConnection` opens it and runs b
   `HOST\INSTANCE` without a port asks the SQL Server Browser (UDP 1434) – with a port the instance is only a name, as with SqlClient; Matgate always names a port. A routing token
   (Azure, listeners) is followed, five times at most, each place with its own certificate.
 - **Values** as the gateway's; beside it: `decimal` in all 38 digits (.NET ends at 28), `geometry`, `geography`, `hierarchyid` as hex. `char`/`varchar` by the collation's code page
-  (`SqlServerCodePage`, held against the server for every byte), UTF-8 collations by the login's feature.
+  (`SqlServerCodePage`, held against the server: every upper byte of the one-byte pages, samples of the East Asian ones), UTF-8 collations by the login's feature.
 - **Stopping**: ATTENTION on the same connection, then the answer is read until the server said it stopped (10 s, else the connection is closed); the connection can be used on.
 - **A batch goes as typed**: `GO` is not split, as in Matgate – the server refuses it or takes it for a column's name. An error of severity 11 and more throws, with all the errors' words; the line
   only when it is one of what was typed, not of a procedure. Rows behind the limit are read past, not stopped: the statements after them have to run. Only the page of a table
