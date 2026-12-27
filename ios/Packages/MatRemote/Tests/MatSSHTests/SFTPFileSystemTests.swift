@@ -541,6 +541,31 @@ final class SFTPFileSystemTests: XCTestCase {
         XCTAssertEqual(tree.data("/home/demo/bericht"), Data("a".utf8))
     }
 
+    func testANeighbourWhoseAnswerIsLostDoesNotStay() async throws {
+        tree.file("/home/demo/a", Data("alt".utf8))
+        let files = try await connected()
+        let first = Switch()
+        tree.before = { $0.type == .open && first.flip() ? .lost : nil }
+        let url = try write(Self.noise(1000))
+        await fails(.network) { try await files.upload(url, to: "/a", overwrite: true) { _ in } }
+        XCTAssertTrue(first.isFlipped)
+        XCTAssertEqual(tree.data("/home/demo/a"), Data("alt".utf8))
+        XCTAssertEqual(tree.below, ["a"])
+    }
+
+    func testClosingLeavesTheNewConnectionThatRemovesAHalfFile() async throws {
+        let files = try await connected()
+        let first = Switch()
+        tree.before = { $0.type == .write && first.flip() ? .hangUp : nil }
+        let url = try write(Self.noise(100_000))
+        let upload = Task { try await files.upload(url, to: "/neu", overwrite: false) { _ in } }
+        for _ in 0..<5000 where server.connections < 2 { try await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertEqual(server.connections, 2)
+        files.close()
+        await fails(.cancelled) { try await upload.value }
+        XCTAssertEqual(tree.below, [])
+    }
+
     func testAMoveWhoseAnswerIsLost() async throws {
         let files = try await connected()
         for (index, answer) in [FakeTree.Answer.hangUp, .lost].enumerated() {

@@ -42,7 +42,7 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
     private var over = false
     /// What tidies up behind itself, and so may connect once more while the file system is being closed.
     private var uploads = 0
-    /// How many are putting a replacement right (`afterwards`).
+    /// How many are putting a replacement right (`afterwards`) or removing a half file: `close` leaves them their new connection.
     private var mending = 0
 
     public convenience init(target: FileTarget, connectTimeout: TimeInterval = 15) {
@@ -837,6 +837,10 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
             handle = try await session.openFile(path, [.write, .create, .exclusive], mode: like?.mode.map { $0 & 0o777 })
         } catch let refusal as SFTPRefusal {
             throw NotCreated(refusal: refusal)
+        } catch {
+            // made perhaps, only the answer got lost; a neighbour's name is certainly ours
+            if like != nil { await removeAgain(session, path) }
+            throw error
         }
         do {
             try await pour(session, local, handle, path, progress)
@@ -904,6 +908,8 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
     private func removeAgain(_ session: SFTPSession, _ path: [UInt8]) async {
         if session.isAlive, (try? await session.remove(path)) != nil { return }
         if session.isAlive { return }
+        lock.withLock { mending += 1 }
+        defer { lock.withLock { mending -= 1 } }
         let done = Once<Void>()
         let late = Flag()
         try? await withCheckedThrowingContinuation { continuation in
