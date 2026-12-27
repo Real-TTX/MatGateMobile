@@ -23,6 +23,7 @@ final class DatabaseSession: @unchecked Sendable {
     private var closed = false
     private var login: Credentials?
     private var trusted: Set<String> = []
+    private var questions: [String: Task<Bool, Never>] = [:]
     private var allowed: UnencryptedRequest.Exposure?
     private var state: DatabaseSecurity?
     private var wasEncrypted = false
@@ -136,11 +137,33 @@ final class DatabaseSession: @unchecked Sendable {
     /// Whether to go on with this certificate, asking the person when needed – a yes holds for this certificate until `close`.
     func check(_ certificate: CertificateInfo) async -> Bool {
         if target.certificateRule == .ignore || certificate.systemTrusted { return true }
-        let (host, known) = lock.withLock { (self.host, trusted.contains(certificate.sha256)) }
-        if known { return true }
-        guard let host, let decision = try? await databaseRace({ await host.trust(certificate) }), decision != .reject else { return false }
-        lock.withLock { _ = trusted.insert(certificate.sha256) }
-        return true
+        let question = lock.withLock { () -> Task<Bool, Never>? in
+            if trusted.contains(certificate.sha256) { return nil }
+            if let open = questions[certificate.sha256] { return open } // one question for however many connections
+            let host = host
+            let question = Task { [weak self] in
+                let isTrusted = if let host { await host.trust(certificate) != .reject } else { false }
+                self?.answered(certificate.sha256, isTrusted)
+                return isTrusted
+            }
+            questions[certificate.sha256] = question
+            return question
+        }
+        guard let question else { return true }
+        return (try? await databaseRace { await question.value }) ?? false
+    }
+
+    private func answered(_ certificate: String, _ isTrusted: Bool) {
+        lock.withLock {
+            questions[certificate] = nil
+            if isTrusted { trusted.insert(certificate) }
+        }
+    }
+
+    /// The answer to a question about a certificate that is still open; nil: there is none. For a server that hung up while the person was looking.
+    func openQuestion() async throws -> Bool? {
+        guard let question = lock.withLock({ questions.values.first }) else { return nil }
+        return try await databaseRace { await question.value }
     }
 
     /// The connection runs inside TLS with this certificate, which `check` let pass.

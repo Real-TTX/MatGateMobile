@@ -84,6 +84,22 @@ final class DatabaseSessionTests: XCTestCase {
         XCTAssertEqual(session.security.certificateCheck, .system)
     }
 
+    func testSeveralConnectionsAskOneQuestion() async throws {
+        let session = DatabaseSession(target()), host = SlowHost(seconds: 0.2, answer: .trustOnce), certificate = certificate("aa")
+        try await session.connect(host: host) {
+            async let first = session.check(certificate)
+            async let second = session.check(certificate)
+            try await Task.sleep(nanoseconds: 50_000_000)
+            let open = try await session.openQuestion()
+            let answers = await [first, second]
+            XCTAssertEqual(open, true)
+            XCTAssertEqual(answers, [true, true])
+            let none = try await session.openQuestion()
+            XCTAssertNil(none)
+        }
+        XCTAssertEqual(host.questions, 1)
+    }
+
     func testARejectedCertificateIsNotTrustedLater() async throws {
         let session = DatabaseSession(target()), host = FakeDatabaseHost(trusts: .reject), info = certificate("aa")
         try await session.connect(host: host) {

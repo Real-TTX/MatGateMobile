@@ -79,10 +79,10 @@ enum DbText {
     }
 
     /// The shortest text that reads back as the same number, as .NET writes it: "0.1", "1E+20", "1.5E-07".
-    static func number(_ value: Double) -> String { number("\(value)", plainDigits: 15) }
-    static func number(_ value: Float) -> String { number("\(value)", plainDigits: 7) }
+    static func number(_ value: Double) -> String { number("\(value)", plainDigits: 17) }
+    static func number(_ value: Float) -> String { number("\(value)", plainDigits: 9) }
 
-    /// Swift's shortest digits in .NET's layout: scientific beyond `plainDigits` places before the point or four zeros after it.
+    /// Swift's shortest digits in the layout of .NET 10 (compared with it): scientific beyond `plainDigits` places before the point or four zeros after it.
     private static func number(_ swift: String, plainDigits: Int) -> String {
         switch swift {
         case "nan", "-nan": return "NaN"
