@@ -866,7 +866,26 @@ Not built yet.
 
 #### SQL Server
 
-Not built yet.
+`SqlServer/`, 27.12.2026: TDS 7.4 after MS-TDS (SQL Server 2012 and newer, Azure SQL; the wire of 2005 is still read, but the pages' `OFFSET … FETCH` needs 2012).
+Every call is a connection of its own; `SqlServerConnection` opens it and runs batches, `SqlServerResponse` reads the tokens, `SqlServerType` the values.
+
+- **Encryption**: always asked for as a whole (`ENCRYPT_ON`), never only for the login. TDS 7 packs the TLS handshake into PRELOGIN packets, so `SqlServerTLSStream` runs
+  Secure Transport on bytes we carry ourselves (as `FTPTLS.swift`): **TLS 1.2** – TDS 7 has no 1.3, and a server that has only 1.0 (unpatched 2014 and older) says `.tlsFailed`.
+  One TDS packet per TLS record: SQL Server hangs up on two in one. A server without encryption: `.password` is asked for its own logins, `.data` for Windows'.
+  A server that hangs up on the first readable byte is tried once more with **TDS 8** ("strict": TLS first, ALPN `tds/8.0`) – checked against our own fake only: the 2022
+  container refuses it for lack of "a valid TLS certificate", to Microsoft's sqlcmd too.
+- **Sign-in**: SQL Server's own, or Windows' by **NTLMv2** (`MatRDP`'s `NtlmClient`, SPN `MSSQLSvc/host:port`) when a domain is given or the name is `DOMAIN\user`. No Kerberos, no
+  Entra ID, no channel binding (a server with "Extended Protection: Required" refuses). A thinking person may outlast the server's minute for a login: then it connects once more.
+  `HOST\INSTANCE` without a port asks the SQL Server Browser (UDP 1434) – with a port the instance is only a name, as with SqlClient; Matgate always names a port. A routing token
+  (Azure, listeners) is followed, five times at most, each place with its own certificate.
+- **Values** as the gateway's; beside it: `decimal` in all 38 digits (.NET ends at 28), `geometry`, `geography`, `hierarchyid` as hex. `char`/`varchar` by the collation's code page
+  (`SqlServerCodePage`, held against the server for every byte), UTF-8 collations by the login's feature.
+- **Stopping**: ATTENTION on the same connection, then the answer is read until the server said it stopped (10 s, else the connection is closed); the connection can be used on.
+- **A batch goes as typed**: `GO` is not split, as in Matgate – the server refuses it or takes it for a column's name. An error of severity 11 and more throws, with all the errors' words; the line
+  only when it is one of what was typed, not of a procedure. Rows behind the limit are read past, not stopped: the statements after them have to run. Only the page of a table
+  sets `TEXTSIZE`, so that the server does not send megabytes for a cell.
+- **Tests**: `FakeSqlServer` (in memory: encryption, NTLM, routing, broken and changed bytes); `LiveSqlServerTests` with `MATGATE_LIVE_MSSQL=host:port` and
+  `MATGATE_LIVE_MSSQL_PASSWORD` against a throwaway server (it makes a database and logins).
 
 ## 18. Desk (remote support by Desk-ID)
 
