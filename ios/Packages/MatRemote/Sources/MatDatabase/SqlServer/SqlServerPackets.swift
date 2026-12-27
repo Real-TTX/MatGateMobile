@@ -26,8 +26,12 @@ enum SqlServerPacket {
     }
 
     /// One write per packet: inside TLS each is then a record of its own. SQL Server hangs up on two in one record (tried against 2022).
-    static func send(_ type: UInt8, _ payload: [UInt8] = [], size: Int, to stream: ByteStream) async throws {
-        for packet in packets(type, payload, size: size) { try await stream.write(packet) }
+    /// `before` is asked before each packet, with whether it is the last, and may throw instead.
+    static func send(_ type: UInt8, _ payload: [UInt8] = [], size: Int, to stream: ByteStream, before: (_ isLast: Bool) throws -> Void = { _ in }) async throws {
+        for packet in packets(type, payload, size: size) {
+            try before(packet[1] & endOfMessage != 0)
+            try await stream.write(packet)
+        }
     }
 
     /// The next packet. Another type: whatever answers there is no SQL Server.

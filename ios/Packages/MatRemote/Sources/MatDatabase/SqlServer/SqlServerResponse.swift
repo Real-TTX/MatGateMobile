@@ -9,6 +9,8 @@ struct SqlServerMessage: Equatable {
     var procedure: String
     /// From 1; inside the procedure when one is named.
     var line: Int
+    /// The server hangs up behind it.
+    var isFatal: Bool { severity >= 20 }
 }
 
 /// What a message of the server says, token by token (MS-TDS 2.2.7): the answer to a login or to a batch.
@@ -114,7 +116,9 @@ struct SqlServerResponse {
         let procedure = try await reader.shortText()
         let line = Int(Int32(bitPattern: try await reader.nextU32()))
         if isError {
-            if errors.count < 10 { errors.append(SqlServerMessage(number: number, severity: severity, text: text, procedure: procedure, line: line)) }
+            let error = SqlServerMessage(number: number, severity: severity, text: text, procedure: procedure, line: line)
+            // Ten are enough, but the one that ended the connection is always among them.
+            if errors.count < 10 { errors.append(error) } else if error.isFatal { errors[9] = error }
         } else if number != 5701 && number != 5703 { // "Changed database context to …", "Changed language setting to …": Management Studio hides them too
             collector.message(text, kind: severity > 0 ? .warning : .info)
         }
@@ -157,7 +161,8 @@ struct SqlServerResponse {
 
     /// The server's refusal in the contract's words, nil when it refused nothing.
     func error(login: Bool) -> DatabaseError? {
-        guard let first = errors.first(where: { $0.number != 3621 }) ?? errors.first else { return nil } // 3621: "The statement has been terminated."
+        // 3621: "The statement has been terminated."
+        guard let first = errors.first(where: \.isFatal) ?? errors.first(where: { $0.number != 3621 }) ?? errors.first else { return nil }
         var (kind, message, reason) = (DatabaseError.Kind.statement, "The server refused the statement.", DatabaseError.Reason?.none)
         // The sign-in's own numbers only there: a linked server may say them in the middle of a statement.
         switch (first.number, login) {
@@ -173,5 +178,14 @@ struct SqlServerResponse {
         }
         return DatabaseError(kind, message, reason: reason, serverMessage: errors.map(\.text).joined(separator: "\n"), code: String(first.number),
                              line: !login && first.procedure.isEmpty && first.line > 0 ? first.line : nil)
+    }
+
+    /// The connection broke while a batch ran, before the server had said the end of it. When the server had not said that it hangs up, an error before
+    /// is only one the batch may have gone on behind: then the lost connection is what has to be said, with the server's words beside it.
+    func lost(_ cause: Error) -> Error {
+        if errors.contains(where: \.isFatal), let error = error(login: false) { return error }
+        guard let refused = error(login: false) else { return cause }
+        return DatabaseError(.network, "The connection broke behind an error; whether the rest of the batch ran is not known.",
+                             serverMessage: refused.serverMessage, code: refused.code)
     }
 }

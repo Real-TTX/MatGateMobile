@@ -336,11 +336,40 @@ final class SqlServerEngineTests: XCTestCase {
         let fatal = engine { server, _ in
             try await server.signedIn()
             _ = try await server.receive()
-            try await server.stream.write([4, 0, 0, 200, 0, 0, 1, 0] + Fake.message(596, "killed", severity: 21))
+            let bytes = Fake.message(596, "killed", severity: 21)
+            try await server.stream.write([4, 0, 0, UInt8(bytes.count + 8), 0, 0, 1, 0] + bytes)
         }
         try await fatal.connect(host: FakeDatabaseHost(unencrypted: true))
         let third = await self.error { _ = try await fatal.query("x", database: "", id: "1") }
-        XCTAssertNotNil(third)
+        XCTAssertEqual(third?.kind, .network)
+        XCTAssertEqual(third?.code, "596")
+    }
+
+    /// An error T-SQL goes on behind, then the network is gone: nobody knows whether the rest was done, and that has to be said.
+    func testALostConnectionBehindAnErrorIsALostConnection() async throws {
+        for fatal in [false, true] {
+            let engine = engine { server, _ in
+                try await server.signedIn()
+                _ = try await server.receive()
+                let bytes = Fake.message(2627, "Violation", severity: 14, line: 4) + (fatal ? Fake.message(596, "killed", severity: 21) : [])
+                try await server.stream.write([4, 0, UInt8((bytes.count + 8) >> 8), UInt8((bytes.count + 8) & 255), 0, 0, 1, 0] + bytes)
+            }
+            try await engine.connect(host: FakeDatabaseHost(unencrypted: true))
+            let error = await error { _ = try await engine.query("x", database: "", id: "1") }
+            XCTAssertEqual(error?.kind, .network)
+            XCTAssertEqual(error?.code, fatal ? "596" : "2627")
+            XCTAssertEqual(error?.serverMessage, fatal ? "Violation\nkilled" : "Violation")
+            if !fatal { XCTAssertNil(error?.line) }
+            XCTAssertFalse("\(error!)".contains("Violation"))
+        }
+        // The fatal one is kept behind any number of others.
+        var response = SqlServerResponse()
+        let (ours, theirs) = SqlServerPipe.pair()
+        let many = (0..<30).flatMap { Fake.message(UInt32(60_000 + $0), "e") }
+        try await SqlServerPacket.send(SqlServerPacket.response, many + Fake.message(596, "killed", severity: 21), size: 4096, to: theirs)
+        try await response.read(SqlServerReader(ours))
+        XCTAssertEqual(response.errors.count, 10)
+        XCTAssertEqual(response.error(login: false)?.code, "596")
     }
 
     func testBrokenAnswersThrowAndNeverCrash() async throws {
@@ -408,6 +437,79 @@ final class SqlServerEngineTests: XCTestCase {
         let error = await error { _ = try await query.value }
         XCTAssertEqual(error?.kind, .cancelled)
         XCTAssertEqual(seen.all, [SqlServerPacket.batch, SqlServerPacket.attention])
+    }
+
+    /// The server had said an error when the connection went; the stop has to end all the same, not read on forever.
+    func testAStopOnALostConnectionBehindAnErrorEnds() async throws {
+        let running = expectation(description: "the batch is there"), ended = expectation(description: "the query ended")
+        let engine = engine { server, _ in
+            try await server.signedIn()
+            _ = try await server.receive()
+            let bytes = Fake.message(50000, "x", line: 1)
+            try await server.stream.write([4, 0, 0, UInt8(bytes.count + 8), 0, 0, 1, 0] + bytes)
+            running.fulfill()
+            _ = try await server.receive() // the stop – and then the connection is gone
+        }
+        try await engine.connect(host: FakeDatabaseHost(unencrypted: true))
+        let result = SqlServerSeen<DatabaseError?>()
+        Task {
+            result.add(await self.error { _ = try await engine.query("x", database: "", id: "7") })
+            ended.fulfill()
+        }
+        await fulfillment(of: [running], timeout: 5)
+        engine.cancel(id: "7")
+        await fulfillment(of: [ended], timeout: 5)
+        XCTAssertEqual(result.all.first??.kind, .cancelled)
+    }
+
+    /// Stopped while the batch still goes out: its last packet must not follow, or the server runs it.
+    func testAStopWhileTheBatchGoesOutKeepsItFromRunning() async throws {
+        let seen = SqlServerSeen<[UInt8]>(), over = expectation(description: "the connection is closed")
+        let dial = Fake.dial { server, number in
+            try await server.signedIn()
+            if number == 0 { return }
+            defer { over.fulfill() }
+            while true {
+                let header = try await server.stream.readExactly(8)
+                _ = try await server.stream.readExactly(Int(header[2]) << 8 + Int(header[3]) - 8)
+                seen.add(header)
+            }
+        }
+        let engine = SqlServerEngine(target()) { SqlServerSlowStream(base: try await dial($0, $1), milliseconds: 20) }
+        try await engine.connect(host: FakeDatabaseHost(unencrypted: true))
+        let query = Task { try await engine.query("DELETE t --" + String(repeating: "x", count: 120_000), database: "", id: "7") }
+        while seen.all.count < 3 { try await Task.sleep(nanoseconds: 1_000_000) }
+        engine.cancel(id: "7")
+        let error = await error { _ = try await query.value }
+        XCTAssertEqual(error?.kind, .cancelled)
+        await fulfillment(of: [over], timeout: 5)
+        XCTAssertFalse(seen.all.contains { $0[1] & SqlServerPacket.endOfMessage != 0 }, "the batch was completed")
+        XCTAssertLessThan(seen.all.count, 10)
+    }
+
+    func testAStopBeforeTheBatchLeavesTheConnectionAlone() async throws {
+        let stop = SqlServerSeen<SqlServerConnection>()
+        let session = DatabaseSession(target())
+        let dial = Fake.dial { server, _ in
+            try await server.signedIn()
+            while true {
+                _ = try await server.receive()
+                try await server.send(Fake.done())
+            }
+        }
+        try await session.connect(host: FakeDatabaseHost(unencrypted: true)) {
+            stop.add(try await SqlServerConnection.open(session, login: Credentials(userName: "a", password: "b"), host: "h", port: 1, database: "", dial: dial))
+        }
+        let connection = stop.all[0]
+        defer { connection.close() }
+        let task = Task {
+            while !Task.isCancelled { await Task.yield() }
+            _ = try await connection.run("x")
+        }
+        task.cancel()
+        let result = await task.result
+        XCTAssertThrowsError(try result.get()) { XCTAssertTrue($0 is CancellationError) }
+        _ = try await connection.run("y")
     }
 
     func testAnswerThatBreaksOff() async throws {

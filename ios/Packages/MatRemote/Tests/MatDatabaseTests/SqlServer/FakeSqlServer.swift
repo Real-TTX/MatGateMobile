@@ -62,6 +62,27 @@ final class SqlServerPipe: ByteStream, @unchecked Sendable {
     }
 }
 
+/// A slow way out: every write takes its time.
+final class SqlServerSlowStream: ByteStream {
+    private let base: ByteStream, milliseconds: UInt64
+    init(base: ByteStream, milliseconds: UInt64) { self.base = base; self.milliseconds = milliseconds }
+    func read(max: Int) async throws -> [UInt8] { try await base.read(max: max) }
+    func write(_ bytes: [UInt8]) async throws {
+        await Task.detached { [milliseconds] in try? await Task.sleep(nanoseconds: milliseconds * 1_000_000) }.value // also for a cancelled task
+        try await base.write(bytes)
+    }
+    func close() { base.close() }
+}
+
+/// From the moment `cut` has a word in it, nothing more goes out – and nobody says so.
+final class SqlServerCutStream: ByteStream {
+    private let base: ByteStream, cut: SqlServerSeen<Bool>
+    init(base: ByteStream, cut: SqlServerSeen<Bool>) { self.base = base; self.cut = cut }
+    func read(max: Int) async throws -> [UInt8] { try await base.read(max: max) }
+    func write(_ bytes: [UInt8]) async throws { if cut.all.isEmpty { try await base.write(bytes) } }
+    func close() { base.close() }
+}
+
 /// The server's side of one connection, for a script.
 final class FakeSqlServer: @unchecked Sendable {
     var stream: ByteStream

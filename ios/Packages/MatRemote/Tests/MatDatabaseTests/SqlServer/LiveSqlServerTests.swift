@@ -289,6 +289,75 @@ final class LiveSqlServerTests: XCTestCase {
         XCTAssertEqual(utf8.first?[2], "ä漢😀")
     }
 
+    /// Every pair of bytes of the East Asian pages, and every upper byte alone.
+    func testEveryPairOfTheDoubleBytePages() async throws {
+        let engine = try await connected()
+        for (page, name) in [(932, "Japanese_CI_AS"), (936, "Chinese_PRC_CI_AS"), (949, "Korean_Wansung_CI_AS"), (950, "Chinese_Taiwan_Stroke_CI_AS")] {
+            var different: [String] = [], same = 0
+            for first in stride(from: 0x80, through: 0xFF, by: 5) {
+                let result = try await rows(engine, """
+                    DECLARE @t table (n int, c varchar(2) COLLATE \(name));
+                    WITH b AS (SELECT TOP 256 CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS int) - 1 AS v FROM sys.all_columns)
+                    INSERT @t SELECT l.v * 256 + t.v, CAST(CASE t.v WHEN 0 THEN CAST(l.v AS binary(1)) ELSE CAST(l.v * 256 + t.v AS binary(2)) END AS varbinary(2))
+                    FROM b l, b t WHERE l.v BETWEEN \(first) AND \(min(first + 4, 255)) AND (t.v = 0 OR t.v BETWEEN 64 AND 254);
+                    SELECT n, c, CAST(CAST(c AS nvarchar(4)) AS varbinary(8)) FROM @t ORDER BY n
+                    """)
+                XCTAssertGreaterThan(result.count, 180)
+                for row in result {
+                    let ours = (row[1] ?? "").utf16.map { String(format: "%04X", $0) }
+                    let hex = Array((row[2] ?? "").dropFirst(2))
+                    let theirs = stride(from: 0, to: hex.count, by: 4).map { String(hex[($0 + 2)..<($0 + 4)] + hex[$0..<($0 + 2)]).uppercased() }
+                    // Its marks for "no character" and the areas for the user's own are not ours, but they are as long.
+                    let open = theirs.contains { $0 == "003F" || $0 == "30FB" || ("E000"..."F8EF").contains($0) }
+                    if open ? ours.count == theirs.count : ours == theirs { same += open ? 0 : 1 } else {
+                        different.append("\(String(Int(row[0]!)!, radix: 16)): \(ours) – \(theirs)")
+                    }
+                }
+            }
+            print("page \(page): \(same) characters as the server has them")
+            XCTAssertGreaterThan(same, 7000)
+            XCTAssertEqual(different, [], "\(page)")
+        }
+    }
+
+    /// A batch on a slow way, stopped before all of it went out, does nothing.
+    func testAStopWhileSendingChangesNothing() async throws {
+        let engine = try await connected()
+        _ = try await engine.query("DROP TABLE IF EXISTS sent; CREATE TABLE sent (a int)", database: "", id: "q")
+        let slow = SqlServerEngine(target()) { SqlServerSlowStream(base: try await NetworkTransport.connect(host: $0, port: $1), milliseconds: 40) }
+        try await slow.connect(host: FakeDatabaseHost(trusts: .trustOnce))
+        for _ in 0..<5 {
+            let task = Task { try await slow.query("INSERT sent VALUES (1) --" + String(repeating: "x", count: 100_000), database: "", id: "long") }
+            // Signing in takes a few slow writes too.
+            try await Task.sleep(nanoseconds: 900_000_000)
+            slow.cancel(id: "long")
+            let error = await error { _ = try await task.value }
+            XCTAssertEqual(error?.kind, .cancelled)
+        }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        let count = try await rows(engine, "SELECT COUNT(*) FROM sent")
+        XCTAssertEqual(count, [["0"]])
+        _ = try await engine.query("DROP TABLE sent", database: "", id: "q")
+    }
+
+    /// The person's network goes after an error, then the stop: it ends by itself, after the time the server has for it.
+    func testAStopWithoutANetworkBehindAnErrorEnds() async throws {
+        let cut = SqlServerSeen<Bool>()
+        let engine = SqlServerEngine(target()) { SqlServerCutStream(base: try await NetworkTransport.connect(host: $0, port: $1), cut: cut) }
+        try await engine.connect(host: FakeDatabaseHost(trusts: .trustOnce))
+        let ended = expectation(description: "ended")
+        let result = SqlServerSeen<DatabaseError?>()
+        Task {
+            result.add(await self.error { _ = try await engine.query("RAISERROR('x', 16, 1) WITH NOWAIT; WAITFOR DELAY '00:00:40'", database: "", id: "long") })
+            ended.fulfill()
+        }
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        cut.add(true)
+        engine.cancel(id: "long")
+        await fulfillment(of: [ended], timeout: SqlServerConnection.stopSeconds + 3)
+        XCTAssertEqual(result.all.first??.kind, .cancelled)
+    }
+
     func testLongValuesAreCut() async throws {
         let engine = try await connected()
         let row = try await rows(engine, """

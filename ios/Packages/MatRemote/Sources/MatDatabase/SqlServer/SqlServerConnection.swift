@@ -190,7 +190,7 @@ final class SqlServerConnection: @unchecked Sendable {
     private func logIn(_ message: [UInt8], _ ntlm: NtlmClient?) async throws -> SqlServerResponse {
         try await send(SqlServerPacket.login, message)
         var response = SqlServerResponse()
-        try await receive(&response)
+        try await receiveLogin(&response)
         if let challenge = response.challenge, response.errors.isEmpty {
             guard let ntlm else { throw SqlServerReader.broken }
             let proof: [UInt8]
@@ -202,7 +202,7 @@ final class SqlServerConnection: @unchecked Sendable {
             }
             response.challenge = nil
             try await send(SqlServerPacket.sspi, proof)
-            try await receive(&response)
+            try await receiveLogin(&response)
         }
         return response
     }
@@ -211,21 +211,24 @@ final class SqlServerConnection: @unchecked Sendable {
         try await SqlServerPacket.send(type, payload, size: packetSize, to: stream)
     }
 
-    private func receive(_ response: inout SqlServerResponse) async throws {
+    private func receiveLogin(_ response: inout SqlServerResponse) async throws {
         do {
-            try await response.read(reader)
+            try await receive(&response)
         } catch {
-            // The server says why and hangs up.
-            if !response.errors.isEmpty && !(error is DatabaseError) { return }
-            throw error
+            // The server says why it refuses and hangs up.
+            if response.errors.isEmpty || error is DatabaseError { throw error }
         }
+    }
+
+    private func receive(_ response: inout SqlServerResponse) async throws {
+        try await response.read(reader)
         if let size = response.packetSize { packetSize = size }
     }
 
     // MARK: - running
 
     /// Runs a batch to its end and gives all of it; `seconds` nil: as long as it takes. A cancelled task and the end of the time stop it on the server
-    /// (ATTENTION); the connection can be used on afterwards.
+    /// (ATTENTION); the connection can be used on afterwards – unless it was stopped with half the batch sent: then it is closed, and nothing ran.
     func run(_ sql: String, seconds: Double? = nil, rowLimit: Int = DatabaseLimits.rows) async throws -> DbBatch {
         let stop = SqlServerStop(stream)
         return try await withTaskCancellationHandler {
@@ -236,10 +239,9 @@ final class SqlServerConnection: @unchecked Sendable {
                 }
             }
             defer { timer?.cancel() }
-            try Task.checkCancellation()
             var response = SqlServerResponse(collector: ResultCollector(rowLimit: rowLimit))
             do {
-                try await send(SqlServerPacket.batch, Self.batch(sql))
+                try await SqlServerPacket.send(SqlServerPacket.batch, Self.batch(sql), size: packetSize, to: stream, before: stop.sending)
                 stop.sent()
                 try await receive(&response)
                 if stop.ended() {
@@ -248,7 +250,7 @@ final class SqlServerConnection: @unchecked Sendable {
                 }
             } catch {
                 stop.finished()
-                throw stop.reason ?? error
+                throw stop.reason ?? (error is DatabaseError ? error : response.lost(error))
             }
             stop.finished()
             if let reason = stop.reason { throw reason }
@@ -273,13 +275,14 @@ final class SqlServerConnection: @unchecked Sendable {
     }
 }
 
-/// The stop of one batch. The ATTENTION goes out only after the whole batch did and before its answer is read; the reading goes on until the server
-/// said that it stopped.
+/// The stop of one batch. The server runs nothing before it has the last packet: until that one goes out a stop only keeps it back, and closes the
+/// connection when a part is there already. From then on it is the ATTENTION – after the whole batch and before its answer is read; the reading goes on
+/// until the server said that it stopped.
 private final class SqlServerStop: @unchecked Sendable {
-    private enum State { case sending, running, ended }
+    private enum State { case waiting, incomplete, last, running, ended }
     private let stream: ByteStream
     private let lock = NSLock()
-    private var state = State.sending
+    private var state = State.waiting
     private var why: Error?
     private var grace: Task<Void, Never>?
 
@@ -288,17 +291,31 @@ private final class SqlServerStop: @unchecked Sendable {
     var reason: Error? { lock.withLock { why } }
 
     func stop(_ reason: Error) {
-        let now = lock.withLock { () -> Bool in
-            guard state != .ended, why == nil else { return false }
+        let state = lock.withLock { () -> State in
+            guard self.state != .ended, why == nil else { return .ended }
             why = reason
-            // Tasks of their own: the one that is stopped starts nothing any more.
-            grace = Task.detached { [stream] in
-                guard (try? await Task.sleep(nanoseconds: UInt64(SqlServerConnection.stopSeconds * 1_000_000_000))) != nil else { return }
-                stream.close()
+            if self.state == .last || self.state == .running {
+                // Tasks of their own: the one that is stopped starts nothing any more.
+                grace = Task.detached { [stream] in
+                    guard (try? await Task.sleep(nanoseconds: UInt64(SqlServerConnection.stopSeconds * 1_000_000_000))) != nil else { return }
+                    stream.close()
+                }
             }
-            return state == .running
+            return self.state
         }
-        if now { attention() }
+        switch state {
+        case .incomplete: stream.close() // also ends a write that waits for the network
+        case .running: attention()
+        case .waiting, .last, .ended: break
+        }
+    }
+
+    /// The next packet of the batch goes out now, unless it was stopped.
+    func sending(isLast: Bool) throws {
+        try lock.withLock {
+            if let why { throw why }
+            state = isLast ? .last : .incomplete
+        }
     }
 
     func sent() {

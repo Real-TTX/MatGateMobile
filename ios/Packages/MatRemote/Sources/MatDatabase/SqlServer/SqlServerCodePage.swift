@@ -106,22 +106,65 @@ enum SqlServerCodePage: Equatable {
         }
     }
 
-    /// As a whole, and only when that fails character by character – what is none becomes U+FFFD (also half a character where a value was cut).
+    /// An East Asian page: a byte is a character of its own or the first of two. What is none becomes U+FFFD – also half a character where a value was
+    /// cut, and the areas Windows keeps for characters of the user's own, which no other device can show.
     private static func doubleByte(_ bytes: [UInt8], _ page: Int) -> String {
-        if let text = decode(bytes, page) { return text }
-        var text = "", index = 0
+        let table = pairs.table(page)
+        var text = String.UnicodeScalarView(), index = 0
         while index < bytes.count {
             let byte = bytes[index]
-            if byte < 0x80 {
-                text.unicodeScalars.append(Unicode.Scalar(byte)); index += 1
-            } else if let one = decode([byte], page) {
-                text += one; index += 1
-            } else if index + 1 < bytes.count, let two = decode(Array(bytes[index...(index + 1)]), page) {
-                text += two; index += 2
-            } else {
-                text += "\u{FFFD}"; index += 1
+            var value = byte < 0x80 ? UInt16(byte) : table[Pairs.index(byte, 0)]
+            index += 1
+            // As Windows: a second byte belongs to the first even when the two are no character; a plain one below 0x40 never does.
+            if value == 0, byte >= 0x80, index < bytes.count, 0x40...0xFE ~= bytes[index] {
+                value = table[Pairs.index(byte, bytes[index])]
+                index += 1
+            }
+            text.append(value == 0 && byte != 0 ? "\u{FFFD}" : Unicode.Scalar(value) ?? "\u{FFFD}")
+        }
+        return String(text)
+    }
+
+    private static let pairs = Pairs()
+
+    /// A page's characters by both bytes (the second 0: the first alone); 0 is none. Made once: the system's decoder knows no byte that is not in its own
+    /// table, and that one lacks a few of Windows'.
+    private final class Pairs: @unchecked Sendable {
+        private let lock = NSLock()
+        private var made: [Int: [UInt16]] = [:]
+
+        static func index(_ first: UInt8, _ second: UInt8) -> Int { Int(first & 0x7F) << 8 | Int(second) }
+
+        func table(_ page: Int) -> [UInt16] {
+            lock.withLock {
+                if let table = made[page] { return table }
+                var table = [UInt16](repeating: 0, count: 0x8000)
+                // The first scalar: behind some of 950 the system puts a mark of its own (U+F87F).
+                func value(_ bytes: [UInt8]) -> UInt16 {
+                    SqlServerCodePage.decode(bytes, page)?.unicodeScalars.first.flatMap { UInt16(exactly: $0.value) } ?? 0
+                }
+                for first in UInt8(0x80)...0xFF {
+                    let one = value([first])
+                    table[Self.index(first, 0)] = one
+                    if one != 0 { continue }
+                    for second in UInt8(0x40)...0xFE { table[Self.index(first, second)] = value([first, second]) }
+                }
+                for (place, value) in Self.corrections(page) { table[place & 0x7FFF] = value }
+                made[page] = table
+                return table
             }
         }
-        return text
+
+        /// What Windows has and the system's tables lack or have otherwise: held against SQL Server 2022, every pair of bytes. The other way round the
+        /// system has a character for some pairs Windows leaves open; those stay.
+        private static func corrections(_ page: Int) -> [(Int, UInt16)] {
+            switch page {
+            case 932: return [(0x8000, 0x0080), (0xA000, 0xF8F0), (0xFD00, 0xF8F1), (0xFE00, 0xF8F2), (0xFF00, 0xF8F3)]
+            case 936: return [(0x8000, 0x20AC), (0xFF00, 0xF8F5)]
+            case 949: return [(0x8000, 0x0080), (0xA2E6, 0x20AC), (0xA2E7, 0x00AE), (0xFF00, 0xF8F7)]
+            case 950: return [(0x8000, 0x0080), (0xA1F3, 0x2299), (0xA3E1, 0x20AC), (0xFF00, 0xF8F8)]
+            default: return []
+            }
+        }
     }
 }
