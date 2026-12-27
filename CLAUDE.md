@@ -87,7 +87,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   no user, no query; it has its own port, so `Port` is 0), a name alone is https at 443 and http at any other port (Matgate's `WebDavBaseUri`);
   `FtpPlain` = never TLS. `LibraryRules.normalize` empties what the kind does not have (a changed kind keeps nothing hidden of the one before).
   `isUnencrypted`/`skipsCertificate` make the badges and the hints of the form. Never a `SessionTarget`: `AppModel.open` and `connect(to:as:)` set
-  `AppModel.files` (`FilesTarget`), `fileTarget(for:)` gives the engine's `FileTarget` with the password, key and passphrase of the vault. A Matgate's open
+  `FilesWindow` (`FilesTarget`), `fileTarget(for:)` gives the engine's `FileTarget` with the password, key and passphrase of the vault. A Matgate's open
   from Matgate 0.102.0 on (`MatgateAccount.hasFiles` → item `opensFiles` → `ConnectionEntry.opensFiles`); what an older Matgate has not for the app
   (terminal, database, website, files: `needsNewerMatgate`) says "Dieser MatGate-Server braucht ein Update". The kinds: `ProtocolPicker` (a menu in the
   two groups of Matgate's form, signs as pictures of `ProtocolSign`), Home's row `WrappingRow` in the order of Matgate's page (`QuickAddress.kinds`);
@@ -173,13 +173,13 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   (databases → objects → rows 100 a page / SQL with every result and Stopp; `ResultGrid`; a login asked on 401 `needsLogin`, sent as headers, kept
   only while open) and `WebsiteView` (a ticket per opening, `WKWebView` with a non-persistent store, a DEBUG-readable trace as the accessibility value).
   The own library's databases and websites stay dimmed. Tests `MatgateDataTests`, `test16DataViews` (50…55), `test17LiveData`, iPad `test8DataViews`.
-- **Files** (26.12.2026, owner: "MatGate Mobile fehlt SMB, WEBDAV, FTP, SFTP"; docs/MATGATE.md › 19): `AppModel.files` (`FilesTarget`) full screen
-  (`View.browsingFiles()` beside `.browsing()`), everything in `Session/Files/`. `FileSystems.make` → the engine of an own connection (`MatSSH.SFTPFileSystem`,
+- **Files** (26.12.2026, owner: "MatGate Mobile fehlt SMB, WEBDAV, FTP, SFTP"; docs/MATGATE.md › 19): a `FilesTarget` full screen, open in one window
+  (`FilesWindow` with the model, given to `AppModel.open(_:in:)`; `View.browsingFiles()` once at `LibraryRoot`, never inside a layout), everything in `Session/Files/`. `FileSystems.make` → the engine of an own connection (`MatSSH.SFTPFileSystem`,
   `MatFiles.FTPFileSystem`/`WebDAVFileSystem`, `MatSMB.SMBFileSystem`), `MatgateFiles` (`/app/api/files/{id}/…`, Matgate 0.102.0) or DEBUG `DemoFiles` – all behind the
   contract `MatFiles.RemoteFileSystem` (its comments are requirements). `FilesModel` (the connection with the sessions' sheets and known hosts, folders, names that are
   taken) and `FileTransfers` (the queue, one at a time; every file that comes or goes is one, also a copy) do the work, the pages only show it;
   `FilesPages` holds the sheets, questions and pickers, which stand once at the stack, not at a row. New work on a file goes through `enqueue`, never past the
-  queue; files on this device only below `FileTemp`. Errors are said by `FileError.words`. Tests `FilesModelTests`, `MatgateFilesTests`, UI `FilesTests`
+  queue; files on this device only below `FileTemp`. Errors are said by `FileError.words` (a `reason` in `FileErrorWords.swift`, both languages). Tests `FilesModelTests`, `MatgateFilesTests`, UI `FilesTests`
   (`MATGATE_FILES_DEMO`, `MATGATE_FILES_SLOW`; also in the pattern of `testflight.sh`).
 - **Safe area** (11.12.2026, user: "dass man die SAFE SPACES … nicht mitverwendet! Option!"): `Preferences.safeArea` (`screen.safeArea`, default
   on) – Einstellungen › Bildschirm "Sicheren Bereich einhalten" and the same switch ("Sicherer Bereich") in the display panel of the phone's session: on, the picture keeps
