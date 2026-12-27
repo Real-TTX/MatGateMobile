@@ -14,7 +14,21 @@ What to try: open "Linux-Desktop (RDP)". The picture is moved and clicked like a
 
 Without a server: "Start on this device" ("Auf diesem Gerät loslegen") adds a computer of your own network by its address; nothing is needed for that but the computer itself. The app shows the screen of a computer the person has access to; it sells nothing and offers no store or streaming of apps. Signing in to a MatDesk server for remote support is optional and not needed here.
 
-The demo server is ours, holds invented data only and cannot be reached from there to anything else.`,
+The demo server is ours, holds invented data only and cannot be reached from there to anything else.
+
+ABOUT THE APP (the questions of guideline 2.1)
+
+Purpose and audience: for people who look after computers, at work or at home, and need to reach them from an iPhone or iPad: a Windows PC, a Linux server, a Raspberry Pi. It replaces one app each for RDP, VNC and SSH.
+
+Account: none is needed, and none can be made in the app. An account on a MatGate server is given by the person who runs that server.
+
+External services: none of ours and none of others. The app talks only to the computers and to the MatGate or MatDesk server the person enters. No payment, no advertising, no analytics, no AI.
+
+Regions: the same functions in all countries; English and German.
+
+Regulated industry, protected material: none.
+
+In-app purchases: none. The app is free.`,
 };
 
 export const texts = {
