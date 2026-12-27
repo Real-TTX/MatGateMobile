@@ -825,8 +825,8 @@ the split view). The own library's databases and websites (ThixGate's) stay dimm
 
 27.12.2026, the owner wants databases as connections of the device too, as MatGate Desktop has them. This part is the ENGINES only: the package product
 **`MatDatabase`** (`ios/Packages/MatRemote/Sources/MatDatabase`). The library, the form and the view follow; until then the app does not link it. Scope:
-today's browser – look at everything, run SQL, stop it; no editing of rows, no designing of tables. State: the contract stands, the three engines are
-stubs (`.unsupported`, reason `.notBuilt`).
+today's browser – look at everything, run SQL, stop it; no editing of rows, no designing of tables. State: the three engines
+stand and are tested against real servers (PostgreSQL 18, MariaDB 11.8, SQL Server 2022).
 
 **The contract** (`DatabaseEngine.swift`; its doc comments are the requirements): `DatabaseEngine` (`connect(host:)`, `security`, `databases`, `objects`,
 `rows`, `query(_:database:id:)`, `cancel(id:)`, `close`), `DatabaseEngines.make(DatabaseTarget)`, `DatabaseHost` (login, certificate, unencrypted – the
@@ -922,6 +922,7 @@ Every call is a connection of its own; `SqlServerConnection` opens it and runs b
   (`SqlServerCodePage`, held against the server: every upper byte of the one-byte pages, every pair of the East Asian ones – the system's tables lack € there), UTF-8
   collations by the login's feature. What Windows maps to private use for the user's own characters shows as U+FFFD.
 - **Stopping**: ATTENTION on the same connection, then the answer is read until the server said it stopped (10 s, else the connection is closed); the connection can be used on.
+  A typed batch the server had whole and did not confirm as stopped, or finished before the stop came, is `.stopUnconfirmed`.
   Stopped while the batch still goes out, its last packet is kept back and the connection closed: the server runs nothing it has only a part of. A connection that breaks
   behind an error the batch may have gone on after is `.network` with the server's words beside it, not `.statement`.
 - **A batch goes as typed**: `GO` is not split, as in Matgate – the server refuses it or takes it for a column's name. An error of severity 11 and more throws, with all the errors' words; the line

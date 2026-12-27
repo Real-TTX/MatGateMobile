@@ -26,6 +26,8 @@ struct SqlServerResponse {
     var packetSize: Int?
     /// The server stopped what ran.
     var stopped = false
+    /// The last statement did not come to its end: an error, or broken off by a stop, whose own answer then follows in a message of its own.
+    var brokenOff = false
     private var types: [SqlServerType] = []
 
     init(collector: ResultCollector = ResultCollector()) { self.collector = collector }
@@ -100,7 +102,7 @@ struct SqlServerResponse {
         let status = reader.u16(), command = reader.u16(), count = reader.u64()
         // The rows of a SELECT are no rows changed – as SqlClient's RecordsAffected.
         if status & 0x10 != 0 && command != 0xC1 { collector.changed(Int(clamping: count)) }
-        if status & 0x20 != 0 { stopped = true }
+        if status & 0x20 != 0 { stopped = true } else { brokenOff = status & 0x02 != 0 }
         collector.end()
         types = []
     }

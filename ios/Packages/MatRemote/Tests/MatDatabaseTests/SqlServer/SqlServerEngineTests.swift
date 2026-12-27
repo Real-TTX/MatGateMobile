@@ -436,6 +436,7 @@ final class SqlServerEngineTests: XCTestCase {
         engine.cancel(id: "7")
         let error = await error { _ = try await query.value }
         XCTAssertEqual(error?.kind, .cancelled)
+        XCTAssertEqual(error?.reason, .stopUnconfirmed, "it had been carried out before the stop came")
         XCTAssertEqual(seen.all, [SqlServerPacket.batch, SqlServerPacket.attention])
     }
 
@@ -460,6 +461,7 @@ final class SqlServerEngineTests: XCTestCase {
         engine.cancel(id: "7")
         await fulfillment(of: [ended], timeout: 5)
         XCTAssertEqual(result.all.first??.kind, .cancelled)
+        XCTAssertEqual(result.all.first??.reason, .stopUnconfirmed, "the server had the batch and never said that it stopped it")
     }
 
     /// Stopped while the batch still goes out: its last packet must not follow, or the server runs it.
@@ -482,6 +484,7 @@ final class SqlServerEngineTests: XCTestCase {
         engine.cancel(id: "7")
         let error = await error { _ = try await query.value }
         XCTAssertEqual(error?.kind, .cancelled)
+        XCTAssertNil(error?.reason, "half a batch never runs: that stop is certain")
         await fulfillment(of: [over], timeout: 5)
         XCTAssertFalse(seen.all.contains { $0[1] & SqlServerPacket.endOfMessage != 0 }, "the batch was completed")
         XCTAssertLessThan(seen.all.count, 10)

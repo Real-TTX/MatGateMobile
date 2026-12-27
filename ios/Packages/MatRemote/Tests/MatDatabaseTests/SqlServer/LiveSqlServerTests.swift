@@ -452,7 +452,7 @@ final class LiveSqlServerTests: XCTestCase {
             let start = ContinuousClock.now
             if index == 0 { query.cancel() } else { engine.cancel(id: "long") }
             do { _ = try await query.value; XCTFail("it was stopped") } catch {
-                if index == 0 { XCTAssertTrue(error is CancellationError) } else { XCTAssertEqual((error as? DatabaseError)?.kind, .cancelled) }
+                if index == 0 { XCTAssertTrue(error is CancellationError) } else { XCTAssertEqual((error as? DatabaseError)?.kind, .cancelled); XCTAssertNil((error as? DatabaseError)?.reason, "the server confirmed it") }
             }
             let took = ContinuousClock.now - start
             print("stopped after \(took)")

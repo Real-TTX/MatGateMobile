@@ -229,6 +229,8 @@ final class SqlServerConnection: @unchecked Sendable {
 
     /// Runs a batch to its end and gives all of it; `seconds` nil: as long as it takes. A cancelled task and the end of the time stop it on the server
     /// (ATTENTION); the connection can be used on afterwards – unless it was stopped with half the batch sent: then it is closed, and nothing ran.
+    /// What a person typed (no `seconds`) may have changed something: when the server had the whole batch and did not say that it stopped it, or was done
+    /// before the stop came, the error is `.stopUnconfirmed`.
     func run(_ sql: String, seconds: Double? = nil, rowLimit: Int = DatabaseLimits.rows) async throws -> DbBatch {
         let stop = SqlServerStop(stream)
         return try await withTaskCancellationHandler {
@@ -240,19 +242,24 @@ final class SqlServerConnection: @unchecked Sendable {
             }
             defer { timer?.cancel() }
             var response = SqlServerResponse(collector: ResultCollector(rowLimit: rowLimit))
+            var wasDone = false
             do {
                 try await SqlServerPacket.send(SqlServerPacket.batch, Self.batch(sql), size: packetSize, to: stream, before: stop.sending)
                 stop.sent()
                 try await receive(&response)
-                if stop.ended() {
-                    // The stop crossed the end of the statement: its answer comes in a message of its own.
+                if stop.ended(), !response.stopped {
+                    // The stop's answer comes in a message of its own: always from SQL Server 2022, whose statement ends as broken off before it.
+                    // One that ended as if nothing had been was done before the stop came.
+                    wasDone = !response.brokenOff
                     while !response.stopped { try await receive(&response) }
                 }
             } catch {
                 stop.finished()
+                if seconds == nil, stop.reason != nil, stop.serverHasTheBatch, wasDone || !response.stopped { throw DatabaseSession.unconfirmedStop }
                 throw stop.reason ?? (error is DatabaseError ? error : response.lost(error))
             }
             stop.finished()
+            if seconds == nil, stop.reason != nil, wasDone { throw DatabaseSession.unconfirmedStop }
             if let reason = stop.reason { throw reason }
             if let error = response.error(login: false) { throw error }
             return response.collector.finish()
@@ -284,11 +291,14 @@ private final class SqlServerStop: @unchecked Sendable {
     private let lock = NSLock()
     private var state = State.waiting
     private var why: Error?
+    private var hasAll = false
     private var grace: Task<Void, Never>?
 
     init(_ stream: ByteStream) { self.stream = stream }
 
     var reason: Error? { lock.withLock { why } }
+    /// The last packet went out, or may have: the server can run the batch.
+    var serverHasTheBatch: Bool { lock.withLock { hasAll } }
 
     func stop(_ reason: Error) {
         let state = lock.withLock { () -> State in
@@ -315,6 +325,7 @@ private final class SqlServerStop: @unchecked Sendable {
         try lock.withLock {
             if let why { throw why }
             state = isLast ? .last : .incomplete
+            hasAll = isLast
         }
     }
 
