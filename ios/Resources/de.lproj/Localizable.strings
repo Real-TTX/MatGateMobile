@@ -115,6 +115,7 @@
 "Remove password" = "Passwort entfernen";
 "The password is kept on the server." = "Das Passwort liegt auf dem Server.";
 "The key is kept on the server." = "Der Schlüssel liegt auf dem Server.";
+"The key is deleted on the server when you save." = "Der Schlüssel wird beim Speichern auf dem Server gelöscht.";
 "Only if the website asks for it in the browser’s own window. The password is kept on the server." = "Nur, wenn die Website im Fenster des Browsers danach fragt. Das Passwort liegt auf dem Server.";
 "To set the password here, this MatGate server needs an update." = "Um das Passwort hier zu setzen, braucht dieser MatGate-Server ein Update.";
 "Name (e.g. Lab/Linux)" = "Name (z. B. Labor/Linux)";

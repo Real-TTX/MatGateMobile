@@ -342,6 +342,7 @@ final class AppModel {
         try await changing(account) {
             #if DEBUG
             if account == DebugHooks.demoAccountID {
+                if DebugHooks.flag("EDIT_SLOW") { try await Task.sleep(nanoseconds: 8_000_000_000) }
                 return await accountStore.put(try DemoMatgate.save(change, as: id, in: matgateLibraries[account] ?? MatgateLibrary()), on: account)
             }
             #endif
@@ -555,4 +556,10 @@ enum KeyChange: Equatable {
     /// The text of a key file (imported or pasted).
     case set(String)
     case remove
+
+    /// "Schlüssel entfernen": one just taken in the form goes first – the one kept before is still there and stays; without such a one, that one goes.
+    var removed: KeyChange {
+        if case .set = self { return .keep }
+        return .remove
+    }
 }

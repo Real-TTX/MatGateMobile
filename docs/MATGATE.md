@@ -945,6 +945,9 @@ The library says what may be done: `user.canCreatePrivate/canCreateShared`, `lev
 - `/health` first, as before every read: neither the token nor a password goes to an address that is no Matgate. An app sends password and key only to
   0.103.0 and later (`hasConnectionLogin`); before, the form says that the server needs an update and keeps the rest.
 - A password or key goes to the server and nowhere else: not into the keychain, a file or a log, and iOS is not asked to keep it.
+- While it is saved the form is locked and cannot be swiped away: a refusal needs it. "Abbrechen" breaks the request off.
+- "Schlüssel entfernen" first takes back a key just taken in the form; the one on the server stays. Only without such a one it goes, and the form says so.
+- A folder nobody touched is not sent, also when the server has it in two spellings; its case can be corrected.
 - The answer stands in every list at once; the library is read again behind it, in full (the copy has no revision any more).
 - A connection that is gone already counts as deleted. A 401 signs the account out.
 
@@ -952,8 +955,12 @@ The library says what may be done: `user.canCreatePrivate/canCreateShared`, `lev
 allowed). The kind of an existing one is fixed. With stored credentials the sign-in is only shown. A folder is chosen or typed; it goes with its last connection. Not here:
 stored credentials, rights, tunnels, renaming a server's folder – that is the browser's.
 
+**"Speichern auf"** (`NewConnection`): each place has a draft of its own, and leaving a form hands over what was changed in it – also the key, the keyboard
+layout and a certificate's switch set by hand (a server's usual "nicht prüfen" for RDP never comes to this device). What only one place has waits there: the
+folder (per server), the favourite, a website's address, "Im Schlüsselbund speichern" as it was chosen. A key this device cannot use stays with the server, and the form says why.
+
 **Ways in**: a long press and a swipe on a server's connection; "+" at the server's title and in its folders; "Speichern auf" in the form of every new
 connection, once a server takes one. Without a server nothing is different.
 
-**Demo and tests**: `DemoMatgate` (DEBUG) takes the changes of `MATGATE_DEMO` in memory. `MatgateChangeTests` (on `MatgateStub`), UI `MatgateEditTests` (iPhone and iPad). Not run
+**Demo and tests**: `DemoMatgate` (DEBUG) takes the changes of `MATGATE_DEMO` in memory (`MATGATE_EDIT_SLOW=1`: after eight seconds). `MatgateChangeTests` (on `MatgateStub`), UI `MatgateEditTests` (iPhone and iPad). Not run
 against a real Matgate 0.103.0 yet.

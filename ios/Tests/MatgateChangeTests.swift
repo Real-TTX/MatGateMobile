@@ -94,8 +94,12 @@ final class MatgateChangeTests: XCTestCase {
         draft = MatgateDraft(ssh)
         draft.key = .set("KEY")
         XCTAssertEqual(draft.change(from: ssh, login: true).privateKey, "KEY")
-        draft.key = .remove
+        // taken back: the one on the server stays; a second time it goes
+        draft.key = draft.key.removed
+        XCTAssertTrue(draft.change(from: ssh, login: true).isEmpty)
+        draft.key = draft.key.removed
         XCTAssertEqual(draft.change(from: ssh, login: true).privateKey, "")
+        XCTAssertEqual(draft.key.removed, .remove)
     }
 
     func testStoredCredentialsAreLeftAlone() throws {
@@ -168,26 +172,179 @@ final class MatgateChangeTests: XCTestCase {
         XCTAssertEqual(try body(draft.change(from: new, login: true)), ["notes": .string("Meine Notiz"), "password": .string(secret)])
     }
 
-    /// From this device to a server and back: nothing typed is lost, also a kind the device does not have.
-    func testAnotherPlaceKeepsWhatWasTyped() {
-        var connection = RemoteConnection()
-        connection.name = "NAS"
-        connection.protocolKind = .ssh
-        connection.host = "nas"
-        connection.userName = "anna"
-        var draft = MatgateDraft(onDevice: connection, port: "2222", password: secret)
-        XCTAssertEqual(draft.change(from: nil, login: true).port, 2222)
-        XCTAssertEqual(draft.onDevice.protocolKind, .ssh)
-        XCTAssertEqual([draft.onDevice.name, draft.onDevice.host, draft.onDevice.userName], ["NAS", "nas", "anna"])
+    /// A key this device takes (Ed25519 of a fixed seed, as `openssl genpkey` writes it).
+    private var deviceKey: String {
+        let der = [0x30, 0x2E, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20] + [UInt8](repeating: 7, count: 32)
+        return "-----BEGIN PRIVATE KEY-----\n" + Data(der).base64EncodedString() + "\n-----END PRIVATE KEY-----"
+    }
 
+    /// From this device to a server, to another one and back: nothing typed is lost, also what the other place does not have.
+    func testAnotherPlaceKeepsWhatWasTyped() {
+        let (one, two, folder) = (UUID(), UUID(), UUID())
+        var new = NewConnection(folderID: folder)
+        var device = new.device
+        XCTAssertFalse(device.connection.ignoreCertificate)
+        device.connection.name = "NAS"
+        device.connection.protocolKind = .ssh
+        device.connection.host = "nas"
+        device.connection.userName = "anna"
+        device.connection.keyFile = "id_ed25519"
+        device.connection.isFavorite = true
+        device.connection.keyboardLayout = 0x807
+        device.port = "2222"
+        device.password = secret
+        device.keepPassword = true
+        device.key = .set(deviceKey)
+        new.leave(device)
+
+        var draft = new.draft(for: one)
+        let change = draft.change(from: nil, login: true)
+        XCTAssertEqual([change.name, change.protocolName, change.host, change.userName, change.password, change.privateKey], ["NAS", "ssh", "nas", "anna", secret, deviceKey])
+        XCTAssertEqual(change.port, 2222)
+        XCTAssertEqual(draft.keyName, "id_ed25519")
+        XCTAssertEqual(draft.keyboardLayout, "de-ch-qwertz")
+
+        // a folder is one of its server
+        draft.folder = "Neu/Hier"
+        draft.typesFolder = true
+        draft.shared = true
+        new.leave(draft, of: one)
+        XCTAssertEqual(new.draft(for: two).folder, "")
+        XCTAssertFalse(new.draft(for: two).typesFolder)
+        new.leave(new.draft(for: two), of: two)
+        new.leave(new.device)
+        XCTAssertEqual(new.draft(for: one), draft)
+
+        XCTAssertEqual(new.device.connection, device.connection, "also what only this device has: its folder, the favourite")
+        XCTAssertEqual(new.device.key, device.key)
+        XCTAssertEqual(new.device.password, secret)
+
+        // changed there: it comes along, and what is taken back too
+        draft.keyboardLayout = "en-us-qwerty"
+        draft.key = .keep
+        draft.keyName = ""
+        draft.userName = ""
+        new.leave(draft, of: one)
+        XCTAssertEqual(new.device.connection.keyboardLayout, 0x409)
+        XCTAssertEqual(new.device.key, .keep)
+        XCTAssertEqual(new.device.connection.keyFile, "")
+        XCTAssertEqual(new.device.connection.userName, "")
+    }
+
+    /// A kind only a server has is RDP on the device – and still there on the way back.
+    func testAWebsiteSurvivesTheDevice() {
+        let account = UUID()
+        var new = NewConnection(account: account, path: "Server")
+        var draft = new.draft(for: account)
+        XCTAssertEqual(draft.folder, "Server")
         draft.kind = .website
         draft.url = "https://nas/admin"
-        XCTAssertEqual(draft.onDevice.protocolKind, .rdp)
-        XCTAssertEqual(draft.onDevice.host, "nas")
-        draft.takeOver(MatgateDraft(onDevice: draft.onDevice, port: draft.port, password: ""))
-        XCTAssertEqual(draft.kind, .website)
-        XCTAssertEqual(draft.url, "https://nas/admin")
-        XCTAssertFalse(draft.ignoreCertificate)
+        draft.ignoreCertificate = true
+        new.leave(draft, of: account)
+        XCTAssertEqual(new.device.connection.protocolKind, .rdp)
+        XCTAssertEqual(new.device.connection.host, "nas")
+        XCTAssertFalse(new.device.connection.ignoreCertificate, "RDP checks")
+        var device = new.device
+        device.connection.name = "NAS"
+        new.leave(device)
+        draft.name = "NAS"
+        XCTAssertEqual(new.draft(for: account), draft)
+        device.connection.protocolKind = .ssh
+        new.leave(device)
+        XCTAssertEqual(new.draft(for: account).kind, .ssh)
+        XCTAssertFalse(new.draft(for: account).ignoreCertificate)
+    }
+
+    /// "Do not save it in the keychain" stands, whatever is typed on the way.
+    func testTheKeychainIsAsItWasChosen() {
+        let account = UUID()
+        var new = NewConnection()
+        var device = new.device
+        device.password = secret
+        device.keepPassword = false
+        device.keepPasswordChosen = true
+        new.leave(device)
+        var draft = new.draft(for: account)
+        draft.password = "anders"
+        new.leave(draft, of: account)
+        XCTAssertEqual(new.device.password, "anders")
+        XCTAssertFalse(new.device.keepPassword)
+        XCTAssertTrue(new.device.keepPasswordChosen)
+
+        // not chosen: a password typed on the way is meant to be used, as one typed here
+        new = NewConnection()
+        draft = new.draft(for: account)
+        draft.password = secret
+        new.leave(draft, of: account)
+        XCTAssertTrue(new.device.keepPassword)
+    }
+
+    /// The switch goes along when it was set by hand; what a server does by itself never makes this device stop checking.
+    func testTheCertificateGoesAlongWhenItWasChosen() {
+        let account = UUID()
+        func onServer(_ new: NewConnection) -> Bool { new.draft(for: account).ignoreCertificate }
+        var new = NewConnection()
+        new.leave(new.device)
+        XCTAssertTrue(onServer(new), "RDP on a server, as its own form has it")
+        var draft = new.draft(for: account)
+        new.leave(draft, of: account)
+        XCTAssertFalse(new.device.connection.ignoreCertificate)
+
+        // switched off on the device, on again on the server
+        var device = new.device
+        device.connection.ignoreCertificate = true
+        new.leave(device)
+        XCTAssertTrue(onServer(new))
+        draft = new.draft(for: account)
+        draft.ignoreCertificate = false
+        new.leave(draft, of: account)
+        XCTAssertFalse(new.device.connection.ignoreCertificate)
+        new.leave(new.device)
+        XCTAssertFalse(onServer(new), "untouched on the device")
+
+        // WebDAV is checked everywhere, unless somebody says no
+        draft = new.draft(for: account)
+        draft.kind = .webdav
+        draft.ignoreCertificate = true
+        new.leave(draft, of: account)
+        XCTAssertTrue(new.device.connection.ignoreCertificate)
+        draft.kind = .rdp
+        draft.ignoreCertificate = true
+        new.leave(draft, of: account)
+        XCTAssertFalse(new.device.connection.ignoreCertificate, "another kind: its usual state here")
+    }
+
+    /// A server uses keys this device cannot: the form of the device says so, the server's still has it.
+    func testAKeyOnlyAServerTakes() {
+        let account = UUID()
+        var new = NewConnection()
+        var draft = new.draft(for: account)
+        draft.kind = .ssh
+        draft.key = .set("PuTTY-User-Key-File-3: ssh-ed25519")
+        draft.keyName = "nas.ppk"
+        new.leave(draft, of: account)
+        XCTAssertEqual(new.device.key, .keep)
+        XCTAssertNotNil(new.device.keyProblem)
+        XCTAssertEqual(new.device.connection.keyFile, "")
+        new.leave(new.device)
+        XCTAssertEqual(new.draft(for: account), draft)
+    }
+
+    /// The same folder in two spellings: a connection stays in its own, and its case can be corrected.
+    func testAFolderNobodyTouchedIsNotSent() throws {
+        let item = try item(json().replacingOccurrences(of: #""Server""#, with: #""lab""#))
+        let library = MatgateLibrary(folders: [MatgateFolderItem(path: "Lab")], connections: [MatgateConnectionItem(name: "a", protocolName: "rdp", host: "a", folder: "Lab"), item])
+        var draft = MatgateDraft(item)
+        draft.notes = "neu"
+        draft.folder = library.path(for: draft.folder, of: item)
+        XCTAssertEqual(try body(draft.change(from: item, login: true)), ["notes": .string("neu")])
+        draft.folder = library.path(for: " LAB ", of: item)
+        XCTAssertEqual(draft.change(from: item, login: true).folder, "LAB")
+        // another one there is, and a new connection
+        let other = try self.item()
+        XCTAssertEqual(library.path(for: "LAB", of: other), "Lab")
+        XCTAssertEqual(library.path(for: "LAB", of: nil), "Lab")
+        XCTAssertEqual(library.path(for: "Neu", of: item), "Neu")
     }
 
     func testTheFoldersOfAServer() {

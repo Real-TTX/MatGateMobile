@@ -1,5 +1,4 @@
 import MatKit
-import MatSSH
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -10,7 +9,7 @@ struct ConnectionForm: View {
     @Environment(\.dismiss) private var dismiss
     let original: RemoteConnection?
     /// A new one may be kept on a server instead (`ConnectionForms`); nil: there is none that takes it.
-    let onMove: ((ConnectionPlace, MatgateDraft) -> Void)?
+    let onMove: ((ConnectionPlace, DeviceDraft) -> Void)?
 
     @State private var draft: RemoteConnection
     @State private var portText: String
@@ -33,19 +32,25 @@ struct ConnectionForm: View {
     /// The resolutions offered (ThixGate's "auto", "native" or "WxH").
     static let resolutions = ["auto", "native", "1280x800", "1366x768", "1600x900", "1920x1080", "2560x1440"]
 
-    init(original: RemoteConnection?, folderID: UUID?, start: MatgateDraft = MatgateDraft(), onMove: ((ConnectionPlace, MatgateDraft) -> Void)? = nil) {
+    init(original: RemoteConnection) {
+        self.init(original: original, start: DeviceDraft(connection: original, port: original.port > 0 ? String(original.port) : ""), onMove: nil)
+    }
+
+    /// A new one, as far as it was typed.
+    init(start: DeviceDraft, onMove: ((ConnectionPlace, DeviceDraft) -> Void)?) {
+        self.init(original: nil, start: start, onMove: onMove)
+    }
+
+    private init(original: RemoteConnection?, start: DeviceDraft, onMove: ((ConnectionPlace, DeviceDraft) -> Void)?) {
         self.original = original
         self.onMove = onMove
-        var draft = original ?? start.onDevice
-        if original == nil {
-            draft.folderId = folderID
-            // a connection made here checks the certificate (trust on first use); ThixGate's own default is to ignore it
-            draft.ignoreCertificate = false
-        }
-        _draft = State(initialValue: draft)
-        _portText = State(initialValue: original == nil ? start.port : draft.port > 0 ? String(draft.port) : "")
+        _draft = State(initialValue: start.connection)
+        _portText = State(initialValue: start.port)
         _password = State(initialValue: start.password)
-        _keepPassword = State(initialValue: !start.password.isEmpty)
+        _keepPassword = State(initialValue: start.keepPassword)
+        _keepPasswordChosen = State(initialValue: start.keepPasswordChosen)
+        _keyChange = State(initialValue: start.key)
+        _keyProblem = State(initialValue: start.keyProblem)
     }
 
     var body: some View {
@@ -56,7 +61,7 @@ struct ConnectionForm: View {
                     Section { problemLine(problem) }
                 }
                 if let onMove {
-                    Section { PlacePicker(place: .device) { onMove($0, MatgateDraft(onDevice: draft, port: portText, password: password)) } }
+                    Section { PlacePicker(place: .device) { onMove($0, whole) } }
                 }
                 Section {
                     TextField("Name", text: $draft.name)
@@ -238,6 +243,12 @@ struct ConnectionForm: View {
         }
     }
 
+    /// Everything that stands in the form.
+    private var whole: DeviceDraft {
+        DeviceDraft(connection: draft, port: portText, password: password, keepPassword: keepPassword, keepPasswordChosen: keepPasswordChosen, key: keyChange,
+                    keyProblem: keyProblem)
+    }
+
     // MARK: - files
 
     /// The address is the whole URL of a WebDAV server: it has its own port.
@@ -306,8 +317,8 @@ struct ConnectionForm: View {
             // without a key, a name is ThixGate's path of one on a desktop: the file is not on this device
             KeyRows(hasKey: hasKey, name: !hasKey ? (draft.keyFile as NSString).lastPathComponent : draft.keyFile.isEmpty ? String(localized: "Imported") : draft.keyFile,
                     problem: keyProblem) {
-                keyChange = .remove
-                draft.keyFile = ""
+                keyChange = keyChange.removed
+                draft.keyFile = keyChange == .keep ? original?.keyFile ?? "" : ""
                 keyProblem = nil
             } importFile: {
                 importingKey = true
@@ -331,21 +342,9 @@ struct ConnectionForm: View {
 
     /// A key from a file or the clipboard: checked (a public key, an RSA key, rubbish are said), kept when saving.
     private func takeKey(_ text: String, name: String) {
-        guard SSHPrivateKey.looksLikeKey(text) else {
-            keyProblem = KeyText.refusal(text)
-            return
-        }
-        keyProblem = nil
-        if !SSHPrivateKey.isEncrypted(text) {
-            do {
-                _ = try SSHPrivateKey(text: text)
-            } catch SSHPrivateKey.ParseError.unsupportedType(let type) {
-                keyProblem = String(localized: "MatGate cannot use \(type) keys. Take an Ed25519 or ECDSA key.")
-            } catch {
-                keyProblem = String(localized: "The key cannot be read.")
-                return
-            }
-        }
+        let answer = KeyText.forDevice(text)
+        keyProblem = answer.problem
+        guard answer.isTaken else { return }
         keyChange = .set(text)
         draft.keyFile = name.isEmpty ? (draft.keyFile.isEmpty ? "id_key" : (draft.keyFile as NSString).lastPathComponent) : name
     }

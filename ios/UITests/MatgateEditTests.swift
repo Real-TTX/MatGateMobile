@@ -19,12 +19,13 @@ final class MatgateEditTests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(isPad ? "ipad" : "iphone")-edit-\(name).png"))
     }
 
-    private func launch(_ appearance: String = "light") {
+    private func launch(_ appearance: String = "light", slow: Bool = false) {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         app.launchEnvironment["MATGATE_DEMO"] = "1"
         app.launchEnvironment["MATGATE_APPEARANCE"] = appearance
+        if slow { app.launchEnvironment["MATGATE_EDIT_SLOW"] = "1" }
         app.launch(for: self)
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
         XCTAssertTrue(item("add").waitForExistence(timeout: 30))
@@ -37,9 +38,12 @@ final class MatgateEditTests: XCTestCase {
     }
 
     private func reach(_ element: XCUIElement, up: Bool = false) {
-        // (clear of the bar at the bottom)
-        for _ in 0..<12 where !(element.exists && element.isHittable && element.frame.maxY < app.frame.maxY - 90) {
-            if isPad {
+        // (clear of the bars: a field under the one at the top counts as hittable, and a tap goes to the bar)
+        for _ in 0..<12 where !(element.exists && element.isHittable && element.frame.maxY < app.frame.maxY - 90 && (isPad || element.frame.minY > 115)) {
+            if !isPad, element.exists, !element.frame.isEmpty, element.frame.minY <= 115 {
+                let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3))
+                middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 160)), withVelocity: .slow, thenHoldForDuration: 0.2)
+            } else if isPad {
                 // (above the keyboard, which covers half of the screen; held at the end: no field is flung past)
                 let (high, low) = (app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.24)), app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.44)))
                 (up ? high : low).press(forDuration: 0.05, thenDragTo: up ? low : high, withVelocity: .slow, thenHoldForDuration: 0.3)
@@ -71,6 +75,10 @@ final class MatgateEditTests: XCTestCase {
         // (iOS goes back to the field that was typed in)
         if !item(picker).exists { reach(item(picker)) }
         XCTAssertTrue((item(picker).label + (item(picker).value as? String ?? "")).contains(entry), item(picker).debugDescription)
+    }
+
+    private func keyName(_ name: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'connectionKeyName' AND label CONTAINS %@", name)).firstMatch
     }
 
     private func formIsGone() {
@@ -183,6 +191,85 @@ final class MatgateEditTests: XCTestCase {
         reach(row("Router Lager"))
         XCTAssertTrue(row("Router Lager").label.contains("10.8.0.9:2222"), row("Router Lager").label)
         shot("22-list")
+    }
+
+    /// A key goes along to a server and back. Taking back one just pasted leaves the server's own; only a second "Schlüssel entfernen" deletes that.
+    func test4TheKey() {
+        launch()
+        // an Ed25519 key of a fixed seed, no one's
+        let der = [0x30, 0x2E, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20] + [UInt8](repeating: 7, count: 32)
+        UIPasteboard.general.string = "-----BEGIN PRIVATE KEY-----\n" + Data(der).base64EncodedString() + "\n-----END PRIVATE KEY-----"
+        item("add").tap()
+        XCTAssertTrue(app.textFields["connectionName"].waitForExistence(timeout: 10))
+        type("Schlüsselrechner", into: "connectionName")
+        choose("connectionProtocol", "SSH")
+        type("key.intern", into: "connectionHost")
+        type("pw-1234", into: "connectionPassword")
+        reach(item("keepPassword"))
+        app.switches["keepPassword"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(app.switches["keepPassword"].firstMatch.value as? String, "0")
+        reach(item("pasteKey"))
+        item("pasteKey").tap()
+        XCTAssertTrue(item("connectionKeyName").waitForExistence(timeout: 5))
+        for place in ["MatGate Büro", "Dieses Gerät", "MatGate Büro"] {
+            reach(item("connectionPlace"), up: true)
+            choose("connectionPlace", place)
+            if place == "Dieses Gerät" {
+                reach(item("keepPassword"))
+                XCTAssertEqual(app.switches["keepPassword"].firstMatch.value as? String, "0", "it stays off")
+            }
+            reach(item("connectionKeyName"))
+            shot("40-key-\(place == "Dieses Gerät" ? "device" : "server")")
+        }
+        item("saveConnection").tap()
+        formIsGone()
+
+        openServer()
+        reach(row("Schlüsselrechner"))
+        row("Schlüsselrechner").press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Bearbeiten"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Bearbeiten"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["connectionName"].waitForExistence(timeout: 10))
+        reach(item("connectionKeyName"))
+        XCTAssertTrue(keyName("Gespeichert").exists)
+        reach(item("pasteKey"))
+        item("pasteKey").tap()
+        XCTAssertTrue(keyName("Importiert").waitForExistence(timeout: 5))
+        reach(item("removeKey"))
+        item("removeKey").tap()
+        XCTAssertTrue(keyName("Gespeichert").waitForExistence(timeout: 5), "the one of the server is still there")
+        shot("41-key-back")
+        item("removeKey").tap()
+        XCTAssertTrue(item("removeKey").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Der Schlüssel wird beim Speichern auf dem Server gelöscht."].exists)
+        shot("42-key-goes")
+    }
+
+    /// While a server is asked, the form stays and takes nothing more; its refusal is then seen, and what was typed is still there.
+    func test5ASlowServer() {
+        launch(slow: true)
+        openServer()
+        let add = item(isPad ? "add" : "matgate.add")
+        reach(add)
+        add.tap()
+        XCTAssertTrue(app.textFields["connectionName"].waitForExistence(timeout: 10))
+        type("Langsam", into: "connectionName")
+        type("zwei worte", into: "connectionHost")
+        item("saveConnection").tap()
+        XCTAssertTrue(item("saveConnection").waitForNonExistence(timeout: 3))
+        XCTAssertFalse(app.textFields["connectionName"].isEnabled)
+        shot("50-saving")
+        // a swipe down at the title
+        let bar = app.navigationBars.containing(.button, identifier: "cancelConnection").firstMatch
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        XCTAssertTrue(item("formProblem").waitForExistence(timeout: 12), "the refusal is seen")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the cursor is in the refused field")
+        shot("51-refused")
+        XCTAssertEqual(app.textFields["connectionName"].value as? String, "Langsam")
+        XCTAssertTrue(app.textFields["connectionHost"].isEnabled)
+        // now it can be swiped away
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        formIsGone()
     }
 
     /// What a server has beyond this device, and what is not the form's: the kinds, the stored credentials, the rights.

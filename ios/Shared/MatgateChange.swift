@@ -112,6 +112,8 @@ struct MatgateDraft: Equatable, Sendable {
     var domain = ""
     /// "Labor/Linux"; empty: none.
     var folder = ""
+    /// The folder is typed, not chosen: one there is not yet.
+    var typesFolder = false
     var notes = ""
     var keyboardLayout = MatgateDraft.defaultLayout
     var ignoreCertificate = true
@@ -120,6 +122,8 @@ struct MatgateDraft: Equatable, Sendable {
     var password = ""
     var removesPassword = false
     var key = KeyChange.keep
+    /// The file of a key taken here; empty: pasted.
+    var keyName = ""
 
     init() {}
 
@@ -243,6 +247,13 @@ extension MatgateLibrary {
             }
         }
         return paths.values.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// The folder to send: untouched, or only the case of its own changed, as it stands in the form – else as in `existingPath`.
+    func path(for typed: String, of item: MatgateConnectionItem?) -> String {
+        let path = Self.cleanPath(typed)
+        if let item, Self.cleanPath(item.folder).caseInsensitiveCompare(path) == .orderedSame { return path }
+        return existingPath(path)
     }
 
     /// A folder typed in another case is the one there is.

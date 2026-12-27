@@ -1,3 +1,4 @@
+import MatSSH
 import SwiftUI
 
 /// The rows of a form about a private key (SSH, SFTP): the one there is, importing a file, pasting, what is wrong. `ConnectionForm` and
@@ -52,6 +53,20 @@ enum KeyText {
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url), data.count < 64 * 1024 else { return nil }
         return String(data: data, encoding: .utf8)
+    }
+
+    /// Whether this device takes a key, and what is wrong with it. A kind it cannot use is taken all the same, and said.
+    static func forDevice(_ text: String) -> (isTaken: Bool, problem: String?) {
+        guard SSHPrivateKey.looksLikeKey(text) else { return (false, refusal(text)) }
+        guard !SSHPrivateKey.isEncrypted(text) else { return (true, nil) }
+        do {
+            _ = try SSHPrivateKey(text: text)
+            return (true, nil)
+        } catch SSHPrivateKey.ParseError.unsupportedType(let type) {
+            return (true, String(localized: "MatGate cannot use \(type) keys. Take an Ed25519 or ECDSA key."))
+        } catch {
+            return (false, String(localized: "The key cannot be read."))
+        }
     }
 
     /// What is said about a text that is no private key.

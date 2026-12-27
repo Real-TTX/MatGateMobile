@@ -5,86 +5,40 @@ import UniformTypeIdentifiers
 // The connections that live on a MatGate server, made and changed from here (docs/MATGATE.md › 20; owner, 27.12.2026: "connections editieren und pflegen
 // können … und nicht nur die lokalen verbindungen").
 
-/// Where a new connection is kept.
-enum ConnectionPlace: Hashable {
-    case device
-    case matgate(UUID)
-}
-
 /// What the `LibraryEditor` asks for a connection: the form of this device or the one of a server. A new one may change its place; what was typed goes along.
 struct ConnectionForms: View {
     @Environment(AppModel.self) private var model
     let request: LibraryEditor.FormRequest
 
     @State private var place: ConnectionPlace
-    @State private var typed = MatgateDraft()
+    @State private var new: NewConnection
 
     init(request: LibraryEditor.FormRequest) {
         self.request = request
         _place = State(initialValue: request.server.map { .matgate($0.account) } ?? .device)
+        _new = State(initialValue: NewConnection(folderID: request.folderID, account: request.server?.account, path: request.server?.path ?? ""))
     }
 
     var body: some View {
         if let connection = request.connection {
-            ConnectionForm(original: connection, folderID: request.folderID)
+            ConnectionForm(original: connection)
         } else if let server = request.server, let item = server.item {
             MatgateConnectionForm(account: server.account, item: item)
         } else {
             switch place {
             case .device:
-                ConnectionForm(original: nil, folderID: request.folderID, start: typed, onMove: model.creatable.isEmpty ? nil : { place, draft in
-                    typed.takeOver(draft)
+                ConnectionForm(start: new.device, onMove: model.creatable.isEmpty ? nil : { place, draft in
+                    new.leave(draft)
                     self.place = place
                 })
             case .matgate(let account):
-                MatgateConnectionForm(account: account, folder: request.server?.account == account ? request.server?.path ?? "" : "", start: typed) { place, draft in
-                    typed = draft
+                MatgateConnectionForm(account: account, start: new.draft(for: account)) { place, draft in
+                    new.leave(draft, of: account)
                     self.place = place
                 }
                 .id(account)
             }
         }
-    }
-}
-
-extension MatgateDraft {
-    /// Typed in the form of this device: a kind only a server has is still there when one goes back to it.
-    mutating func takeOver(_ device: MatgateDraft) {
-        let onlyThere = !kind.isSupported && device.kind == .rdp ? kind : nil
-        let keeps = (url: url, database: database, shared: shared)
-        self = device
-        if let onlyThere {
-            kind = onlyThere
-            ignoreCertificate = Self.ignoresCertificate(kind)
-        }
-        (url, database, shared) = keeps
-    }
-
-    /// As the form of this device begins with it: a website or a database of a server is not opened by the device itself.
-    var onDevice: RemoteConnection {
-        var connection = RemoteConnection()
-        connection.name = name
-        connection.protocolKind = kind.isSupported ? kind : .rdp
-        connection.host = kind.isWebsite ? URL(string: url)?.host ?? url : host
-        connection.userName = userName
-        connection.domain = domain
-        connection.rootPath = rootPath
-        connection.notes = notes
-        return connection
-    }
-
-    init(onDevice connection: RemoteConnection, port: String, password: String) {
-        self.init()
-        name = connection.name
-        kind = connection.protocolKind
-        host = connection.host
-        self.port = port
-        userName = connection.userName
-        domain = connection.domain
-        rootPath = connection.rootPath
-        notes = connection.notes
-        self.password = password
-        ignoreCertificate = Self.ignoresCertificate(kind)
     }
 }
 
@@ -116,25 +70,20 @@ struct MatgateConnectionForm: View {
     /// The connection as it was read last – what the changes are measured by; nil: a new one.
     @State private var item: MatgateConnectionItem?
     @State private var draft: MatgateDraft
-    /// A folder there is not yet.
-    @State private var typesFolder = false
     @State private var problem: LibraryError?
     @State private var saving: Task<Void, Never>?
     /// Counts the saves that were refused: each one scrolls to its message, also when it is the same one again.
     @State private var refusals = 0
     @FocusState private var focused: String?
     @State private var importingKey = false
-    @State private var keyName = ""
     @State private var keyProblem: String?
 
-    init(account: UUID, item: MatgateConnectionItem? = nil, folder: String = "", start: MatgateDraft = MatgateDraft(),
+    init(account: UUID, item: MatgateConnectionItem? = nil, start: MatgateDraft = MatgateDraft(),
          onMove: ((ConnectionPlace, MatgateDraft) -> Void)? = nil) {
         self.account = account
         self.onMove = onMove
         _item = State(initialValue: item)
-        var draft = start
-        draft.folder = folder
-        _draft = State(initialValue: item.map(MatgateDraft.init) ?? draft)
+        _draft = State(initialValue: item.map(MatgateDraft.init) ?? start)
     }
 
     var body: some View {
@@ -154,13 +103,26 @@ struct MatgateConnectionForm: View {
                     if draft.kind.hasCertificate { session }
                     notes
                 }
+                // what is typed now would not be in the change on its way
+                .disabled(saving != nil)
                 .gatePage()
                 .onChange(of: refusals) {
-                    if let field = problem?.field, fieldsWithMessage.contains(field) { focused = field }
+                    if let field = problem?.field, fieldsWithMessage.contains(field) {
+                        Task {
+                            // the field has to be unlocked first: until then it takes no cursor
+                            try? await Task.sleep(nanoseconds: 200_000_000)
+                            focused = field
+                            // the keyboard comes up after that and must not cover the message
+                            try? await Task.sleep(nanoseconds: 500_000_000)
+                            withAnimation { scroll.scrollTo("formProblem", anchor: .center) }
+                        }
+                    }
                     withAnimation { scroll.scrollTo("formProblem", anchor: .center) }
                 }
             }
             .sensoryFeedback(.error, trigger: refusals)
+            // the answer needs its form: a swipe would lose a refusal, and with it what was typed
+            .interactiveDismissDisabled(saving != nil)
             .onChange(of: draft) { problem = nil }
             .onChange(of: draft.kind) { _, kind in draft.ignoreCertificate = MatgateDraft.ignoresCertificate(kind) }
             .navigationTitle(item == nil ? Text("New connection") : Text("Edit"))
@@ -325,9 +287,10 @@ struct MatgateConnectionForm: View {
 
     private var key: some View {
         Section {
-            KeyRows(hasKey: hasKey, name: !hasKey ? "" : draft.key == .keep ? String(localized: "Saved") : keyName.isEmpty ? String(localized: "Imported") : keyName,
+            KeyRows(hasKey: hasKey, name: !hasKey ? "" : draft.key == .keep ? String(localized: "Saved") : draft.keyName.isEmpty ? String(localized: "Imported") : draft.keyName,
                     problem: keyProblem) {
-                draft.key = .remove
+                draft.key = draft.key.removed
+                draft.keyName = ""
                 keyProblem = nil
             } importFile: {
                 importingKey = true
@@ -338,7 +301,11 @@ struct MatgateConnectionForm: View {
         } header: {
             Text("Key")
         } footer: {
-            Text("The key is kept on the server.")
+            if draft.key == .remove && item?.hasPrivateKey == true {
+                Text("The key is deleted on the server when you save.")
+            } else {
+                Text("The key is kept on the server.")
+            }
         }
     }
 
@@ -350,25 +317,25 @@ struct MatgateConnectionForm: View {
             return
         }
         keyProblem = nil
-        keyName = name
+        draft.keyName = name
         draft.key = .set(text)
     }
 
     private var filing: some View {
         Section {
-            Picker("Folder", selection: Binding<String?>(get: { typesFolder ? nil : draft.folder }, set: { path in
-                typesFolder = path == nil
+            Picker("Folder", selection: Binding<String?>(get: { draft.typesFolder ? nil : draft.folder }, set: { path in
+                draft.typesFolder = path == nil
                 draft.folder = path ?? ""
-                if typesFolder { focused = "folder" }
+                if draft.typesFolder { focused = "folder" }
             })) {
                 Text("No folder").tag(String?.some(""))
-                ForEach(library?.folderPaths(with: typesFolder ? "" : draft.folder) ?? [], id: \.self) { path in
+                ForEach(library?.folderPaths(with: draft.typesFolder ? "" : draft.folder) ?? [], id: \.self) { path in
                     Text(verbatim: path.replacingOccurrences(of: "/", with: " / ")).tag(Optional(path))
                 }
                 Text("New folder").tag(String?.none)
             }
             .accessibilityIdentifier("connectionFolder")
-            if typesFolder {
+            if draft.typesFolder {
                 plain("Name (e.g. Lab/Linux)", \.folder, "folder", "connectionNewFolder")
             }
             problemLine(at: "folder")
@@ -463,12 +430,13 @@ struct MatgateConnectionForm: View {
     private func save() {
         if let wrong = draft.problem { return refuse(wrong) }
         var sent = draft
-        sent.folder = library?.existingPath(draft.folder) ?? draft.folder
+        sent.folder = library?.path(for: draft.folder, of: item) ?? draft.folder
         // only one of the two allowed: that one
         if let user = library?.user, !choosesPeople { sent.shared = !user.canCreatePrivate }
         let change = sent.change(from: item, login: takesLogin)
         if change.isEmpty { return dismiss() }
 
+        focused = nil
         saving = Task {
             defer { saving = nil }
             do {
