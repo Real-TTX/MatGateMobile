@@ -29,9 +29,11 @@ public final class SSHTerminal: @unchecked Sendable {
         /// The stored passphrase of the key, if any.
         public var passphrase: String?
         public var term: String
+        /// The host key the server is known by, asked for first: its algorithm or that one's name (`SSHHostKey`); nil: not known yet.
+        public var knownHostKey: String?
 
         public init(host: String, port: Int = 22, userName: String = "", password: String = "", privateKey: String? = nil, passphrase: String? = nil,
-                    term: String = "xterm-256color") {
+                    term: String = "xterm-256color", knownHostKey: String? = nil) {
             self.host = host
             self.port = port
             self.userName = userName
@@ -39,6 +41,7 @@ public final class SSHTerminal: @unchecked Sendable {
             self.privateKey = privateKey
             self.passphrase = passphrase
             self.term = term
+            self.knownHostKey = knownHostKey
         }
     }
 
@@ -56,7 +59,7 @@ public final class SSHTerminal: @unchecked Sendable {
     public init(target: Target) {
         self.target = target
         connection = SSHConnection(login: SSHLogin(host: target.host, port: target.port, userName: target.userName, password: target.password,
-                                                   privateKey: target.privateKey, passphrase: target.passphrase))
+                                                   privateKey: target.privateKey, passphrase: target.passphrase, knownHostKey: target.knownHostKey))
     }
 
     /// The user name the server accepted (asked when none was stored), once connected.

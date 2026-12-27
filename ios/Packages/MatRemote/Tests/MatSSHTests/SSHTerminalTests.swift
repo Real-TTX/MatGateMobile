@@ -123,6 +123,27 @@ final class SSHTerminalTests: XCTestCase {
         XCTAssertEqual(second.hostKeys.first?.algorithm, "ssh-ed25519")
     }
 
+    /// The other way round: known by its RSA key (as the terminal or as SFTP keeps it), the server gets the others.
+    func testAServerKnownByItsRsaKeyKeepsShowingIt() async throws {
+        let rsa = try rsaKey().key
+        server.hostKeys.append(rsa)
+        for known in ["RSA", "ssh-rsa"] {
+            let answers = Answers(passwords: [])
+            let terminal = SSHTerminal(target: .init(host: "127.0.0.1", port: server.port, userName: "demo", password: "right", knownHostKey: known))
+            try await terminal.connect(host: answers, columns: 80, rows: 24)
+            terminal.close()
+            XCTAssertEqual(answers.hostKeys, [SSHHostKey(host: "127.0.0.1", port: server.port, key: rsa.publicKey)], known)
+        }
+    }
+
+    func testTheNamesOfTheAlgorithms() {
+        for algorithm in ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa", "ssh-other"] {
+            let key = SSHHostKey(host: "h", port: 22, algorithm: algorithm, sha256: "", fingerprint: "", publicKey: "")
+            XCTAssertEqual(SSHHostKey.algorithm(named: key.algorithmName), algorithm)
+            XCTAssertEqual(SSHHostKey.algorithm(named: algorithm), algorithm)
+        }
+    }
+
     func testTheWordsForAHostKeyThatIsTooShort() {
         XCTAssertEqual(SSHConnection.describe(NIOSSHRSAKeyError.size(1024), host: "h", port: 22), "The server's RSA key has 1024 bits; 2048 to 8192 are supported.")
     }

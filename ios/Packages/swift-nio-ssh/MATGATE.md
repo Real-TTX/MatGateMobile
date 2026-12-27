@@ -11,7 +11,7 @@ A copy of [apple/swift-nio-ssh](https://github.com/apple/swift-nio-ssh) **0.15.4
 - `Tests/NIOSSHTests/RSATests.swift`.
 
 **Changed**: every place in the other files is marked `// MatGate:` (`grep -rn "MatGate:" Sources`): the new cases of the keys and signatures, the host key
-algorithms (RSA last), `ext-info-c` in a client's first key exchange, the message 7, the name of the algorithm in a request to sign in. `Package.swift` has
+algorithms (RSA last; `SSHClientConfiguration.knownHostKeyType` first), `ext-info-c` in a client's first key exchange, the message 7, the name of the algorithm in a request to sign in. `Package.swift` has
 the library and the tests above only; upstream's examples, benchmarks and tests are not here. No certificates of RSA keys. As a server (MatGate's tests) it
 takes signed requests with an RSA key only, not the question before them.
 

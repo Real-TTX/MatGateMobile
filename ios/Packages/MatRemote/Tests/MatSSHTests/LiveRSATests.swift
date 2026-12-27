@@ -31,9 +31,9 @@ final class LiveRSATests: XCTestCase {
 
     /// A command in the terminal; what the host was asked.
     @discardableResult
-    private func terminal(_ port: Int, key name: String?, passphrase: String? = nil, passwords: [String] = [], line: UInt = #line) async throws -> Answers {
+    private func terminal(_ port: Int, key name: String?, passphrase: String? = nil, passwords: [String] = [], known: String? = nil, line: UInt = #line) async throws -> Answers {
         let answers = Answers(passwords: passwords)
-        let terminal = SSHTerminal(target: .init(host: host, port: port, userName: "demo", privateKey: try name.map(key), passphrase: passphrase))
+        let terminal = SSHTerminal(target: .init(host: host, port: port, userName: "demo", privateKey: try name.map(key), passphrase: passphrase, knownHostKey: known))
         let output = Output()
         terminal.onOutput = { output.append($0) }
         try await terminal.connect(host: answers, columns: 80, rows: 24)
@@ -80,6 +80,14 @@ final class LiveRSATests: XCTestCase {
             XCTAssertTrue(answers.requests.isEmpty, "\(port)")
             XCTAssertEqual(answers.hostKeys.map(\.algorithm), [algorithm], "\(port)")
             try await sftp(port, key: "id_rsa4096")
+        }
+    }
+
+    /// A server with every host key shows the one it is known by.
+    func testTheHostKeyTheServerIsKnownBy() async throws {
+        for (known, algorithm) in [("RSA", "ssh-rsa"), ("ssh-rsa", "ssh-rsa"), ("ECDSA P-256", "ecdsa-sha2-nistp256"), ("Ed25519", "ssh-ed25519"), ("ECDSA P-521", "ssh-ed25519")] {
+            let answers = try await terminal(Port.current, key: "id_rsa2048", known: known)
+            XCTAssertEqual(answers.hostKeys.map(\.algorithm), [algorithm], known)
         }
     }
 

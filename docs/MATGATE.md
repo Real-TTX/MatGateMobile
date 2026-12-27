@@ -667,7 +667,8 @@ one's own (0.15.5, `main`), so `ios/Packages/swift-nio-ssh` is a copy of 0.15.4 
 - **User keys** (`RSAKeyFile`): OpenSSH's format (with a passphrase too), PKCS#1, PKCS#8; the numbers are tried with one signature on reading. The client sends
   `ext-info-c`; the server's `server-sig-algs` chooses the algorithm, without it 512 and then 256 are tried (two refusals at the server for a key it does not
   know). An older OpenSSH (seen with 7.7) told to take `rsa-sha2-256` only still names both: the key is refused there, as with `ssh` itself.
-- **Host keys**: RSA is offered after Ed25519 and ECDSA, so a server known by one of these shows the same one as before. Checked: the numbers' form, the size, an odd
+- **Host keys**: the type a server is known by is asked for first, as `ssh` does (`KnownHosts.subject` → `knownHostKey` of the target → `knownHostKeyType` in our
+  copy): a server that gets a key of another type besides is no changed one. The others follow in the usual order, RSA last. Checked: the numbers' form, the size, an odd
   exponent of 3 to 32 bits, the algorithm agreed on in the signature. An OpenSSH before 7.2 with an RSA host key alone cannot be reached.
 
 **The engine** (`ios/Packages/MatRemote/Sources/MatSSH`, our own – no C# to port; Matgate's `EndpointMapping.Ssh.cs` is the reference of behaviour):
@@ -733,11 +734,13 @@ one's own (0.15.5, `main`), so `ios/Packages/swift-nio-ssh` is a copy of 0.15.4 
   before the sign-in; no user name stored; keys Ed25519/P-256/P-521, Ed25519 and P-384 with a passphrase (a wrong one first), a stored passphrase;
   port 1 = network. `LiveRSATests` (`MATGATE_LIVE_RSA` = the host, `_PASSWORD`, `_KEYS` = the folder of the test keys on the Mac; 27.12.2026, throwaway servers on
   ve-docker-2 :14886–14894): keys of 2048 to 8192 bits, with a passphrase, PKCS#1 and PKCS#8, servers that take `rsa-sha2-256` only, RSA host keys alone,
-  OpenSSH 10.3 and 7.7, each with the terminal and SFTP; the password after an unknown key and with OpenSSH 6.8 (SHA-1 only); a host key of 1024 bits refused.
+  OpenSSH 10.3 and 7.7, each with the terminal and SFTP; the host key a server is known by; the password after an unknown key and with OpenSSH 6.8 (SHA-1 only); a host key of 1024 bits refused.
 - App: `TerminalModelTests` (a fake backend: the request from the vault, the demo, typing and resize, the password sheet – saved only when asked,
   reused by "Neu verbinden" with its line –, passphrase and password remembered, cancel, the host key unknown → trusted under `ssh://` → known,
   changed → warning → cancel = `certificateRejected`, background, the manager, OSC 52, the end texts, a Matgate SSH entry not opened, `normalize`
   and the vault, ThixGate's "Ssh"/2 round trip); `LibraryTests`/`LibraryTreeTests` changed (SSH opens now).
+- UI, live: `RSAKeyTests` (`MATGATE_LIVE_RSA`, `MATGATE_LIVE_RSA_KEYS` = the whole path): RSA keys of 8192 bits and with a passphrase pasted into the form, the RSA
+  host key asked, signed in without a password.
 - UI (`ScreenshotTests.test9Terminal`, `test10LiveSSH`; `IPadScreenshotTests.test4Terminal`): the demo shell's host key, `ls`, Ctrl+C from the bar,
   page 2, the text size, across (the probe's `sent` = its size, `stty size` its columns – XCUITest types with hardware key events, so iOS hides
   the on-screen keyboard while it types and the rows differ for that moment), exit and "Neu verbinden", the SSH form; live: host key "Nur diesmal", a command,

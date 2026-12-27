@@ -57,15 +57,12 @@ public struct SSHHostKey: Sendable, Equatable {
         return openSSHFingerprint(bytes)
     }
 
+    private static let names = ["ssh-ed25519": "Ed25519", "ecdsa-sha2-nistp256": "ECDSA P-256", "ecdsa-sha2-nistp384": "ECDSA P-384",
+                                "ecdsa-sha2-nistp521": "ECDSA P-521", "ssh-rsa": "RSA"]
+
     /// The algorithm in words ("Ed25519", "ECDSA P-256").
-    public var algorithmName: String {
-        switch algorithm {
-        case "ssh-ed25519": return "Ed25519"
-        case "ecdsa-sha2-nistp256": return "ECDSA P-256"
-        case "ecdsa-sha2-nistp384": return "ECDSA P-384"
-        case "ecdsa-sha2-nistp521": return "ECDSA P-521"
-        case "ssh-rsa": return "RSA"
-        default: return algorithm
-        }
-    }
+    public var algorithmName: String { Self.names[algorithm] ?? algorithm }
+
+    /// The algorithm of such a name; an algorithm stays as it is (the known hosts have both: the terminal keeps the name, SFTP the algorithm).
+    static func algorithm(named name: String) -> String { names.first { $0.value == name }?.key ?? name }
 }

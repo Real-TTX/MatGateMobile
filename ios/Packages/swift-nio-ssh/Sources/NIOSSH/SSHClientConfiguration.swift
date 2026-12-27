@@ -26,6 +26,10 @@ public struct SSHClientConfiguration {
     /// Supported data encryption algorithms
     public var transportProtectionSchemes: [NIOSSHTransportProtection.Type]
 
+    /// MatGate: the type of the host key this server is known by ("ssh-ed25519", "ecdsa-sha2-nistp256", "ssh-rsa"), asked for first – so a server that
+    /// gets a key of another type besides does not look like a changed one. nil or a type not supported: the usual order.
+    public var knownHostKeyType: String?
+
     /// The maximum size, in bytes, of a channel data payload this peer is willing to receive (the
     /// "maximum packet size" of an SSH channel, RFC 4254 §5.1). It is advertised to the remote peer
     /// when opening channels and bounds inbound encrypted packets. Defaults to `1 << 17` (128 KiB).

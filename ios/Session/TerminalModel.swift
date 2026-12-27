@@ -353,6 +353,7 @@ final class TerminalModel: Identifiable {
         ssh.password = given?.password ?? context.vault.password(for: id) ?? ""
         ssh.privateKey = context.vault.privateKey(for: id)
         ssh.passphrase = givenPassphrase ?? context.vault.passphrase(for: id)
+        ssh.knownHostKey = context.knownHosts.subject(host: ssh.host, port: ssh.port, scheme: Self.knownHostsScheme)
         return TerminalRequest(target: ssh)
     }
 

@@ -224,6 +224,7 @@ final class AppModel {
                           password: vault.password(for: connection.id) ?? "", domain: connection.protocolKind.hasDomain ? connection.domain : "",
                           rootPath: connection.rootPath, privateKey: hasKey ? vault.privateKey(for: connection.id) : nil,
                           passphrase: hasKey ? vault.passphrase(for: connection.id) : nil,
+                          knownHostKey: kind == .sftp ? knownHosts.subject(host: connection.host, port: connection.effectivePort, scheme: TerminalModel.knownHostsScheme) : nil,
                           ignoreCertificate: connection.ignoreCertificate, ftpPlain: connection.ftpPlain == true)
     }
 

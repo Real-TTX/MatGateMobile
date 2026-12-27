@@ -214,6 +214,15 @@ final class RSATests: XCTestCase {
                        ["ssh-ed25519", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp521", "rsa-sha2-512", "rsa-sha2-256"])
     }
 
+    func testTheTypeAServerIsKnownByComesFirst() {
+        let usual = SSHKeyExchangeStateMachine.supportedServerHostKeyAlgorithms
+        func order(_ known: String?) -> [Substring] { SSHKeyExchangeStateMachine.serverHostKeyAlgorithms(knownKeyType: known) }
+        XCTAssertEqual(order("ssh-rsa"), ["rsa-sha2-512", "rsa-sha2-256"] + usual.dropLast(2))
+        XCTAssertEqual(order("ecdsa-sha2-nistp256").prefix(3), ["ecdsa-sha2-nistp256", "ssh-ed25519", "ecdsa-sha2-nistp384"])
+        for unchanged in [nil, "ssh-ed25519", "ssh-dss", "", "rsa"] { XCTAssertEqual(order(unchanged), usual) }
+        for known in ["ssh-rsa", "ecdsa-sha2-nistp521"] { XCTAssertEqual(Set(order(known)), Set(usual)) }
+    }
+
     func testExtInfoThereAndBack() throws {
         let message = SSHMessage.ExtInfoMessage(extensions: [
             .init(name: "publickey-hostbound@openssh.com", value: ByteBuffer(string: "0")),
@@ -379,6 +388,16 @@ final class RSATests: XCTestCase {
         }
     }
 
+    /// Also in a later key exchange: the server shows the key it is known by, and any other when it no longer has that one.
+    func testAServerKnownByItsRSAKeyKeepsShowingIt() throws {
+        let ed = NIOSSHPrivateKey(ed25519Key: .init())
+        for (keys, shown) in [([ed, Self.key], Self.key), ([ed], ed)] {
+            let trusting = Trusting()
+            XCTAssertTrue(try connect(hostKeys: keys, trusting: trusting, offers: Offers([.password(.init(password: "x"))]), known: "ssh-rsa") { _ in true })
+            XCTAssertEqual(trusting.seen, [shown.publicKey])
+        }
+    }
+
     func testAnRSAKeySignsIn() throws {
         var tries = 0
         let offers = Offers([.privateKey(.init(privateKey: Self.key))])
@@ -405,14 +424,16 @@ final class RSATests: XCTestCase {
     }
 
     /// Whether a client signs in to a server in memory.
-    private func connect(hostKeys: [NIOSSHPrivateKey], trusting: Trusting, offers: Offers,
+    private func connect(hostKeys: [NIOSSHPrivateKey], trusting: Trusting, offers: Offers, known: String? = nil,
                          takes: @escaping (NIOSSHUserAuthenticationRequest.Request) -> Bool) throws -> Bool {
         let loop = EmbeddedEventLoop()
         let client = EmbeddedChannel(loop: loop)
         let server = EmbeddedChannel(loop: loop)
         let done = Done()
+        var configuration = SSHClientConfiguration(userAuthDelegate: offers, serverAuthDelegate: trusting)
+        configuration.knownHostKeyType = known
         try client.pipeline.syncOperations.addHandlers([
-            NIOSSHHandler(role: .client(.init(userAuthDelegate: offers, serverAuthDelegate: trusting)), allocator: client.allocator, inboundChildChannelInitializer: nil),
+            NIOSSHHandler(role: .client(configuration), allocator: client.allocator, inboundChildChannelInitializer: nil),
             done,
         ])
         try server.pipeline.syncOperations.addHandler(

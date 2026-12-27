@@ -24,6 +24,16 @@ extension SSHMessage {
     }
 }
 
+extension SSHKeyExchangeStateMachine {
+    /// The host key algorithms a client asks for: those of the key it knows the server by first, as `ssh` does; an RSA key has two.
+    static func serverHostKeyAlgorithms(knownKeyType: String?) -> [Substring] {
+        guard let knownKeyType else { return self.supportedServerHostKeyAlgorithms }
+        let known = knownKeyType == "ssh-rsa" ? RSASignatureAlgorithm.allCases.map(\.rawValue) : [knownKeyType]
+        let isKnown = { (algorithm: Substring) in known.contains(String(algorithm)) }
+        return self.supportedServerHostKeyAlgorithms.filter(isKnown) + self.supportedServerHostKeyAlgorithms.filter { !isKnown($0) }
+    }
+}
+
 extension ByteBuffer {
     mutating func readExtInfoMessage() -> SSHMessage.ExtInfoMessage? {
         guard let count = self.readInteger(as: UInt32.self) else { return nil }
