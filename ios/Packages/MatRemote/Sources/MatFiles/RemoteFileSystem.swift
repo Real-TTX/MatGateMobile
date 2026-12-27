@@ -169,9 +169,45 @@ public struct FileError: Error, Sendable, Equatable, CustomStringConvertible {
         /// The other side does not speak the protocol as expected, or said something else: `message` has its words.
         case other
     }
+    /// What an engine itself knows about the cause, for the app to say in the person's language; `message` stays English, for the log. Without a
+    /// reason `message` of `.unsupported` and `.other` holds the server's own words and is shown as it is.
+    public enum Reason: Sendable, Equatable {
+        /// An overwrite stopped halfway: the old file and the new one lie in the folder under these names.
+        case notReplaced(old: String, new: String)
+        case folderNotEmpty
+        case openElsewhere
+        /// The file changed on the server while it was read.
+        case changedWhileReading
+        /// The transfer ended with fewer or more bytes than the file has.
+        case incomplete
+        case isFolder
+        case notAFile
+        case link
+        case intoItself
+        case betweenShares
+        /// The server demands SMB 3 or encryption.
+        case needsSMB3
+        case onlySMB1
+        case noFileServer
+        case noSFTP
+        case noWebDAV
+        /// The server demands TLS, which is switched off for the connection.
+        case needsTLS
+        /// No TLS version or session handling in common.
+        case tlsFailed
+        case dataConnection
+        case signInMethod
+        /// iOS allows http only for an IP address, a bare name or *.local.
+        case httpNotAllowed
+        /// iOS takes an untrusted certificate only from an IP address, a bare name or *.local.
+        case certificateNotAllowed
+        case shareListDenied
+        case localFile
+    }
     public var kind: Kind
     public var message: String
-    public init(_ kind: Kind, _ message: String) { self.kind = kind; self.message = message }
+    public var reason: Reason?
+    public init(_ kind: Kind, _ message: String, reason: Reason? = nil) { self.kind = kind; self.message = message; self.reason = reason }
     public var description: String { message }
 }
 
