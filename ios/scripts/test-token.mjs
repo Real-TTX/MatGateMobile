@@ -35,7 +35,7 @@ if (filesHost) {
   const login = { userName: 'demo', password: process.env.MATGATE_TEST_FILES_PASSWORD ?? '' };
   connections.push(
     { name: 'Test SFTP', protocol: 'Sftp', host: filesHost, port: 14861, rootPath: '/data', ...login },
-    { name: 'Test FTP', protocol: 'Ftp', host: filesHost, port: 14862, ...login },
+    { name: 'Test FTP', protocol: 'Ftp', host: filesHost, port: 14862, rootPath: '/ftp/demo', ...login },
     { name: 'Test SMB', protocol: 'Smb', host: filesHost, port: 14864, rootPath: 'Data', ...login },
     { name: 'Test WebDAV', protocol: 'WebDav', host: `https://${filesHost}:14866`, port: 14866, ...login },
   );
@@ -160,7 +160,7 @@ async function seed(deviceToken) {
       port: String(c.port),
       targetUserName: c.userName,
       targetPassword: c.password,
-      rootPath: c.rootPath ?? '',
+      fileRootPath: c.rootPath ?? '',
       keyboardLayout: 'de-de-qwertz',
       ignoreCertificate: 'on',
       isEnabled: 'on',
