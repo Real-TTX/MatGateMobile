@@ -105,6 +105,36 @@
 "Save" = "Speichern";
 "Cancel" = "Abbrechen";
 
+/* The connections of a MatGate server */
+"Save on" = "Speichern auf";
+"This device" = "Dieses Gerät";
+"Address (https://…)" = "Adresse (https://…)";
+"Database (empty: all)" = "Datenbank (leer: alle)";
+"Stored credentials" = "Zugangsdaten";
+"You change them in MatGate in the browser." = "Du änderst sie in MatGate im Browser.";
+"Remove password" = "Passwort entfernen";
+"The password is kept on the server." = "Das Passwort liegt auf dem Server.";
+"The key is kept on the server." = "Der Schlüssel liegt auf dem Server.";
+"The key is deleted on the server when you save." = "Der Schlüssel wird beim Speichern auf dem Server gelöscht.";
+"Only if the website asks for it in the browser’s own window. The password is kept on the server." = "Nur, wenn die Website im Fenster des Browsers danach fragt. Das Passwort liegt auf dem Server.";
+"To set the password here, this MatGate server needs an update." = "Um das Passwort hier zu setzen, braucht dieser MatGate-Server ein Update.";
+"Name (e.g. Lab/Linux)" = "Name (z. B. Labor/Linux)";
+"Visible to" = "Sichtbar für";
+"Only me" = "Nur mich";
+"Everyone" = "Alle";
+"It disappears from the MatGate server." = "Sie verschwindet vom MatGate-Server.";
+"It disappears for everybody who uses it." = "Sie verschwindet für alle, die sie nutzen.";
+"Not deleted" = "Nicht gelöscht";
+"Please enter the address of the website." = "Bitte gib die Adresse der Website an.";
+"This is too long." = "Das ist zu lang.";
+"The address is not valid." = "Die Adresse ist ungültig.";
+"The folder may be at most %lld characters long." = "Der Ordner darf höchstens %lld Zeichen lang sein.";
+"The sign-in comes from the stored credentials." = "Die Anmeldung kommt aus den Zugangsdaten.";
+"This MatGate server does not know this kind of connection." = "Diese Art von Verbindung kennt dieser MatGate-Server nicht.";
+"The kind of a connection cannot be changed." = "Die Art einer Verbindung lässt sich nicht ändern.";
+"You may not do this on this MatGate server." = "Das darfst du auf diesem MatGate-Server nicht.";
+"The MatGate server did not accept this (%lld)." = "Der MatGate-Server hat das nicht angenommen (%lld).";
+
 /* The keyboard layouts */
 "German" = "Deutsch";
 "German (Switzerland)" = "Deutsch (Schweiz)";

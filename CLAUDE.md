@@ -115,6 +115,12 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   `RefreshLibraryAsync`: no token to an address that is no Matgate (`notMatgate`), `unreachable` (also a 5xx of `/health`: a Matgate restarting
   behind its proxy) without asking further, the version into
   `lastVersion`; 304 keeps the copy; 401 deletes token and copy, the account stays signed out), `signOut` (`POST logout`, best effort).
+  **Changing a Matgate's connections** (27.12.2026, owner: "connections editieren und pflegen … und nicht nur die lokalen verbindungen"; docs/MATGATE.md › 20):
+  `Shared/MatgateChange.swift` – `MatgateDraft` (the form's fields; `change(from:login:)` = ONLY what differs, nil = as it is; `follow` = somebody else changed it
+  meanwhile), `MatgateConnectionChange` (the body), `MatgateRefusal` (code + field → words). `AppModel.save(_:as:on:)`/`delete(_:on:)` → `MatgateAccounts` (`/health` first, then
+  the change, the answer into the copy in memory at once, the library read again behind it). Rights: `canEdit`, `canDelete`, `user.canCreate`; password and key
+  only with `hasConnectionLogin` (0.103.0). **A password or key typed for a server goes to the server and nowhere else**: no keychain, no file, no log, no
+  `.password` content type. Demo: `DemoMatgate` (in memory). Tests `MatgateChangeTests`, UI `MatgateEditTests`.
   `AppModel.refreshAll`: at the start, on returning (at most once a minute), pull to refresh, every 5 min. Matgate's library JSON is camelCase;
   ThixGate's `library.json` PascalCase.
 - **Views** (`App/`): `WelcomeView` ("Auf diesem Gerät loslegen" first, "Mit Matgate anmelden"), `SignInView` ("Server hinzufügen": address → MatGate or MatDesk → the code or the browser; the code
@@ -123,7 +129,8 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   (`@WideLayout`): `LibrarySplitView` – sidebar Home, Offene Sitzungen, Favoriten, Auf diesem Gerät (folder tree, `OutlineGroup`), one section per Matgate, the
   settings as a sheet; detail = a `ScopeView` or the session. `ConnectionRow` (tap = connect; context menu Verbinden, In neuem Fenster öffnen (iPad),
   Bearbeiten, Favorit, Löschen; swipes; badges Unverschlüsselt (VNC, FTP without TLS, WebDAV over http), Zertifikat nicht geprüft, Nur ansehen, In MatGate noch nicht). `LibraryEditor` +
-  `libraryEditing()` (the form, folder names, the questions before deleting – presented at the root of the window). `ConnectionForm` (name, kind,
+  `libraryEditing()` (the form, folder names, the questions before deleting – presented at the root of the window). `ConnectionForms` shows `ConnectionForm` (this device) or
+  `MatgateConnectionForm` (a server); a new one may change between them with "Speichern auf", what was typed goes along (`NewConnection`: a draft per place, `leave` hands over what was changed – a new field of either form belongs there). `ConnectionForm` (name, kind,
   host, port, start folder (files), user, domain (RDP, SMB), password + "Im Schlüsselbund speichern" – typing a password switches it on unless it was set by hand (11.12.2026:
   a typed password was thrown away with the switch off and asked for again) –, folder, quality, resolution, keyboard layout and certificate (RDP), notes,
   favourite). `SettingsView` (`MatAppHeader` – logo, name, version only –, `ServersSection`: MatGate and MatDesk servers in one list → `ServerView` (`Shared/ServerEntry.swift` joins accounts of one address), Touch, Tastatur, Zwischenablage – the keys
@@ -255,7 +262,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
 - **On the Mac mini** (`ssh mac-mini`, key `~/.ssh/mac-mini`, user `administrator`): from the PC `scripts/mac.sh <build|test|run|screenshots|archive|testflight>`
   copies `ios/` to `~/Development/MatGateMobile/ios` and runs `scripts/build.sh` there; every `MATGATE_*`, `SCREENSHOT_*`, `SIM_UDID`, `LAUNCH_ARGS` and
   `MATKIT_LOCAL` goes along. `run` opens the simulator on the Mac's screen (Xcode 27: DeviceHub, there is no Simulator.app any more). A second checkout
-  (a worktree) builds in a folder of its own: `MAC_DIR=Development/MatGateMobile-<name>/ios`.
+  (a worktree) builds in a folder of its own: `MAC_DIR=Development/MatGateMobile-<name>/ios` (not on `/Volumes/Data`: a UI test hangs there when it writes its first screenshot).
 - The Mac mini has no Homebrew: XcodeGen is its release in `~/opt/xcodegen` behind the wrapper `~/bin/xcodegen` (a symlink loses its setting presets);
   `build.sh` puts `~/bin` on the PATH. Without a simulator runtime `build.sh build` still compiles (`generic/platform=iOS Simulator`).
 - **MatGate**: `scripts/mac.sh test|screenshots|run|archive`; its own simulators "MatGate iPhone 18 Pro Max"
