@@ -558,11 +558,10 @@ final class SFTPFileSystemTests: XCTestCase {
         let first = Switch()
         tree.before = { $0.type == .write && first.flip() ? .hangUp : nil }
         let url = try write(Self.noise(100_000))
-        let upload = Task { try await files.upload(url, to: "/neu", overwrite: false) { _ in } }
-        for _ in 0..<5000 where server.connections < 2 { try await Task.sleep(nanoseconds: 1_000_000) }
+        // closed while it signs in again for that
+        server.signingIn = { files.close() }
+        await fails(.cancelled) { try await files.upload(url, to: "/neu", overwrite: false) { _ in } }
         XCTAssertEqual(server.connections, 2)
-        files.close()
-        await fails(.cancelled) { try await upload.value }
         XCTAssertEqual(tree.below, [])
     }
 

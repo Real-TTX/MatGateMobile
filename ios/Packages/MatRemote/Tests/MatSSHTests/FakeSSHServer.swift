@@ -21,6 +21,8 @@ final class FakeSSHServer: @unchecked Sendable {
     /// The subsystem is refused / answers this instead of SFTP.
     var noSFTP = false
     var greeting: [UInt8]?
+    /// Called in the middle of a sign-in, before the password is answered.
+    var signingIn: (@Sendable () -> Void)?
     private(set) var port = 0
 
     init(tree: FakeTree = FakeTree()) { self.tree = tree }
@@ -74,6 +76,7 @@ private final class FakeSignIn: NIOSSHServerUserAuthenticationDelegate {
     var supportedAuthenticationMethods: NIOSSHAvailableUserAuthenticationMethods { .password }
 
     func requestReceived(request: NIOSSHUserAuthenticationRequest, responsePromise: EventLoopPromise<NIOSSHUserAuthenticationOutcome>) {
+        server.signingIn?()
         guard case .password(let given) = request.request, server.seen(given.password) else { return responsePromise.succeed(.failure) }
         responsePromise.succeed(.success)
     }
