@@ -48,6 +48,13 @@ final class FTPListingTests: XCTestCase {
         XCTAssertEqual(unix("lrwxrwxrwx 1 u g 0 Dec 26 2020 a -> b")?.name, "a")
     }
 
+    func testNumbersWithoutMeasure() {
+        for size in ["9223372036854775807", "9223372036854775804", "99999999999999999999999"] {
+            XCTAssertEqual(unix("lrwxrwxrwx 1 a b \(size) Dec 26 12:00 x -> y")?.name, "x")
+        }
+        XCTAssertEqual(unix("lrwxrwxrwx 1 a b 1 Dec 26 12:00 x -> y")?.name, "x")
+    }
+
     func testDOS() throws {
         XCTAssertEqual(dos("12-24-26  06:05PM       <DIR>          Neuer Ordner"),
                        FTPListing.Entry(name: "Neuer Ordner", isFolder: true, modified: FTPListing.moment("20261224180500")))

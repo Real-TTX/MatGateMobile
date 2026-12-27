@@ -19,6 +19,11 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
         var credentials: Credentials?
         /// How the server wants it: from then on every request to it is signed at once.
         var signIn: WebDAVSignIn?
+        /// The server asked for these credentials and took them: a 401 from now on is no question any more.
+        var isProven = false
+        var isConnected = false
+        /// Sessions replaced while requests may still run in them.
+        var former: [URLSession] = []
         var accepted: Set<String> = []
         var rejected: Set<String> = []
         var isClosed = false
@@ -38,7 +43,7 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
         self.configure = configure
     }
 
-    deinit { state.session?.invalidateAndCancel() }
+    deinit { endSessions() }
 
     // MARK: RemoteFileSystem
 
@@ -50,7 +55,7 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
     public func connect(host: FileHost) async throws {
         let address = try WebDAVAddress(target: target)
         lock.withLock {
-            state.session?.invalidateAndCancel()
+            endSessions()
             state = State(address: address, host: host, accepted: state.accepted, generation: state.generation + 1)
             if !target.userName.isEmpty && !target.password.isEmpty {
                 state.credentials = Credentials(userName: target.userName, password: target.password)
@@ -72,31 +77,78 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
             guard answer.status == 401 else {
                 _ = try listing(answer, path: "/", connecting: true)
                 // The folder has moved for good (…/webdav → …/remote.php/webdav/): the root is where it is now.
-                lock.withLock { if state.address?.isOrigin(of: answer.url) == true { state.address?.root = WebDAVPath.parts(ofHref: answer.url.absoluteString) } }
+                lock.withLock {
+                    if state.address?.isOrigin(of: answer.url) == true { state.address?.root = WebDAVPath.parts(ofHref: answer.url.absoluteString) }
+                    if asked > 0 { state.isProven = true }
+                    state.isConnected = true
+                }
                 return
             }
-            let challenges = WebDAVSignIn.challenges(answer.header("WWW-Authenticate"))
-            guard WebDAVSignIn.best(challenges) != nil || challenges.contains(where: { $0.scheme == "ntlm" }) else {
-                throw FileError(.unsupported, "The server wants a way to sign in this app does not have (\(challenges.map(\.scheme).joined(separator: ", "))).")
-            }
+            let challenges = try Self.challenges(answer)
             guard asked < 3 else { throw FileError(.signIn, "The server refused the user name or the password.") }
             asked += 1
-            let before = lock.withLock { state.credentials }
-            let userName = before?.userName ?? target.userName
-            let request = CredentialRequest(need: before == nil && !userName.isEmpty ? [.password] : [.username, .password], userName: userName,
-                                            failed: before != nil)
-            let given = await host.credentials(request)
-            try check()
-            guard var given else { throw FileError(.cancelled, "The sign-in was cancelled.") }
-            if given.userName.isEmpty { given.userName = userName }
-            let credentials = given
-            lock.withLock {
-                state.credentials = credentials
-                state.signIn = challenges.contains { $0.scheme == "ntlm" } ? nil : WebDAVSignIn.best(challenges)
-                // a new session: the old one keeps the password NTLM was refused with
-                state.session?.invalidateAndCancel()
-                if !state.isClosed { openSession() }
+            try await ask(host, challenges, refused: lock.withLock { state.credentials })
+        }
+    }
+
+    /// The ways to sign in of a 401; throws when this app has none of them.
+    private static func challenges(_ answer: WebDAVAnswer) throws -> [WebDAVSignIn.Challenge] {
+        let challenges = WebDAVSignIn.challenges(answer.header("WWW-Authenticate"))
+        guard WebDAVSignIn.best(challenges) != nil || challenges.contains(where: { $0.scheme == "ntlm" }) else {
+            throw FileError(.unsupported, "The server wants a way to sign in this app does not have (\(challenges.map(\.scheme).joined(separator: ", "))).",
+                            reason: .signInMethod)
+        }
+        return challenges
+    }
+
+    /// Asks for the user name and the password; the next request is signed with them. `before`: the ones the server refused.
+    private func ask(_ host: FileHost, _ challenges: [WebDAVSignIn.Challenge], refused before: Credentials?) async throws {
+        let userName = before?.userName ?? target.userName
+        let request = CredentialRequest(need: before == nil && !userName.isEmpty ? [.password] : [.username, .password], userName: userName,
+                                        failed: before != nil)
+        let given = await host.credentials(request)
+        try check()
+        guard var given else { throw FileError(.cancelled, "The sign-in was cancelled.") }
+        if given.userName.isEmpty { given.userName = userName }
+        let credentials = given
+        lock.withLock {
+            guard !state.isClosed else { return }
+            state.credentials = credentials
+            guard challenges.contains(where: { $0.scheme == "ntlm" }) else { return state.signIn = WebDAVSignIn.best(challenges) }
+            state.signIn = nil
+            // a new session: the old one keeps the password NTLM was refused with
+            if let old = state.session {
+                old.finishTasksAndInvalidate()
+                state.former.append(old)
             }
+            openSession()
+        }
+    }
+
+    /// A 401 after `connect` from a server that lets anybody read and asks only now: one question, also when several calls meet it. A password
+    /// that was refused, or not given, is forgotten – signed with it, what anybody may read would be refused too.
+    private func askLate(_ answer: WebDAVAnswer, refused before: Credentials?) async throws {
+        let challenges = try Self.challenges(answer)
+        try await ftpRace {
+            try await self.questions.one {
+                let (host, current, isProven) = self.lock.withLock { (self.state.host, self.state.credentials, self.state.isProven) }
+                guard let host else { throw Self.closed }
+                if isProven || current != before { return } // another call has asked meanwhile
+                do {
+                    try await self.ask(host, challenges, refused: before)
+                } catch {
+                    self.forget(before)
+                    throw error
+                }
+            }
+        }
+    }
+
+    private func forget(_ credentials: Credentials?) {
+        lock.withLock {
+            guard !state.isProven, state.credentials == credentials else { return }
+            state.credentials = nil
+            state.signIn = nil
         }
     }
 
@@ -112,11 +164,11 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
         let answer = try await send("GET", path, headers: ["Accept-Encoding": "identity"], timeout: Self.longTimeout, limit: .max,
                                     progress: { counter.report($0) })
         guard answer.status == 200 || answer.status == 203, let body = answer.body else { throw error(answer, "GET", path) }
-        if answer.url.absoluteString.hasSuffix("/") { throw FileError(.other, "\(path) is a folder.") }
+        if answer.url.absoluteString.hasSuffix("/") { throw FileError(.other, "\(path) is a folder.", reason: .isFolder) }
         let size = Self.size(body)
         let isEncoded = (answer.header("Content-Encoding") ?? "identity").lowercased() != "identity"
         if !isEncoded, answer.response.expectedContentLength >= 0, answer.response.expectedContentLength != size {
-            throw FileError(.network, "The connection ended before the file was complete.")
+            throw FileError(.network, "The connection ended before the file was complete.", reason: .incomplete)
         }
         // Compressed although nobody asked for it: `URLSession` unpacks that (except a ".gz" of a type it knows from Apache). Right for a server that
         // compresses on the way, wrong for a compressed file that is stored like this – the listing knows which size the file has.
@@ -127,7 +179,7 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
             if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
             try FileManager.default.moveItem(at: body, to: url)
         } catch {
-            throw FileError(.other, "The file could not be kept on this device: \(error.localizedDescription)")
+            throw FileError(.other, "The file could not be kept on this device: \(error.localizedDescription)", reason: .localFile)
         }
         counter.report(size)
     }
@@ -135,7 +187,7 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
     public func upload(_ url: URL, to path: String, overwrite: Bool, progress: @escaping @Sendable (Int64) -> Void) async throws {
         let path = try named(path)
         guard let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64 else {
-            throw FileError(.other, "The file to upload cannot be read.")
+            throw FileError(.other, "The file to upload cannot be read.", reason: .localFile)
         }
         // Asked first: many servers ignore "If-None-Match", and only a file that was not there may be cleared away after a failure.
         let before = try await stat(path)
@@ -164,7 +216,7 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
     private func clearAway(_ path: String) async {
         for pause in [0, 200, 500, 1000] {
             try? await Task.sleep(for: .milliseconds(pause))
-            guard let answer = try? await send("DELETE", path, timeout: 5), answer.status == 404 else { return }
+            guard let answer = try? await send("DELETE", path, timeout: 5, mayAsk: false), answer.status == 404 else { return }
         }
     }
 
@@ -172,6 +224,8 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
         let path = try named(path)
         let answer = try await send("MKCOL", path, folder: true, timeout: Self.longTimeout)
         guard !(200..<300).contains(answer.status) else { return }
+        // the dead connection had taken it after all
+        if answer.reconnected, [400, 403, 405, 409].contains(answer.status), try await stat(path)?.isFolder == true { return }
         // 405 is RFC 4918's word for "is there"; servers also say 403, 409 or 400
         if answer.status == 405 { throw FileError(.exists, "\(path) is there already.") }
         if [400, 403, 409].contains(answer.status), (try? await stat(path)) != nil { throw FileError(.exists, "\(path) is there already.") }
@@ -188,7 +242,7 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
     public func move(_ path: String, to newPath: String) async throws {
         let path = try named(path), newPath = try named(newPath)
         guard path != newPath else { return }
-        guard !FilePath.contains(path, newPath) else { throw FileError(.invalidName, "A folder cannot be moved into itself.") }
+        guard !FilePath.contains(path, newPath) else { throw FileError(.invalidName, "A folder cannot be moved into itself.", reason: .intoItself) }
         // nginx wants the slash of a folder in both addresses
         guard let file = try await stat(path) else { throw FileError(.notFound, "\(path) is not there.") }
         // Another spelling of the same name is the same file where the server does not tell large letters from small ones.
@@ -196,19 +250,26 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
             throw FileError(.exists, "\(newPath) is there already.")
         }
         var answer = try await send("MOVE", path, folder: file.isFolder, headers: ["Overwrite": "F"], destination: newPath, timeout: Self.longTimeout)
+        if try await isMoved(answer, path, newPath) { return }
         if answer.status == 502 || answer.status == 400 {
             // Apache behind a proxy that ends TLS takes "https://…" for another server: the path alone (RFC 4918, 10.3)
             answer = try await send("MOVE", path, folder: file.isFolder, headers: ["Overwrite": "F"], destination: newPath, shortDestination: true,
                                     timeout: Self.longTimeout)
+            if try await isMoved(answer, path, newPath) { return }
         }
         try finished(answer, "MOVE", path)
+    }
+
+    /// Whether a MOVE that was sent again is refused because the dead connection had taken it after all. Nothing was at `newPath` before.
+    private func isMoved(_ answer: WebDAVAnswer, _ path: String, _ newPath: String) async throws -> Bool {
+        guard answer.reconnected, answer.status >= 400, answer.status != 401, try await stat(path) == nil else { return false }
+        return try await stat(newPath) != nil
     }
 
     public func close() {
         lock.withLock {
             state.isClosed = true
-            state.session?.invalidateAndCancel()
-            state.session = nil
+            endSessions()
             state.host = nil
         }
     }
@@ -224,13 +285,13 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
     private func listing(_ answer: WebDAVAnswer, path: String, connecting: Bool) throws -> [RemoteFile] {
         guard answer.status == 207 else {
             if connecting, [200, 204, 405, 501].contains(answer.status) || (300..<400).contains(answer.status) && answer.header("Location") == nil {
-                throw FileError(.unsupported, "\(answer.url.absoluteString) is no WebDAV (\(answer.status) to PROPFIND).")
+                throw FileError(.unsupported, "\(answer.url.absoluteString) is no WebDAV (\(answer.status) to PROPFIND).", reason: .noWebDAV)
             }
             if connecting && answer.status == 404 { throw FileError(.notFound, "\(answer.url.absoluteString) is not there.") }
             throw error(answer, "PROPFIND", path)
         }
         guard let body = answer.body, let result = WebDAVMultistatus(contentsOf: body) else {
-            throw FileError(connecting ? .unsupported : .other, "\(answer.url.absoluteString) did not answer as WebDAV does.")
+            throw FileError(connecting ? .unsupported : .other, "\(answer.url.absoluteString) did not answer as WebDAV does.", reason: .noWebDAV)
         }
         let (itself, children) = result.split(folder: WebDAVPath.parts(ofHref: answer.url.absoluteString))
         if let status = itself?.status, !(200..<300).contains(status) { throw Self.error(status, "PROPFIND", path, words: "") }
@@ -249,7 +310,7 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
         if answer.status == 404 || answer.status == 410 { return nil }
         guard answer.status == 207 else { throw error(answer, "PROPFIND", path) }
         guard let body = answer.body, let result = WebDAVMultistatus(contentsOf: body), let first = result.entries.first else {
-            throw FileError(.other, "\(answer.url.absoluteString) did not answer as WebDAV does.")
+            throw FileError(.other, "\(answer.url.absoluteString) did not answer as WebDAV does.", reason: .noWebDAV)
         }
         let parts = WebDAVPath.parts(ofHref: answer.url.absoluteString)
         let entry = result.entries.first { WebDAVPath.parts(ofHref: $0.href) == parts } ?? first
@@ -272,6 +333,14 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
     private static let shortTimeout: TimeInterval = 30
     /// Without a byte in either direction: a server works on after the last one (Nextcloud puts a large file together, a folder is deleted).
     private static let longTimeout: TimeInterval = 180
+
+    /// Call with the lock held.
+    private func endSessions() {
+        for session in state.former { session.invalidateAndCancel() }
+        state.former = []
+        state.session?.invalidateAndCancel()
+        state.session = nil
+    }
 
     /// Call with the lock held.
     private func openSession() {
@@ -302,13 +371,15 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
     /// Sends one request and what follows from its answer: the certificate's question, Basic, redirects, a connection that was dead.
     private func send(_ method: String, _ path: String, folder: Bool = false, headers: [String: String] = [:], destination: String? = nil,
                       shortDestination: Bool = false, data: Data? = nil, upload: URL? = nil, timeout: TimeInterval, limit: Int64 = 1 << 20,
-                      progress: (@Sendable (Int64) -> Void)? = nil) async throws -> WebDAVAnswer {
+                      mayAsk: Bool = true, progress: (@Sendable (Int64) -> Void)? = nil) async throws -> WebDAVAnswer {
         guard var address = lock.withLock({ state.address }) else { throw FileError(.network, "Not connected.") }
         var folder = folder
         var url = try address.url(address.parts(path), folder: folder)
         var hops = 0
         var reconnected = false
         var renewed = false
+        var isChallenged = false
+        var asked = 0
         while true {
             try check()
             var request = URLRequest(url: url, timeoutInterval: timeout)
@@ -322,7 +393,7 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
             let isOrigin = address.isOrigin(of: url)
             let (credentials, authorization) = lock.withLock { () -> (Credentials?, String?) in
                 guard isOrigin, let credentials = state.credentials else { return (nil, nil) }
-                return (credentials, state.signIn?.authorization(credentials, method: method, uri: String(url.absoluteString.dropFirst(address.origin.count))))
+                return (credentials, state.signIn?.authorization(credentials, method: method, uri: WebDAVAddress.requestTarget(of: url)))
             }
             if let authorization { request.setValue(authorization, forHTTPHeaderField: "Authorization") }
 
@@ -354,6 +425,7 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
             answer.reconnected = reconnected
             try check()
 
+            if answer.status == 401, isOrigin { isChallenged = true }
             if answer.status == 401, credentials != nil, !answer.signedIn {
                 // Not signed yet, or with a nonce that is too old. A refused password is not sent a second time.
                 let challenges = WebDAVSignIn.challenges(answer.header("WWW-Authenticate"))
@@ -374,6 +446,17 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
                     }
                 }
             }
+            if credentials != nil, isChallenged || answer.signedIn, answer.status != 401 {
+                lock.withLock { if state.credentials == credentials { state.isProven = true } }
+            } else if answer.status == 401, isOrigin, lock.withLock({ state.isConnected && !state.isProven }) {
+                if mayAsk, asked < 3 {
+                    asked += 1
+                    renewed = false
+                    try await askLate(answer, refused: credentials)
+                    continue
+                }
+                forget(credentials)
+            }
             guard [301, 302, 303, 307, 308].contains(answer.status), let location = answer.header("Location"),
                   let next = URL(string: location, relativeTo: url)?.absoluteURL else { return answer }
             hops += 1
@@ -382,7 +465,7 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
             // Only the slash of a folder was missing. The rest of the address may be the one behind a proxy ("http://…:8080"): ours stays.
             let nextParts = WebDAVPath.parts(ofHref: next.absoluteString)
             if address.isHost(next.host), !folder, next.absoluteString.hasSuffix("/"), nextParts == WebDAVPath.parts(ofHref: url.absoluteString) {
-                if method == "GET" { throw FileError(.other, "\(path) is a folder.") }
+                if method == "GET" { throw FileError(.other, "\(path) is a folder.", reason: .isFolder) }
                 folder = true
                 url = try address.url(address.parts(path), folder: true)
                 continue
@@ -491,17 +574,18 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
         case .cancelled:
             return FileError(.cancelled, "Cancelled.")
         case .appTransportSecurityRequiresSecureConnection:
-            return FileError(.unsupported, "iOS lets this app use http:// only for an IP address, a bare name or *.local, not for \(host). Use https://.")
+            return FileError(.unsupported, "iOS lets this app use http:// only for an IP address, a bare name or *.local, not for \(host). Use https://.",
+                             reason: .httpNotAllowed)
         case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot,
              .serverCertificateNotYetValid:
             if overrode {
                 return FileError(.unsupported, "iOS takes a certificate it does not trust only from an IP address, a bare name or *.local, not from "
-                    + "\(host): the server needs a certificate the system trusts.")
+                    + "\(host): the server needs a certificate the system trusts.", reason: .certificateNotAllowed)
             }
             if error.code != .secureConnectionFailed { return FileError(.certificate, "The certificate of \(host) is not trusted.") }
-            message = "TLS with \(host) failed: \(error.localizedDescription)"
+            return FileError(.network, "TLS with \(host) failed: \(error.localizedDescription)", reason: .tlsFailed)
         case .clientCertificateRequired, .clientCertificateRejected:
-            return FileError(.unsupported, "\(host) wants a certificate of this device.")
+            return FileError(.unsupported, "\(host) wants a certificate of this device.", reason: .signInMethod)
         case .cannotFindHost, .dnsLookupFailed: message = "The host's name is not known (\(host))."
         case .timedOut: message = "The host did not answer in time (\(host))."
         case .networkConnectionLost: message = "The connection to \(host) broke."
@@ -510,10 +594,10 @@ public final class WebDAVFileSystem: RemoteFileSystem, @unchecked Sendable {
             // also what iOS says when the app may not use the local network
             message = "The network cannot be reached, or this app may not use the local network."
         case .badServerResponse, .cannotParseResponse, .zeroByteResource, .cannotDecodeRawData, .cannotDecodeContentData:
-            return FileError(.other, "\(host) did not answer as a web server does (http instead of https?).")
+            return FileError(.other, "\(host) did not answer as a web server does (http instead of https?).", reason: .noWebDAV)
         case .fileDoesNotExist, .noPermissionsToReadFile, .cannotCreateFile, .cannotOpenFile, .cannotWriteToFile, .cannotMoveFile, .cannotCloseFile,
              .cannotRemoveFile:
-            return FileError(.other, "The file on this device: \(error.localizedDescription)")
+            return FileError(.other, "The file on this device: \(error.localizedDescription)", reason: .localFile)
         default: message = "\(host): \(error.localizedDescription)"
         }
         return FileError(.network, message)

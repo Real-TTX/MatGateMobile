@@ -25,12 +25,13 @@ final class FTPFileSystemTests: XCTestCase {
                       timing: .init(connect: 3, answer: 5, finish: 5))
     }
 
-    private func fails(_ kind: FileError.Kind, line: UInt = #line, _ body: () async throws -> Void) async {
+    private func fails(_ kind: FileError.Kind, _ reason: FileError.Reason? = nil, line: UInt = #line, _ body: () async throws -> Void) async {
         do {
             try await body()
             XCTFail("no error", line: line)
         } catch let error as FileError {
             XCTAssertEqual(error.kind, kind, error.message, line: line)
+            if let reason { XCTAssertEqual(error.reason, reason, error.message, line: line) }
         } catch { XCTFail("\(error)", line: line) }
     }
 
@@ -210,6 +211,51 @@ final class FTPFileSystemTests: XCTestCase {
         }
     }
 
+    /// MLSD lists a link as the folder it leads to, and the account may not delete it: what it leads to stays as it is.
+    func testALinkThatMayNotBeDeletedIsNotEmptied() async throws {
+        for (answer, reason) in [("550 Permission denied.", nil), ("550 Remove operation failed.", FileError.Reason.link), ("550 Not a directory", .link)] {
+            var options = FTPFakeServer.Options()
+            options.style = .facts
+            options.hidesLinks = true
+            options.locked = ["/shared/link"]
+            options.lockedAnswer = answer
+            let server = try await FTPFakeServer(options)
+            defer { server.stop() }
+            server.put("/keep", .folder)
+            server.put("/keep/file", .file([1]))
+            server.put("/shared", .folder)
+            server.put("/shared/link", .link("/keep"))
+            let files = make(server)
+            defer { files.close() }
+            try await files.connect(host: FTPTestHost())
+            let entry = try await files.list("/shared")[0]
+            XCTAssertTrue(entry.isFolder && !entry.isLink)
+            await fails(.denied, reason) { try await files.delete(entry) }
+            await fails(.denied, reason) { try await files.delete(RemoteFile(name: "shared", path: "/shared", isFolder: true)) }
+            XCTAssertEqual(server.content("/keep/file"), [1], answer)
+            // Without LIST it cannot be told: nothing is deleted either.
+            if answer.contains("operation") {
+                server.options.answers = ["LIST": "502 No."]
+                await fails(.denied) { try await files.delete(entry) }
+                XCTAssertEqual(server.content("/keep/file"), [1])
+            }
+        }
+    }
+
+    func testAFolderThatMayNotBeDeletedIsNotEmptied() async throws {
+        var options = FTPFakeServer.Options()
+        options.locked = ["/dir"]
+        let server = try await FTPFakeServer(options)
+        defer { server.stop() }
+        server.put("/dir", .folder)
+        server.put("/dir/file", .file([1]))
+        let files = make(server)
+        defer { files.close() }
+        try await files.connect(host: FTPTestHost())
+        await fails(.denied) { try await files.delete(RemoteFile(name: "dir", path: "/dir", isFolder: true)) }
+        XCTAssertEqual(server.content("/dir/file"), [1])
+    }
+
     // MARK: sign-in
 
     func testAWrongPasswordIsAskedForThreeTimes() async throws {
@@ -313,6 +359,113 @@ final class FTPFileSystemTests: XCTestCase {
         XCTAssertEqual(server.paths, ["/"])
     }
 
+    /// A server without RMD (switched off) cannot delete the folder: its files stay too.
+    func testAFolderIsNotEmptiedWithoutRMD() async throws {
+        for style in [FTPFakeServer.Style.facts, .unix] {
+            var options = FTPFakeServer.Options()
+            options.style = style
+            options.answers = ["RMD": "502 Command not implemented."]
+            let server = try await FTPFakeServer(options)
+            defer { server.stop() }
+            server.put("/dir", .folder)
+            server.put("/dir/file", .file([1]))
+            let files = make(server)
+            defer { files.close() }
+            try await files.connect(host: FTPTestHost())
+            await fails(.unsupported) { try await files.delete(RemoteFile(name: "dir", path: "/dir", isFolder: true)) }
+            XCTAssertEqual(server.content("/dir/file"), [1])
+        }
+    }
+
+    /// Only what this upload began is deleted after a failure, never the file that was there before.
+    func testAFailedOverwriteDeletesNothing() async throws {
+        for style in [FTPFakeServer.Style.facts, .unix] {
+            var options = FTPFakeServer.Options()
+            options.style = style
+            options.fullAfter = 100_000
+            options.swapsAtEnd = true
+            let server = try await FTPFakeServer(options)
+            defer { server.stop() }
+            server.put("/report", .file([1, 2, 3]))
+            let files = make(server)
+            defer { files.close() }
+            try await files.connect(host: FTPTestHost())
+            let source = try local([UInt8](repeating: 1, count: 20_000_000))
+            await fails(.full) { try await files.upload(source, to: "/report", overwrite: true) { _ in } }
+            _ = try await files.list("/")
+            XCTAssertEqual(server.content("/report"), [1, 2, 3])
+            XCTAssertFalse(server.log.contains { $0.hasPrefix("DELE") })
+
+            // with `overwrite`, but nothing was there: half a file goes as ever
+            server.options.swapsAtEnd = false
+            await fails(.full) { try await files.upload(source, to: "/new", overwrite: true) { _ in } }
+            _ = try await files.list("/")
+            XCTAssertEqual(server.paths, ["/", "/report"])
+        }
+    }
+
+    /// The server says neither whether the file is there nor lists the folder: replaced as asked, and nothing deleted.
+    func testAnOverwriteWhereTheServerDoesNotSayWhatIsThere() async throws {
+        let server = try await FTPFakeServer()
+        defer { server.stop() }
+        server.put("/a", .file([1]))
+        let files = make(server)
+        defer { files.close() }
+        try await files.connect(host: FTPTestHost())
+        for size in ["550 Permission denied.", "550 No.", "500 What?"] {
+            server.options.answers = ["LIST": "550 Permission denied.", "SIZE": size, "MDTM": size]
+            server.options.fullAfter = nil
+            try await files.upload(try local([5]), to: "/a", overwrite: true) { _ in }
+            XCTAssertEqual(server.content("/a"), [5])
+            server.options.fullAfter = 100_000
+            await fails(.full) { try await files.upload(try self.local([UInt8](repeating: 1, count: 20_000_000)), to: "/a", overwrite: true) { _ in } }
+        }
+        server.options = FTPFakeServer.Options()
+        _ = try await files.list("/")
+        XCTAssertNotNil(server.content("/a"))
+        XCTAssertFalse(server.log.contains { $0.hasPrefix("DELE") })
+    }
+
+    func testANameInOtherLettersIsThereOnWindows() async throws {
+        var options = FTPFakeServer.Options()
+        options.style = .dos
+        options.ignoresCase = true
+        let server = try await FTPFakeServer(options)
+        defer { server.stop() }
+        server.put("/Report.pdf", .file([1, 2]))
+        let files = make(server)
+        defer { files.close() }
+        try await files.connect(host: FTPTestHost())
+        await fails(.exists) { try await files.upload(try self.local([5]), to: "/report.pdf", overwrite: false) { _ in } }
+        XCTAssertEqual(server.content("/Report.pdf"), [1, 2])
+        XCTAssertFalse(server.log.contains { $0.hasPrefix("STOR") || $0.hasPrefix("DELE") })
+        // without SIZE nobody knows whether it is the same file: replaced as asked, never deleted
+        server.options.answers = ["SIZE": "500 What?"]
+        server.options.fullAfter = 100_000
+        await fails(.full) { try await files.upload(try self.local([UInt8](repeating: 1, count: 20_000_000)), to: "/report.pdf", overwrite: true) { _ in } }
+        _ = try await files.list("/")
+        XCTAssertNotNil(server.content("/Report.pdf"))
+        XCTAssertFalse(server.log.contains { $0.hasPrefix("DELE") })
+        server.options.answers = [:]
+        // only the letters change: that is no other file
+        try await files.move("/Report.pdf", to: "/report.pdf")
+        XCTAssertEqual(server.paths, ["/", "/report.pdf"])
+    }
+
+    func testReasons() async throws {
+        let server = try await FTPFakeServer()
+        defer { server.stop() }
+        server.put("/dir", .folder)
+        let files = make(server)
+        defer { files.close() }
+        try await files.connect(host: FTPTestHost())
+        await fails(.denied, .isFolder) { try await files.download("/dir", to: self.folder.appendingPathComponent("x")) { _ in } }
+        await fails(.invalidName, .intoItself) { try await files.move("/dir", to: "/dir/b") }
+        await fails(.other, .localFile) { try await files.upload(self.folder.appendingPathComponent("missing"), to: "/x", overwrite: false) { _ in } }
+        server.put("/a", .file([1]))
+        await fails(.other, .localFile) { try await files.download("/a", to: self.folder.appendingPathComponent("no/such/folder")) { _ in } }
+    }
+
     func testClosing() async throws {
         var options = FTPFakeServer.Options()
         options.stallsAfter = 1000
@@ -378,7 +531,7 @@ final class FTPFileSystemTests: XCTestCase {
         defer { files.close() }
         try await files.connect(host: FTPTestHost())
         XCTAssertFalse(files.capabilities.unencrypted)
-        await fails(.unsupported) { try await self.make(server, plain: true).connect(host: FTPTestHost()) }
+        await fails(.unsupported, .needsTLS) { try await self.make(server, plain: true).connect(host: FTPTestHost()) }
 
         let offers = try await FTPFakeServer(secure())
         defer { offers.stop() }
@@ -431,7 +584,7 @@ final class FTPFileSystemTests: XCTestCase {
         try await files.download("/a", to: back) { _ in }
         XCTAssertEqual(server.connected, 2)
         server.options.refusedSessions = 2
-        await fails(.unsupported) { try await files.download("/a", to: back) { _ in } }
+        await fails(.unsupported, .tlsFailed) { try await files.download("/a", to: back) { _ in } }
     }
 
     final class Progress: @unchecked Sendable {
