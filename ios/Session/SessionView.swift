@@ -282,26 +282,25 @@ struct SessionScreen: View {
     private var padBody: some View {
         VStack(spacing: 0) {
             if placement == .beside { padBar }
-            // the keyboard does not shrink the picture by its height (it resized an "auto" desktop each time it came; 20 points still go –
-            // docs/MATGATE.md › 8). It reaches the lower edge, also below the home indicator, which goes by itself (25.12.2026: 20 points): the safe area
-            // setting is the phone's.
+            // the picture reaches the lower edge, also below the home indicator, which goes by itself (25.12.2026: 20 points): the safe area setting is the
+            // phone's. The keyboard takes nothing from it.
             ZStack {
                 screen
                     .modifier(KeyboardLift(top: keyboardFit ? model.keyboardTop : nil))
-                    .ignoresSafeArea(.keyboard)
-                    .ignoresSafeArea(.container, edges: .bottom)
                     .overlay(alignment: (PerfCorner(rawValue: perfCorner) ?? .topLeft).alignment) {
                         perfOverlay?.padding(8).padding(.top, perfTop)
                     }
                 SessionBarHost(model: model, bar: bar, placement: placement, sessions: inWindow ? nil : sessionsButton, used: scheduleHide) { card(withFolded: true) }
                     .modifier(KeyboardLift(top: model.keyboardTop))
+                    .padding(.bottom, model.homeIndicator)
             }
         }
         // black only behind the picture: painted into the safe areas it lay under the navigation bar and the floating sidebar of iPadOS 26, whose
         // glass then turned the whole window grey in the light appearance
         .background(Color.black, ignoresSafeAreaEdges: [])
-        // as the phone: SwiftUI's keyboard area is left out (it kept the keyboard's height after it went), the bar lifts itself
-        .ignoresSafeArea(.keyboard)
+        // as the phone: SwiftUI's keyboard area is left out (it kept the keyboard's height after it went), the bar lifts itself. Together with the home
+        // indicator's: left out one after the other, the picture lost its 20 points whenever the keyboard was up (27.12.2026)
+        .ignoresSafeArea(.all, edges: .bottom)
     }
 
     /// The iPad's one line above the picture, at the upper edge of the screen – the only thing that takes space from it (25.12.2026: the status bar, the page's
@@ -350,7 +349,7 @@ struct SessionScreen: View {
         ZStack {
             Color.black
             if model.owner == token {
-                SessionCanvasView(model: model)
+                SessionCanvasView(model: model, aboveHomeIndicator: phone && safeArea)
             } else if model.owner != nil {
                 VStack(spacing: 14) {
                     Image(systemName: "macwindow.on.rectangle")
@@ -664,6 +663,8 @@ struct SessionScreen: View {
 /// The UIKit screen of a session in SwiftUI.
 struct SessionCanvasView: UIViewRepresentable {
     let model: SessionModel
+    /// The picture ends above the home indicator, not at the lower edge of the window.
+    var aboveHomeIndicator = false
 
     func makeUIView(context: Context) -> SessionInputView {
         SessionInputView(model: model)
@@ -677,6 +678,7 @@ struct SessionCanvasView: UIViewRepresentable {
         _ = model.zoomResetToken
         _ = model.refocusToken
         _ = model.phase
+        view.aboveHomeIndicator = aboveHomeIndicator
         view.refresh()
     }
 

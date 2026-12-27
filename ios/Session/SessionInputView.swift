@@ -33,6 +33,12 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
     private var pinchStart = 1.0
     private var lastBounds = CGRect.zero
     private var keyboardFrame: CGRect?
+    /// The picture ends above the home indicator (the phone's "Sicherer Bereich"), else at the window's lower edge.
+    var aboveHomeIndicator = false {
+        didSet {
+            if aboveHomeIndicator != oldValue { setNeedsLayout() }
+        }
+    }
     private var zoomResetToken = 0
     private var cursorKey: CursorImage??
     private var shownCursorImage: CGImage?
@@ -185,12 +191,33 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
     override func layoutSubviews() {
         super.layoutSubviews()
         renderView.frame = bounds
+        if let inset = window?.safeAreaInsets.bottom, model.homeIndicator != inset { model.homeIndicator = inset }
         if bounds.size != lastBounds.size {
             lastBounds = bounds
             interpreter.transform.setBounds(ViewRect(width: bounds.width, height: bounds.height), visible: visibleRect)
-            model.viewSizeChanged(bounds.size)
+            model.viewSizeChanged(desktopArea)
             sayKeyboardTop()
         }
+    }
+
+    /// The room an "auto" desktop has: the view's – but never the keyboard's doing. It is there for a moment and only changes how much of the picture is seen;
+    /// the computer's windows must not move for it (owner, 27.12.2026: "wenn ich die Tastatur aufklappe, ändert es etwas an der Auflösung auf meinem iPad").
+    /// While a keyboard covers the window the height is therefore reckoned from the window, not taken from the view.
+    private var desktopArea: CGSize {
+        guard let window, keyboardCovers(window) else { return bounds.size }
+        return Self.desktopArea(view: convert(bounds, to: window), window: window.bounds.size,
+                                homeIndicator: aboveHomeIndicator ? window.safeAreaInsets.bottom : 0)
+    }
+
+    /// `view` in its window as if it still reached down to the window's lower edge (above the home indicator where that is kept free).
+    static func desktopArea(view: CGRect, window: CGSize, homeIndicator: CGFloat) -> CGSize {
+        CGSize(width: view.width, height: max(view.height, window.height - homeIndicator - max(0, view.minY)))
+    }
+
+    /// Any keyboard in this window, a floating one or only its row of keys too.
+    private func keyboardCovers(_ window: UIWindow) -> Bool {
+        guard let keyboardFrame, !keyboardFrame.isEmpty else { return false }
+        return window.convert(keyboardFrame, from: window.screen.coordinateSpace).intersects(window.bounds.insetBy(dx: 1, dy: 1))
     }
 
     /// What the keyboard leaves of the view.
@@ -228,6 +255,11 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
         keyboardFrame = nil
         sayKeyboardTop()
         interpreter.transform.setVisible(nil)
+        // the view has its whole height again a moment later, perhaps without a change of its bounds: then its own size counts
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, let window = self.window, !self.keyboardCovers(window) else { return }
+            self.model.viewSizeChanged(self.bounds.size)
+        }
     }
 
     @objc private func memoryWarning() {
