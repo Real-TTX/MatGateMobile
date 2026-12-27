@@ -821,6 +821,53 @@ the split view). The own library's databases and websites (ThixGate's) stay dimm
   Website" in "Labor". `docker compose down -v` there removes it.
 - Not yet: editing rows, designing tables, export, a plan (Matgate's page has them); the own library's databases and websites.
 
+### Databases of the device itself (engines)
+
+27.12.2026, the owner wants databases as connections of the device too, as MatGate Desktop has them. This part is the ENGINES only: the package product
+**`MatDatabase`** (`ios/Packages/MatRemote/Sources/MatDatabase`). The library, the form and the view follow; until then the app does not link it. Scope:
+today's browser – look at everything, run SQL, stop it; no editing of rows, no designing of tables. State: the contract stands, the three engines are
+stubs (`.unsupported`, reason `.notBuilt`).
+
+**The contract** (`DatabaseEngine.swift`; its doc comments are the requirements): `DatabaseEngine` (`connect(host:)`, `security`, `databases`, `objects`,
+`rows`, `query(_:database:id:)`, `cancel(id:)`, `close`), `DatabaseEngines.make(DatabaseTarget)`, `DatabaseHost` (login, certificate, unencrypted – the
+first two are `FileHost`'s), the values `DbDatabases/DbObject/DbResult/DbBatch/DbMessage` (the gateway's names: the app has its own `DatabaseResult` …),
+`DatabaseLimits`, `DatabaseError`. The server's own words are only in `serverMessage`: shown, never logged (they may name values); `message` and
+`description` are ours. A printed `DatabaseTarget` has no password.
+
+**Shared by the engines** (`Shared/`): `DatabaseSession` (the calls and their stopping, the three tries of the sign-in, the certificate question, the
+question about an unencrypted connection – the rules of security stand here once), `Dialect` (Matgate's SQL and quoting), `DbText` (values as
+`DatabaseGateway.Text`), `ResultCollector` (splits a batch into its results and holds the limits), `databaseRace`/`databaseTimed`. An engine has a folder
+of its own (`Postgres/`, `MySQL/`, `SqlServer/`, the same below `Tests/MatDatabaseTests`) and names its types after itself, so the lanes do not meet.
+
+**Own code, no package.** PostgresNIO and MySQLNIO are MIT, but bring NIOSSL (a BoringSSL of its own in the app), swift-crypto and more; our
+certificate question would have to be built a second time on it, and for SQL Server there would still be nothing. What the scope needs of the three protocols is small, and the
+core has the transport: PostgreSQL's and MySQL's request for TLS inside the protocol is just what `StartTLSFramer` does. SQL Server wraps the handshake
+in its own packets – its lane needs a framer of its own (or a small sans-I/O TLS as in `FTPTLS.swift`); NTLM is `MatRDP`'s `NtlmClient`.
+
+**What differs from the gateway on purpose**
+- The certificate is checked for all three (the gateway: SQL Server only), and a server without TLS is asked about: `.data` when the password goes only as
+  a proof, `.password` when it could be read – cleartext, TDS Login7, and MySQL's full authentication with the server's RSA key, which an impostor could
+  have made. A server that was encrypted once is refused without TLS.
+- Dates and times are ISO everywhere. The gateway shows PostgreSQL's `date` and `time` in .NET's invariant short form and an array as its type's name –
+  accidents; here a date is `2026-12-27`, an array the server's text.
+- A phone's limits: 32 MiB of values per batch, 100 messages; NOTICE, PRINT and warnings are kept (the gateway drops them).
+- The whole batch runs also behind a cut result, as with the gateway. The rest of a cut result is read past at worst; an engine that can ask the server for
+  fewer rows without touching the other statements does (PostgreSQL: `Execute` with a row limit).
+
+**Tests**: `scripts/mac-package.sh MatRemote test --filter MatDatabaseTests`; `Shared/FakeDatabaseHost` is the person for all engines.
+
+#### PostgreSQL
+
+Not built yet.
+
+#### MySQL and MariaDB
+
+Not built yet.
+
+#### SQL Server
+
+Not built yet.
+
 ## 18. Desk (remote support by Desk-ID)
 
 20.12.2026, the owner: "Mach auch dass man von Mobile Desk verwenden kann. MatGate Mobile und MatGate Desktop sollten die gleichen Funktionen abdecken."
