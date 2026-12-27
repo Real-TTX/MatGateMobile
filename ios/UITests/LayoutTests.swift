@@ -438,7 +438,7 @@ final class LayoutTests: XCTestCase {
     private func reach(_ app: XCUIApplication, _ element: XCUIElement, x: CGFloat = 0.5) {
         let height = app.windows.firstMatch.frame.height
         _ = element.waitForExistence(timeout: 2)
-        for _ in 0..<10 where !(element.exists && element.isHittable && element.frame.maxY < height * 0.86) {
+        for _ in 0..<18 where !(element.exists && element.isHittable && element.frame.maxY < height * 0.86) {
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.6))
             from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -height * 0.3)), withVelocity: .slow, thenHoldForDuration: 0.2)
         }
