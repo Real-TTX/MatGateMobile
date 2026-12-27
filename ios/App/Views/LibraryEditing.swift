@@ -9,8 +9,16 @@ import SwiftUI
 final class LibraryEditor {
     struct FormRequest: Identifiable {
         let id = UUID()
-        let connection: RemoteConnection?
-        let folderID: UUID?
+        var connection: RemoteConnection?
+        var folderID: UUID?
+        var server: ServerRequest?
+    }
+
+    /// A connection of a Matgate; without one: a new one, in the folder `path`.
+    struct ServerRequest {
+        let account: UUID
+        var path = ""
+        var item: MatgateConnectionItem?
     }
 
     enum FolderRequest: Identifiable {
@@ -30,6 +38,8 @@ final class LibraryEditor {
     var folderName = ""
     var deleteConnection: RemoteConnection?
     var deleteFolder: RemoteFolder?
+    var deleteOnServer: ServerRequest?
+    var notDeleted: String?
     var signIn = false
     var problem: String?
 
@@ -39,6 +49,11 @@ final class LibraryEditor {
 
     func edit(_ connection: RemoteConnection) {
         form = FormRequest(connection: connection, folderID: connection.folderId)
+    }
+
+    /// A new connection on a Matgate, or one of it to change.
+    func open(_ request: ServerRequest) {
+        form = FormRequest(server: request)
     }
 
     func newFolder(in parent: UUID? = nil) {
@@ -55,7 +70,7 @@ final class LibraryEditor {
 extension View {
     /// Presents what the `LibraryEditor` of the environment asks for.
     func libraryEditing() -> some View {
-        modifier(LibraryEditing())
+        modifier(LibraryEditing()).modifier(MatgateDeleting())
     }
 }
 
@@ -67,7 +82,7 @@ struct LibraryEditing: ViewModifier {
         @Bindable var editor = editor
         content
             .sheet(item: $editor.form) { request in
-                ConnectionForm(original: request.connection, folderID: request.folderID)
+                ConnectionForms(request: request)
                     .environment(model)
             }
             .sheet(isPresented: $editor.signIn) {

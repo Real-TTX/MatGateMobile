@@ -1,5 +1,4 @@
 import MatKit
-import MatSSH
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -9,6 +8,8 @@ struct ConnectionForm: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let original: RemoteConnection?
+    /// A new one may be kept on a server instead (`ConnectionForms`); nil: there is none that takes it.
+    let onMove: ((ConnectionPlace, DeviceDraft) -> Void)?
 
     @State private var draft: RemoteConnection
     @State private var portText: String
@@ -31,16 +32,25 @@ struct ConnectionForm: View {
     /// The resolutions offered (ThixGate's "auto", "native" or "WxH").
     static let resolutions = ["auto", "native", "1280x800", "1366x768", "1600x900", "1920x1080", "2560x1440"]
 
-    init(original: RemoteConnection?, folderID: UUID?) {
+    init(original: RemoteConnection) {
+        self.init(original: original, start: DeviceDraft(connection: original, port: original.port > 0 ? String(original.port) : ""), onMove: nil)
+    }
+
+    /// A new one, as far as it was typed.
+    init(start: DeviceDraft, onMove: ((ConnectionPlace, DeviceDraft) -> Void)?) {
+        self.init(original: nil, start: start, onMove: onMove)
+    }
+
+    private init(original: RemoteConnection?, start: DeviceDraft, onMove: ((ConnectionPlace, DeviceDraft) -> Void)?) {
         self.original = original
-        var draft = original ?? RemoteConnection()
-        if original == nil {
-            draft.folderId = folderID
-            // a connection made here checks the certificate (trust on first use); ThixGate's own default is to ignore it
-            draft.ignoreCertificate = false
-        }
-        _draft = State(initialValue: draft)
-        _portText = State(initialValue: draft.port > 0 ? String(draft.port) : "")
+        self.onMove = onMove
+        _draft = State(initialValue: start.connection)
+        _portText = State(initialValue: start.port)
+        _password = State(initialValue: start.password)
+        _keepPassword = State(initialValue: start.keepPassword)
+        _keepPasswordChosen = State(initialValue: start.keepPasswordChosen)
+        _keyChange = State(initialValue: start.key)
+        _keyProblem = State(initialValue: start.keyProblem)
     }
 
     var body: some View {
@@ -49,6 +59,9 @@ struct ConnectionForm: View {
             Form {
                 if let problem, !Self.fieldsWithMessage.contains(problem.field ?? "") {
                     Section { problemLine(problem) }
+                }
+                if let onMove {
+                    Section { PlacePicker(place: .device) { onMove($0, whole) } }
                 }
                 Section {
                     TextField("Name", text: $draft.name)
@@ -230,6 +243,12 @@ struct ConnectionForm: View {
         }
     }
 
+    /// Everything that stands in the form.
+    private var whole: DeviceDraft {
+        DeviceDraft(connection: draft, port: portText, password: password, keepPassword: keepPassword, keepPasswordChosen: keepPasswordChosen, key: keyChange,
+                    keyProblem: keyProblem)
+    }
+
     // MARK: - files
 
     /// The address is the whole URL of a WebDAV server: it has its own port.
@@ -295,40 +314,16 @@ struct ConnectionForm: View {
 
     private var keySection: some View {
         Section {
-            if hasKey {
-                LabeledContent("Key") {
-                    Text(verbatim: draft.keyFile.isEmpty ? String(localized: "Imported") : draft.keyFile)
-                        .accessibilityIdentifier("connectionKeyName")
-                }
-                Button("Remove key", role: .destructive) {
-                    keyChange = .remove
-                    draft.keyFile = ""
-                    keyProblem = nil
-                }
-                .accessibilityIdentifier("removeKey")
-            } else if !draft.keyFile.isEmpty {
-                // ThixGate's path of a key on a desktop: the file is not on this device
-                LabeledContent("Key") {
-                    Text(verbatim: (draft.keyFile as NSString).lastPathComponent)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Button {
+            // without a key, a name is ThixGate's path of one on a desktop: the file is not on this device
+            KeyRows(hasKey: hasKey, name: !hasKey ? (draft.keyFile as NSString).lastPathComponent : draft.keyFile.isEmpty ? String(localized: "Imported") : draft.keyFile,
+                    problem: keyProblem) {
+                keyChange = keyChange.removed
+                draft.keyFile = keyChange == .keep ? original?.keyFile ?? "" : ""
+                keyProblem = nil
+            } importFile: {
                 importingKey = true
-            } label: {
-                Label(hasKey ? "Import another key file" : "Import key file", systemImage: "doc.badge.plus")
-            }
-            .accessibilityIdentifier("importKey")
-            PasteButton(payloadType: String.self) { texts in
-                let text = texts.joined(separator: "\n")
-                Task { @MainActor in takeKey(text, name: "") }
-            }
-            .accessibilityIdentifier("pasteKey")
-            if let keyProblem {
-                Label(keyProblem, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
-                    .font(.footnote)
-                    .accessibilityIdentifier("keyProblem")
+            } paste: { text in
+                takeKey(text, name: "")
             }
         } header: {
             Text("Key")
@@ -342,33 +337,14 @@ struct ConnectionForm: View {
     }
 
     private func importKey(_ url: URL) {
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url), data.count < 64 * 1024, let text = String(data: data, encoding: .utf8) else {
-            keyProblem = String(localized: "The file is no private key.")
-            return
-        }
-        takeKey(text, name: url.lastPathComponent)
+        takeKey(KeyText.read(url) ?? "", name: url.lastPathComponent)
     }
 
     /// A key from a file or the clipboard: checked (a public key, an RSA key, rubbish are said), kept when saving.
     private func takeKey(_ text: String, name: String) {
-        guard SSHPrivateKey.looksLikeKey(text) else {
-            keyProblem = text.hasPrefix("ssh-") ? String(localized: "This is a public key. MatGate needs the private key (the file without .pub).")
-                : String(localized: "The file is no private key.")
-            return
-        }
-        keyProblem = nil
-        if !SSHPrivateKey.isEncrypted(text) {
-            do {
-                _ = try SSHPrivateKey(text: text)
-            } catch SSHPrivateKey.ParseError.unsupportedType(let type) {
-                keyProblem = String(localized: "MatGate cannot use \(type) keys. Take an Ed25519 or ECDSA key.")
-            } catch {
-                keyProblem = String(localized: "The key cannot be read.")
-                return
-            }
-        }
+        let answer = KeyText.forDevice(text)
+        keyProblem = answer.problem
+        guard answer.isTaken else { return }
         keyChange = .set(text)
         draft.keyFile = name.isEmpty ? (draft.keyFile.isEmpty ? "id_key" : (draft.keyFile as NSString).lastPathComponent) : name
     }
