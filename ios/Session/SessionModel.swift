@@ -118,6 +118,8 @@ final class SessionModel: Identifiable, ScreenHost {
     /// (`KeyboardLift`) - after the keyboard went, SwiftUI kept its height (the bar stayed half way up, the picture short by the keyboard;
     /// 21.12.2026).
     var keyboardTop: CGFloat?
+    /// The home indicator's height at the lower edge of the session's window, with and without a keyboard (SwiftUI's own safe area loses it while one is up).
+    var homeIndicator: CGFloat = 0
     /// The session bar is unfolded (folded it is always there).
     var controlsShown = true
     /// Modifiers pressed sticky on the bar's keys (Strg, Alt): down with the next key – of the bar or the keyboard –, then let go.

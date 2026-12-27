@@ -241,6 +241,19 @@ final class SessionModelTests: XCTestCase {
         XCTAssertTrue(s.made.backends[0].closed)
     }
 
+    /// A keyboard over the view does not count: the desktop keeps the room it has without one (27.12.2026).
+    @MainActor
+    func testTheKeyboardTakesNothingFromTheDesktop() {
+        let pad = CGSize(width: 1376, height: 1032)
+        // 20 points short (iPadOS at the home indicator), and as short as "An Tastatur anpassen" makes it
+        for height in [968.0, 948, 500] {
+            XCTAssertEqual(SessionInputView.desktopArea(view: CGRect(x: 0, y: 64, width: 1376, height: height), window: pad, homeIndicator: 0),
+                           CGSize(width: 1376, height: 968))
+        }
+        XCTAssertEqual(SessionInputView.desktopArea(view: CGRect(x: 0, y: 62, width: 402, height: 400), window: CGSize(width: 402, height: 874), homeIndicator: 34),
+                       CGSize(width: 402, height: 778), "a phone's picture ends above the home indicator")
+    }
+
     /// Matgate's "fit to window" with a scale: 50 % on a phone, 100 % on a tablet, kept per connection; a change resizes the live desktop.
     func testTheScaleOfFitToWindowSetsTheDesktopsSizeAndIsKeptPerConnection() async {
         XCTAssertEqual(SessionModel.defaultScale(screenWidth: 430, screenHeight: 932), 50)
