@@ -4,7 +4,8 @@ import Network
 /// A small SMB 2.1 server on a loopback port for what no throwaway server does on demand: junctions, a server that hangs or drops the connection at one
 /// request, demands SMB 3 or encryption, lists hundreds of shares. It checks no password (only who may come in: `signIn`) and no signature.
 final class FakeSMBServer: @unchecked Sendable {
-    enum Action { case answer, drop, hang, status(UInt32) }
+    /// `lost`: done, but the connection ends before the answer.
+    enum Action { case answer, drop, hang, lost, status(UInt32) }
     enum Kind { case smb2, smb1Silent, smb1Answer, smb3Only, web }
 
     /// What a request asks for, for `on`.
@@ -50,6 +51,8 @@ final class FakeSMBServer: @unchecked Sendable {
     /// The status of a sign-in, by user name and domain.
     var signIn: (_ user: String, _ domain: String) -> UInt32 = { _, _ in 0 }
     var on: (Seen) -> Action = { _ in .answer }
+    /// Names a listing has besides, as a Samba that passes on whatever Unix has.
+    var extraNames: [String] = []
 
     var seen: [Seen] { queue.sync { _seen } }
     var signIns: [String] { queue.sync { _signIns } }
@@ -180,6 +183,10 @@ final class FakeSMBServer: @unchecked Sendable {
                 links[id]?.cancel()
                 return nil
             case .hang: return nil
+            case .lost:
+                _ = respond(id, command, part, seen.path, share, related: &related)
+                links[id]?.cancel()
+                return nil
             case .status(let status): result = (status, [], nil)
             case .answer:
                 if let failed, part.u32(16) & 4 != 0 { result = (failed, [], nil) } else {
@@ -277,6 +284,7 @@ final class FakeSMBServer: @unchecked Sendable {
             let found = children(open.path)
             let entries: [(String, Node)] = [(".", _nodes[open.path]!), ("..", _nodes[open.path]!)]
                 + found.map { (String(names[$0]!.split(separator: "\\").last!), _nodes[$0]!) }
+                + extraNames.map { ($0, Node(isFolder: false, attributes: 0x20)) }
             for (index, (name, node)) in entries.enumerated() {
                 var entry = le(0, 4) + le(133_000_000_000_000_000, 8) + le(133_000_000_000_000_000, 8) + le(133_000_000_000_000_000, 8) + le(0, 8)
                 entry += le(UInt64(node.data.count), 8) + le(0, 8) + le(UInt64(node.attributes), 4) + le(UInt64(name.utf16.count * 2), 4)

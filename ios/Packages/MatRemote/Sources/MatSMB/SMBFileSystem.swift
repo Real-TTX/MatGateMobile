@@ -23,6 +23,14 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
     /// By the name of the share in small letters: SMB takes "Data" and "data" for one.
     private var connections: [String: SMBConnection] = [:]
     private var closed = false
+    /// Closed, and nothing is cleared away any more.
+    private var isOver = false
+    private struct Upload { var share: String?; var task: Task<Void, Error> }
+    private var uploads: [UUID: Upload] = [:]
+    /// How many files are changing places right now.
+    private var replacing = 0
+    /// Whether this is the work of an upload: it still gets a connection while the file system is being closed.
+    @TaskLocal private static var isUpload = false
 
     public convenience init(target: FileTarget) { self.init(target: target, limits: SMBServer.Limits()) }
 
@@ -39,9 +47,29 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
     private var isRootOfShares: Bool { (try? SMBRoot(target.rootPath, host: target.host))?.share == nil }
 
     public func close() {
-        let open = lock.withLock { () -> [SMBConnection] in
+        let (idle, running) = lock.withLock { () -> ([SMBConnection], [Upload]) in
             closed = true
             host = nil
+            let used = Set(uploads.values.map { $0.share?.lowercased() ?? "" })
+            let idle = connections.filter { !used.contains($0.key) }
+            for share in idle.keys { connections[share] = nil }
+            if uploads.isEmpty { isOver = true }
+            return (Array(idle.values), Array(uploads.values))
+        }
+        for connection in idle { connection.close() }
+        guard !running.isEmpty else { return }
+        // An upload ends as a cancelled one does: it clears its half file away or ends the replacement it began, and the last one closes the rest.
+        for upload in running { upload.task.cancel() }
+        Task.detached {
+            try? await Task.sleep(for: self.limits.closing)
+            while self.lock.withLock({ self.replacing > 0 }) { try? await Task.sleep(for: .milliseconds(100)) }
+            self.end()
+        }
+    }
+
+    private func end() {
+        let open = lock.withLock { () -> [SMBConnection] in
+            isOver = true
             defer { connections = [:] }
             return Array(connections.values)
         }
@@ -275,7 +303,7 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
     public func download(_ path: String, to url: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {
         try await outside {
             let place = try self.place(path)
-            guard !place.isRoot, !place.parts.isEmpty else { throw FileError(.other, "This is a folder, not a file.") }
+            guard !place.isRoot, !place.parts.isEmpty else { throw FileError(.other, "This is a folder, not a file.", reason: .isFolder) }
             var file = try await self.openForReading(place)
             // beside its place until it is whole: a file that is there stays until then
             let part = url.deletingLastPathComponent().appendingPathComponent(SMBName.temporary("part"))
@@ -305,6 +333,7 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
                         continue
                     }
                     guard !piece.isEmpty else { throw Self.changed }
+                    if self.lock.withLock({ self.closed }) { throw Self.ended }
                     try copy.write(contentsOf: piece)
                     offset += UInt64(piece.count)
                     reopened = false
@@ -325,7 +354,7 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
         }
     }
 
-    private static let changed = FileError(.other, "The file was changed on the server while it was read.")
+    private static let changed = FileError(.other, "The file was changed on the server while it was read.", reason: .changedWhileReading)
 
     private func openForReading(_ place: SMBPlace) async throws -> OpenFile {
         try await retrying(place) { connection in
@@ -348,8 +377,9 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
     private func tidy(_ work: @escaping @Sendable () async -> Void) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             let once = Once()
+            let isUpload = Self.isUpload
             Task.detached {
-                await work()
+                await Self.$isUpload.withValue(isUpload) { await work() }
                 once.run { continuation.resume() }
             }
             Task.detached {
@@ -375,33 +405,52 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
         try await outside {
             let exact = try self.place(path)
             try self.checkChangeable(exact)
-            let source = try FileHandle(forReadingFrom: url)
-            defer { try? source.close() }
-            let (place, there) = try await self.find(exact)
-            // Under a name of its own first, beside the place: nobody takes half a file for a whole one, an old one stays until the new one is whole, and what
-            // is cleared away after a failure is certainly ours.
-            let new = place.sibling(SMBName.temporary("part"))
-            guard let there else {
-                try SMBName.checkNew(place.name)
-                guard self.canRename(to: place) else { return try await self.write(source, to: place, isOurs: false, progress: progress) }
-                try await self.write(source, to: new, isOurs: true, progress: progress)
-                try await Task {
-                    do {
-                        try await self.rename(new, to: place)
-                    } catch {
-                        await self.tidy { try? await self.remove(new) }
-                        throw error
-                    }
-                }.value
-                return
+            // a task of its own, which `close` cancels as the caller may
+            let id = UUID()
+            let task = try self.lock.withLock { () -> Task<Void, Error> in
+                guard !self.closed else { throw Self.ended }
+                let task = Task { try await Self.$isUpload.withValue(true) { try await self.upload(url, to: exact, overwrite: overwrite, progress: progress) } }
+                self.uploads[id] = Upload(share: exact.share, task: task)
+                return task
             }
-            guard overwrite, !there.isFolder else { throw FileError(.exists, "\(place.name) is there already.") }
-            guard !there.isWriteProtected else { throw FileError(.denied, "\(place.name) is write-protected.") }
-            guard !there.isLink else { throw FileError(.unsupported, "\(place.name) is a link; it is not replaced.") }
-            try self.checkMovable(to: place)
-            try await self.write(source, to: new, isOurs: true, progress: progress)
-            try await self.replace(place, by: new)
+            defer {
+                let isLast = self.lock.withLock { () -> Bool in
+                    self.uploads[id] = nil
+                    return self.closed && self.uploads.isEmpty
+                }
+                if isLast { self.end() }
+            }
+            try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
         }
+    }
+
+    private func upload(_ url: URL, to exact: SMBPlace, overwrite: Bool, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        let source = try FileHandle(forReadingFrom: url)
+        defer { try? source.close() }
+        let (place, there) = try await find(exact)
+        // Under a name of its own first, beside the place: nobody takes half a file for a whole one, an old one stays until the new one is whole, and what
+        // is cleared away after a failure is certainly ours.
+        let new = place.sibling(SMBName.temporary("part"))
+        guard let there else {
+            try SMBName.checkNew(place.name)
+            guard canRename(to: place) else { return try await write(source, to: place, isOurs: false, progress: progress) }
+            try await write(source, to: new, isOurs: true, progress: progress)
+            try await Task {
+                do {
+                    try await rename(new, to: place)
+                } catch {
+                    await tidy { try? await self.remove(new) }
+                    throw error
+                }
+            }.value
+            return
+        }
+        guard overwrite, !there.isFolder else { throw FileError(.exists, "\(place.name) is there already.", reason: overwrite ? .isFolder : nil) }
+        guard !there.isWriteProtected else { throw FileError(.denied, "\(place.name) is write-protected.") }
+        guard !there.isLink else { throw FileError(.unsupported, "\(place.name) is a link; it is not replaced.", reason: .link) }
+        try checkMovable(to: place)
+        try await write(source, to: new, isOurs: true, progress: progress)
+        try await replace(place, by: new)
     }
 
     /// Writes a new file; whatever goes wrong, half a file does not stay. `isOurs`: the name is one that nobody else uses.
@@ -413,6 +462,10 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
             // made perhaps, only the answer was not waited for
             if isOurs, error is CancellationError || (error as? FileError)?.kind == .network || error is SMBLost {
                 await tidy { try? await self.remove(place) }
+            } else if isOurs, (error as? FileError)?.kind == .exists {
+                // nobody else has this name: made with a first try, whose answer got lost
+                await tidy { try? await self.remove(place) }
+                throw FileError(.network, "The connection to the server broke off.")
             }
             throw error
         }
@@ -443,7 +496,7 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
             let total = offset
             let size = try await file.connection.perform(on: file.link, transfers: 1) { try await $0.session.close(fileId: file.id).endOfFile }
             file.finish()
-            guard size == 0 || size == total else { throw FileError(.other, "The server has \(size) bytes of the file instead of \(total).") }
+            guard size == 0 || size == total else { throw FileError(.other, "The server has \(size) bytes of the file instead of \(total).", reason: .incomplete) }
             if total == 0 { progress(0) }
         } catch {
             if error is SMBLost { file.finish() }
@@ -465,30 +518,53 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
     }
 
     /// Puts `new` in the place of a file: SMBClient renames over nothing, so the old one steps aside first and goes last. At every moment one of the two is
-    /// whole; a cancel does not come between.
+    /// whole; neither a cancel nor `close` comes between. The new one is removed only when the old one is known to be in its place; else both stay, and the
+    /// error names them.
     private func replace(_ place: SMBPlace, by new: SMBPlace) async throws {
+        lock.withLock { replacing += 1 }
+        defer { lock.withLock { replacing -= 1 } }
         try await Task {
             let old = place.sibling(SMBName.temporary("old"))
-            do {
-                try await self.rename(place, to: old)
-            } catch {
+            func notReplaced(_ old: SMBPlace) -> FileError {
+                FileError(.other, "The file could not be replaced. The old one is now called \(old.name), the new one \(new.name).",
+                          reason: .notReplaced(old: old.name, new: new.name))
+            }
+            var stepped = true
+            switch await self.renamed(place, to: old) {
+            case .done: break
+            case .refused(let error) where (error as? FileError)?.kind == .notFound:
+                // somebody else took the old one away: nothing is in the way any more
+                stepped = false
+            case .refused(let error):
                 await self.tidy { try? await self.remove(new) }
                 throw error
+            case .unknown(_, let isStillThere):
+                throw notReplaced(isStillThere == true ? place : old)
             }
-            do {
-                try await self.rename(new, to: place)
-            } catch {
-                do {
-                    try await self.rename(old, to: place)
-                } catch {
-                    throw FileError(.other, "The file could not be replaced. The old one is now called \(old.name), the new one \(new.name).")
+            switch await self.renamed(new, to: place) {
+            case .done: break
+            case .refused(let error), .unknown(let error, _):
+                if stepped, !(await self.renamed(old, to: place)).isDone {
+                    // the new one may have got there after all
+                    guard await self.hasTaken(new, place) else { throw notReplaced(old) }
+                    break
                 }
                 await self.tidy { try? await self.remove(new) }
                 throw error
             }
             // It is replaced; what remains is only space.
-            try? await self.remove(old)
+            if stepped { try? await self.remove(old) }
         }.value
+    }
+
+    /// Whether a file of ours, whose name nobody else knows, is in its place by now.
+    private func hasTaken(_ ours: SMBPlace, _ place: SMBPlace) async -> Bool {
+        do {
+            let isGone = try await look(ours) == nil
+            return try await look(place) != nil && isGone
+        } catch {
+            return false
+        }
     }
 
     // MARK: - changing
@@ -530,7 +606,10 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
     private func delete(_ place: SMBPlace, _ entry: Entry) async throws {
         try Task.checkCancellation()
         if entry.isFolder, !entry.isLink {
-            for child in try await entries(place) {
+            let children = try await entries(place)
+            // A name with a backslash or a colon would be a path to another file: seen before the first one goes.
+            for child in children { try SMBName.check(child.name) }
+            for child in children {
                 do {
                     try await delete(place.child(child.name), child)
                 } catch let error as FileError where error.kind == .notFound {
@@ -540,7 +619,7 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
         }
         try await remove(place)
         // A folder somebody put something into meanwhile stays, and not every server says so.
-        if entry.isFolder, !entry.isLink, try await isStillThere(place) { throw FileError(.other, "The folder \(place.name) is not empty.") }
+        if entry.isFolder, !entry.isLink, try await isStillThere(place) { throw FileError(.other, "The folder \(place.name) is not empty.", reason: .folderNotEmpty) }
     }
 
     /// Deletes one file, one empty folder or a link itself (`openReparsePoint`): the library's own way opens what the link leads to.
@@ -574,25 +653,77 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
             try self.checkChangeable(from)
             try self.checkChangeable(exact)
             guard from.share?.lowercased() == exact.share?.lowercased() else {
-                throw FileError(.unsupported, "Nothing is moved from one share to another.")
+                throw FileError(.unsupported, "Nothing is moved from one share to another.", reason: .betweenShares)
             }
             guard !from.isIdentical(exact) else { return }
             let to = exact.composed
             try SMBName.checkNew(to.name)
             guard !(to.path + "\\").lowercased().hasPrefix((from.path + "\\").lowercased()) || to.parts.count == from.parts.count else {
-                throw FileError(.invalidName, "A folder cannot be moved into itself.")
+                throw FileError(.invalidName, "A folder cannot be moved into itself.", reason: .intoItself)
             }
             guard let there = try await self.look(from) else { throw FileError(.notFound, "\(from.name) is not there.") }
             // Opened to be renamed, a junction would be followed by the server: the folder it leads to would be renamed.
-            guard !there.isLink else { throw FileError(.unsupported, "\(from.name) is a link; it is not renamed or moved.") }
+            guard !there.isLink else { throw FileError(.unsupported, "\(from.name) is a link; it is not renamed or moved.", reason: .link) }
             try self.checkMovable(to: to)
             try await self.rename(from, to: to)
         }
     }
 
+    private enum Renamed {
+        case done
+        /// The server said no, or was never asked: everything is as it was.
+        case refused(Error)
+        /// The answer got lost, and a new connection did not settle it. `isStillThere`: whether the old name was seen last; nil: nobody could look.
+        case unknown(Error, isStillThere: Bool?)
+
+        var isDone: Bool { if case .done = self { return true } else { return false } }
+    }
+
+    private final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var isSet: Bool { lock.withLock { value } }
+        func set() { lock.withLock { value = true } }
+    }
+
     private func rename(_ from: SMBPlace, to: SMBPlace) async throws {
-        try await retrying(from) { connection in
-            try await connection.perform { try await $0.session.move(from: from.path, to: to.path) }
+        switch await renamed(from, to: to) {
+        case .done: return
+        case .refused(let error), .unknown(let error, _): throw error
+        }
+    }
+
+    /// Never repeated blindly: when an answer got lost, the names say whether it was done; when it was not, it goes once more.
+    private func renamed(_ from: SMBPlace, to: SMBPlace) async -> Renamed {
+        var lost = false, reopened = false
+        while true {
+            let asked = Flag()
+            do {
+                try await connection(from.share ?? "").perform {
+                    asked.set()
+                    try await $0.session.move(from: from.path, to: to.path)
+                }
+                return .done
+            } catch {
+                if Task.isCancelled { return .unknown(error, isStillThere: nil) }
+                // (.cancelled: the connection was closed under it)
+                let isSilent = error is SMBLost || [.network, .cancelled].contains((error as? FileError)?.kind)
+                if !lost {
+                    guard isSilent else { return .refused(error) }
+                    if !asked.isSet {
+                        // the old connection was dead before, or there is no new one
+                        guard error is SMBLost, !reopened else { return .refused(error) }
+                        reopened = true
+                        continue
+                    }
+                }
+                guard let isOld = try? await look(from) != nil, let isNew = try? await look(to) != nil else {
+                    return .unknown(error, isStillThere: nil)
+                }
+                if !isOld, isNew { return .done }
+                guard isOld, !lost else { return .unknown(error, isStillThere: isOld) }
+                lost = true
+            }
         }
     }
 
@@ -630,7 +761,7 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
 
     private func connection(_ share: String) throws -> SMBConnection {
         try lock.withLock {
-            guard !closed else { throw Self.ended }
+            guard Self.isUpload ? !isOver : !closed else { throw Self.ended }
             guard let server else { throw Self.notConnected }
             if let known = connections[share.lowercased()] { return known }
             let made = SMBConnection(server: server, share: share)
@@ -662,7 +793,9 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
             return try await work()
         } catch {
             let problem = SMBStatus.outside(error)
-            if !(problem is CancellationError), lock.withLock({ closed }) { throw Self.ended }
+            // where the person's files are now is said whatever else happened
+            if let problem = problem as? FileError, case .notReplaced? = problem.reason { throw problem }
+            if !(problem is CancellationError && Task.isCancelled), lock.withLock({ closed }) { throw Self.ended }
             // cancelled while its connection broke off, or by the end of it
             if Task.isCancelled, (problem as? FileError)?.kind == .network { throw CancellationError() }
             throw problem

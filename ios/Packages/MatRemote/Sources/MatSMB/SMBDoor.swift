@@ -30,9 +30,11 @@ enum SMBDoor {
         return (stream as? NetworkStream)?.remoteAddress ?? host
     }
 
-    static let noSMB = FileError(.other, "There is no file server (SMB) at this port.")
-    static let oldSMB = FileError(.unsupported, "The server does not answer SMB 2. It has only SMB 1, which is unsafe and which MatGate does not speak.")
-    static let newSMB = FileError(.unsupported, "The server demands SMB 3, which MatGate does not speak yet. It has to allow SMB 2.1.")
+    static let noSMB = FileError(.other, "There is no file server (SMB) at this port.", reason: .noFileServer)
+    static let oldSMB = FileError(.unsupported, "The server does not answer SMB 2. It has only SMB 1, which is unsafe and which MatGate does not speak.",
+                                  reason: .onlySMB1)
+    static let newSMB = FileError(.unsupported, "The server demands SMB 3, which MatGate does not speak yet. It has to allow SMB 2.1.",
+                                  reason: .needsSMB3)
 
     /// The answer to the first message ([MS-SMB2] 2.2.4), so far that the library can read it.
     static func check(_ answer: [UInt8]) throws {

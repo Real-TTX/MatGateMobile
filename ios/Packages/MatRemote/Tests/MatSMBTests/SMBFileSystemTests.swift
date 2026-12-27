@@ -530,6 +530,209 @@ final class SMBFileSystemTests: XCTestCase {
         XCTAssertEqual(server.paths.filter { $0.contains(".matgate") }, [])
     }
 
+    // MARK: - an overwrite that breaks off
+
+    /// Answers the rename of this number in its own way (a rename is one set info).
+    private func atRename(_ number: Int, _ action: @escaping () -> FakeSMBServer.Action) {
+        var renames = 0
+        server.on = { seen in
+            guard seen.command == 17 else { return .answer }
+            renames += 1
+            return renames == number ? action() : .answer
+        }
+    }
+
+    private var hidden: [String] { server.paths.filter { $0.contains(".matgate") } }
+
+    func testARenameWhoseAnswerIsLostIsSettled() async throws {
+        var limits = SMBServer.Limits()
+        limits.answer = .milliseconds(500)
+        let files = try await connected("Data", limits)
+        let source = try local(bytes(300_000))
+        // not done, done, and no word at all; at the first and the second rename
+        for number in 1...2 {
+            for action in [FakeSMBServer.Action.drop, .lost, .hang] {
+                server.on = { _ in .answer }
+                server.add("Data\\alt.bin", Data("alt".utf8))
+                atRename(number) { action }
+                try await files.upload(source, to: "/alt.bin", overwrite: true) { _ in }
+                XCTAssertEqual(server.data("Data\\alt.bin"), bytes(300_000), "\(number) \(action)")
+                XCTAssertEqual(hidden, [], "\(number) \(action)")
+            }
+        }
+        for (index, action) in [FakeSMBServer.Action.drop, .lost, .hang].enumerated() {
+            atRename(1) { action }
+            try await files.upload(source, to: "/neu\(index).bin", overwrite: false) { _ in }
+            XCTAssertEqual(server.data("Data\\neu\(index).bin"), bytes(300_000), "\(action)")
+            atRename(1) { action }
+            try await files.move("/neu\(index).bin", to: "/da\(index).bin")
+            atRename(1) { action }
+            try await files.move("/da\(index).bin", to: "/DA\(index).bin")
+            XCTAssertTrue(server.paths.contains("Data\\DA\(index).bin"), "\(action)")
+        }
+        XCTAssertEqual(hidden, [])
+    }
+
+    func testAReplacementNobodyCanEndKeepsAndNamesBothFiles() async throws {
+        let source = try local(Data("neu".utf8))
+        // the server is gone for good: before the first rename, after it, after the second
+        for (number, action) in [(1, FakeSMBServer.Action.drop), (1, .lost), (2, .drop)] {
+            server.on = { _ in .answer }
+            server.add("Data\\alt.bin", Data("alt".utf8))
+            let files = try await connected()
+            var renames = 0
+            server.on = { seen in
+                if renames >= number { return .drop }
+                guard seen.command == 17 else { return .answer }
+                renames += 1
+                return renames == number ? action : .answer
+            }
+            do {
+                try await files.upload(source, to: "/alt.bin", overwrite: true) { _ in }
+                XCTFail("no error")
+            } catch let error as FileError {
+                guard case .notReplaced(let old, let new)? = error.reason else { return XCTFail(error.message) }
+                XCTAssertTrue(error.message.contains(old) && error.message.contains(new))
+                XCTAssertEqual(server.data("Data\\" + new), Data("neu".utf8))
+                let isMoved = server.data("Data\\alt.bin") == nil
+                XCTAssertEqual(server.data("Data\\" + (isMoved ? old : "alt.bin")), Data("alt".utf8))
+            }
+            server.on = { _ in .answer }
+            let again = try await connected()
+            for name in hidden { try await again.delete(RemoteFile(name: "x", path: "/" + name.dropFirst(5), isFolder: false)) }
+        }
+    }
+
+    func testTheOldFileComesBackOverANewConnection() async throws {
+        let files = try await connected()
+        server.add("Data\\alt.bin", Data("alt".utf8))
+        // the new one may not take the place, and the answer to the way back gets lost
+        for action in [FakeSMBServer.Action.drop, .lost] {
+            var renames = 0
+            server.on = { seen in
+                guard seen.command == 17 else { return .answer }
+                renames += 1
+                return renames == 2 ? .status(0xC000_0022) : renames == 3 ? action : .answer
+            }
+            await assertFails(.denied) { try await files.upload(try self.local(Data("neu".utf8)), to: "/alt.bin", overwrite: true) { _ in } }
+            XCTAssertEqual(server.data("Data\\alt.bin"), Data("alt".utf8))
+            XCTAssertEqual(hidden, [])
+        }
+    }
+
+    func testClosingDuringAnUploadLeavesNothing() async throws {
+        server.add("Data\\alt.bin", Data("alt".utf8))
+        let before = server.paths
+        let source = try local(bytes(4 << 20))
+        for (path, hangs) in [("/neu.bin", false), ("/alt.bin", false), ("/neu.bin", true), ("/alt.bin", true)] {
+            server.on = { _ in .answer }
+            let files = try await connected()
+            let begun = expectation(description: "begun")
+            var writes = 0
+            server.on = { seen in
+                guard seen.command == 9 else { return .answer }
+                writes += 1
+                if writes == 2 { begun.fulfill() }
+                if hangs, writes == 2 { return .hang }
+                Thread.sleep(forTimeInterval: 0.05)
+                return .answer
+            }
+            let upload = Task { try await files.upload(source, to: path, overwrite: true) { _ in } }
+            await fulfillment(of: [begun], timeout: 5)
+            files.close()
+            await assertFails(.cancelled) { try await upload.value }
+            XCTAssertEqual(server.paths, before, "\(path) \(hangs)")
+            XCTAssertEqual(server.data("Data\\alt.bin"), Data("alt".utf8))
+            await assertFails(.cancelled) { _ = try await files.list("/") }
+        }
+    }
+
+    func testClosingInTheMiddleOfAReplacementEndsIt() async throws {
+        let source = try local(Data("neu".utf8))
+        for number in 1...2 {
+            for action in [FakeSMBServer.Action.answer, .drop, .lost] {
+                server.on = { _ in .answer }
+                server.add("Data\\alt.bin", Data("alt".utf8))
+                let files = try await connected()
+                atRename(number) {
+                    files.close()
+                    return action
+                }
+                try? await files.upload(source, to: "/alt.bin", overwrite: true) { _ in }
+                XCTAssertEqual(server.data("Data\\alt.bin"), Data("neu".utf8), "\(number) \(action)")
+                XCTAssertEqual(hidden, [], "\(number) \(action)")
+                await assertFails(.cancelled) { _ = try await files.list("/") }
+            }
+        }
+    }
+
+    func testAFullDiskNeverCostsTheOldFile() async throws {
+        let files = try await connected()
+        server.add("Data\\alt.bin", Data("alt".utf8))
+        let source = try local(Data("neu".utf8))
+        // the neighbour is not made; not written; not finished
+        for command in [5, 9, 6] {
+            var isOpen = false, isFull = false
+            server.on = { seen in
+                if seen.command == 5 { isOpen = seen.path.contains(".matgate") }
+                guard isOpen, seen.command == command, !isFull else { return .answer }
+                isFull = true
+                return .status(0xC000_007F)
+            }
+            await assertFails(.full) { try await files.upload(source, to: "/alt.bin", overwrite: true) { _ in } }
+            XCTAssertEqual(server.data("Data\\alt.bin"), Data("alt".utf8), "\(command)")
+            XCTAssertEqual(hidden, [], "\(command)")
+        }
+        // made, but the answer got lost
+        var isLost = false
+        server.on = { seen in
+            guard seen.command == 5, seen.path.contains(".matgate"), !isLost else { return .answer }
+            isLost = true
+            return .lost
+        }
+        await assertFails(.network) { try await files.upload(source, to: "/alt.bin", overwrite: true) { _ in } }
+        XCTAssertEqual(server.data("Data\\alt.bin"), Data("alt".utf8))
+        XCTAssertEqual(hidden, [])
+    }
+
+    func testAnEntryThatIsAPathToAnotherFileIsNotDeleted() async throws {
+        for path in ["Data\\Weg", "Data\\Weg\\sub"] { server.add(path) }
+        for path in ["Data\\bleibt.txt", "Data\\Weg\\a.txt", "Data\\Weg\\sub\\b.txt"] { server.add(path, Data("x".utf8)) }
+        let files = try await connected()
+        let before = server.paths
+        for name in ["..\\bleibt.txt", "sub\\b.txt", "a.txt:strom", "../bleibt.txt"] {
+            server.extraNames = [name]
+            await assertFails(.invalidName) { try await files.delete(RemoteFile(name: "Weg", path: "/Weg", isFolder: true)) }
+            XCTAssertEqual(server.paths, before, name)
+            XCTAssertFalse(server.seen.contains { $0.command == 5 && $0.path.contains(name) }, name)
+        }
+        server.extraNames = []
+        try await files.delete(RemoteFile(name: "Weg", path: "/Weg", isFolder: true))
+        XCTAssertFalse(server.paths.contains("Data\\Weg"))
+    }
+
+    func testTheReasons() async throws {
+        func reason(_ expected: FileError.Reason, line: UInt = #line, _ work: () async throws -> Void) async {
+            do { try await work(); XCTFail("no error", line: line) } catch { XCTAssertEqual((error as? FileError)?.reason, expected, "\(error)", line: line) }
+        }
+        let files = try await connected("")
+        let source = try local(Data())
+        server.add("Data\\Verweis", target: "Data\\Büro")
+        await reason(.betweenShares) { try await files.move("/Data/leer.txt", to: "/Zwei/leer.txt") }
+        await reason(.intoItself) { try await files.move("/Data/Büro", to: "/Data/Büro/Büro") }
+        await reason(.link) { try await files.move("/Data/Verweis", to: "/Data/Anders") }
+        await reason(.isFolder) { try await files.upload(source, to: "/Data/Büro", overwrite: true) { _ in } }
+        await reason(.isFolder) { try await files.download("/Data/Büro", to: self.folder.appendingPathComponent("x")) { _ in } }
+        await reason(.localFile) { try await files.upload(self.folder.appendingPathComponent("fehlt"), to: "/Data/x", overwrite: true) { _ in } }
+        for (kind, expected) in [(FakeSMBServer.Kind.smb1Answer, FileError.Reason.onlySMB1), (.smb3Only, .needsSMB3), (.web, .noFileServer)] {
+            server.kind = kind
+            await reason(expected) { _ = try await self.connected() }
+        }
+        XCTAssertEqual(SMBStatus.error(0xC000_0043).reason, .openElsewhere)
+        XCTAssertEqual(SMBStatus.error(0xC000_0101).reason, .folderNotEmpty)
+        XCTAssertNil(SMBStatus.error(0xC123_4567).reason)
+    }
+
     func testFoldersAndNames() async throws {
         let files = try await connected()
         try await files.createFolder("/Neu")
