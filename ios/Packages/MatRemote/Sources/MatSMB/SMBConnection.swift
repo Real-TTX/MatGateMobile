@@ -26,6 +26,8 @@ final class SMBServer: @unchecked Sendable {
         var idle: Duration = .seconds(20)
         /// … and has this long to say so.
         var echo: Duration = .seconds(4)
+        /// Closed: how long an upload may take to clear away its half file. (A replacement it began is ended, however long that takes.)
+        var closing: Duration = .seconds(8)
     }
 
     init(host: String, port: Int, login: SMBLogin, limits: Limits = Limits()) {
@@ -217,10 +219,10 @@ final class SMBConnection: @unchecked Sendable {
             if status == SMBStatus.accessDenied, !isGuest {
                 // a wrong password is LOGON_FAILURE; this is the server's rule for everybody
                 throw FileError(.unsupported, "The server refuses the session. It probably demands encryption (SMB 3), which MatGate does not speak yet. ("
-                    + SMBStatus.hex(status) + ")")
+                    + SMBStatus.hex(status) + ")", reason: .needsSMB3)
             }
             if status == SMBStatus.notSupported {
-                throw FileError(.unsupported, "The server takes no sign-in with a password (NTLM). (" + SMBStatus.hex(status) + ")")
+                throw FileError(.unsupported, "The server takes no sign-in with a password (NTLM). (" + SMBStatus.hex(status) + ")", reason: .signInMethod)
             }
             let problem = SMBStatus.error(status)
             if problem.kind == .signIn || status == SMBStatus.accessDenied {
@@ -254,7 +256,7 @@ final class SMBConnection: @unchecked Sendable {
     }
 
     private static func encrypted(_ what: String) -> FileError {
-        FileError(.unsupported, "\(what) demands encryption (SMB 3), which MatGate does not speak yet.")
+        FileError(.unsupported, "\(what) demands encryption (SMB 3), which MatGate does not speak yet.", reason: .needsSMB3)
     }
 
     /// The session being signed in, for whoever gives up on it.

@@ -42,7 +42,7 @@ enum SMBShareList {
         }
 
         try await write(bind())
-        guard try await next().kind == 12 else { throw FileError(.denied, "The server does not let the account list its shares.") }
+        guard try await next().kind == 12 else { throw FileError(.denied, "The server does not let the account list its shares.", reason: .shareListDenied) }
         try await write(request(server: server))
         var stub: [UInt8] = []
         while true {
@@ -64,7 +64,8 @@ enum SMBShareList {
     }
 
     private static let garbled = FileError(.other, "The server's list of its shares could not be read.")
-    private static let notAllowed = FileError(.denied, "The server does not let the account list its shares. Name the share in the connection's folder.")
+    private static let notAllowed = FileError(.denied, "The server does not let the account list its shares. Name the share in the connection's folder.",
+                                              reason: .shareListDenied)
 
     // MARK: - the messages
 

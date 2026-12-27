@@ -50,8 +50,16 @@ enum SMBName {
     /// What a part of any path must not have. ":" would open a stream of a file ("a.txt:b"), a backslash is a separator.
     static func check(_ name: String) throws {
         try FilePath.check(name)
-        if let bad = name.first(where: { "<>:\"|?*\\".contains($0) }) {
+        // by scalars: with a combining mark behind it a backslash would be another character, on the wire it stays one
+        if let bad = name.unicodeScalars.first(where: { "<>:\"|?*\\/".unicodeScalars.contains($0) }) {
             throw FileError(.invalidName, "A name on a Windows share cannot have \(bad): \(name)")
+        }
+    }
+
+    /// What a name in a listing must not have, or it would be a path to another file or a stream of one. Whatever else a server lists it may delete.
+    static func checkEntry(_ name: String) throws {
+        if name.isEmpty || name == "." || name == ".." || name.unicodeScalars.contains(where: { "\\/:\0".unicodeScalars.contains($0) }) {
+            throw FileError(.invalidName, "The server lists a name that is none: \(name.debugDescription)")
         }
     }
 

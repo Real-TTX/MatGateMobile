@@ -28,7 +28,9 @@ enum SMBStatus {
 
     /// The NT status codes of a file server ([MS-ERREF] 2.3.1) in the words of `FileError`.
     static func error(_ status: UInt32) -> FileError {
-        func say(_ kind: FileError.Kind, _ words: String) -> FileError { FileError(kind, words + " (" + hex(status) + ")") }
+        func say(_ kind: FileError.Kind, _ words: String, _ reason: FileError.Reason? = nil) -> FileError {
+            FileError(kind, words + " (" + hex(status) + ")", reason: reason)
+        }
         switch status {
         case 0xC000_006D, 0xC000_006A, 0xC000_0064: // LOGON_FAILURE, WRONG_PASSWORD, NO_SUCH_USER
             return say(.signIn, "The server does not accept the user name or the password.")
@@ -54,13 +56,13 @@ enum SMBStatus {
         case 0xC000_0033, 0xC000_0039, 0xC000_003B, 0xC000_0106: // OBJECT_NAME_INVALID, OBJECT_PATH_INVALID, OBJECT_PATH_SYNTAX_BAD, NAME_TOO_LONG
             return say(.invalidName, "The server does not take this name.")
         case 0xC000_0043, 0xC000_0054, 0xC000_0055: // SHARING_VIOLATION, FILE_LOCK_CONFLICT, LOCK_NOT_GRANTED
-            return say(.other, "The file or folder is open in another program.")
-        case 0xC000_0101: return say(.other, "The folder is not empty.") // DIRECTORY_NOT_EMPTY
-        case 0xC000_00BA: return say(.other, "This is a folder, not a file.") // FILE_IS_A_DIRECTORY
+            return say(.other, "The file or folder is open in another program.", .openElsewhere)
+        case 0xC000_0101: return say(.other, "The folder is not empty.", .folderNotEmpty) // DIRECTORY_NOT_EMPTY
+        case 0xC000_00BA: return say(.other, "This is a folder, not a file.", .isFolder) // FILE_IS_A_DIRECTORY
         case 0xC000_0103: return say(.other, "This is a file, not a folder.") // NOT_A_DIRECTORY
         case 0xC000_00D4: return say(.unsupported, "Nothing is moved from one drive to another.") // NOT_SAME_DEVICE
         case stoppedOnSymlink, 0xC000_0257: // …, PATH_NOT_COVERED (a DFS link)
-            return say(.unsupported, "This is a link to another place, which MatGate does not follow.")
+            return say(.unsupported, "This is a link to another place, which MatGate does not follow.", .link)
         case notSupported: return say(.unsupported, "The server does not support that.")
         case 0xC000_0236, 0xC000_00BE, 0xC000_00D0: // CONNECTION_REFUSED, BAD_NETWORK_PATH, REQUEST_NOT_ACCEPTED (too many sessions)
             return say(.network, "The server takes no connection.")
@@ -104,7 +106,8 @@ enum SMBStatus {
             return FileError(error.kind == .network ? .network : .other, error.message)
         default:
             // the file on this device: it is gone, or there is no space left
-            return FileError(.other, error.localizedDescription)
+            let isLocal = [NSCocoaErrorDomain, NSPOSIXErrorDomain].contains((error as NSError).domain)
+            return FileError(.other, error.localizedDescription, reason: isLocal ? .localFile : nil)
         }
     }
 
