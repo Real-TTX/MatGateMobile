@@ -167,8 +167,10 @@ struct BarSlotButton: View {
             EmptyView()
         case .paste:
             // iOS's own button: it hands over the clipboard without the question "Allow paste?" – in the bar's own colours (`pasteSurface`) it looks like the others
-            BarPasteControl { text in
-                model.pasteOrType(text)
+            BarPasteControl(pictures: model.canPastePictures) { providers in
+                Task { @MainActor in
+                    if let word = await model.paste(providers) { bar.say(word) }
+                }
                 used()
             }
             .modifier(BarCell(width: width, shares: shares))
@@ -737,15 +739,17 @@ extension EnvironmentValues {
 }
 
 /// iOS's paste control over the whole place of a bar's button. SwiftUI's `PasteButton` keeps a size of its own, smaller than the place: a finger beside it hit
-/// nothing. Text only; what is no text (a picture) leaves it grey.
+/// nothing. Text, and a picture where the session takes one (`pictures`; until 27.12.2026 text only, a picture copied in another app did nothing here).
 struct BarPasteControl: UIViewRepresentable {
     @Environment(\.pasteSurface) private var surface
     /// Who takes what is pasted itself (a terminal's own view), instead of `pasted`.
     private let receiver: UIView?
-    private let pasted: @MainActor (String) -> Void
+    private let pictures: Bool
+    private let pasted: @MainActor ([NSItemProvider]) -> Void
 
-    init(receiver: UIView? = nil, pasted: @escaping @MainActor (String) -> Void = { _ in }) {
+    init(receiver: UIView? = nil, pictures: Bool = false, pasted: @escaping @MainActor ([NSItemProvider]) -> Void = { _ in }) {
         self.receiver = receiver
+        self.pictures = pictures
         self.pasted = pasted
     }
 
@@ -753,6 +757,7 @@ struct BarPasteControl: UIViewRepresentable {
     func updateUIView(_ view: BarPasteView, context: Context) {
         view.pasted = pasted
         view.surface = surface
+        view.pictures = pictures
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: BarPasteView, context: Context) -> CGSize? {
@@ -761,7 +766,9 @@ struct BarPasteControl: UIViewRepresentable {
 }
 
 final class BarPasteView: UIView {
-    var pasted: @MainActor (String) -> Void = { _ in }
+    var pasted: @MainActor ([NSItemProvider]) -> Void = { _ in }
+    /// A picture is taken too: known only once the session is there.
+    var pictures = false { didSet { if pictures != oldValue { accept(); build() } } }
     var surface: UIColor { didSet { if surface != oldValue { build() } } }
     private var control: UIPasteControl?
     /// Who gets what is pasted: this view (`pasted`), or the terminal itself.
@@ -773,7 +780,7 @@ final class BarPasteView: UIView {
         self.receiver = receiver
         self.identifier = identifier
         super.init(frame: .zero)
-        pasteConfiguration = UIPasteConfiguration(forAccepting: NSString.self)
+        accept()
         // its colours are fixed when it is made: made anew for the other appearance
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: Self, _) in view.build() }
         build()
@@ -781,6 +788,15 @@ final class BarPasteView: UIView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("made in code") }
+
+    private func accept() {
+        let configuration = UIPasteConfiguration(forAccepting: NSString.self)
+        if pictures {
+            configuration.addTypeIdentifiers(forAccepting: UIImage.self)
+            configuration.addAcceptableTypeIdentifiers([UTType.image.identifier])
+        }
+        pasteConfiguration = configuration
+    }
 
     private func build() {
         control?.removeFromSuperview()
@@ -803,21 +819,7 @@ final class BarPasteView: UIView {
     }
 
     override func paste(itemProviders: [NSItemProvider]) {
-        let texts = itemProviders.filter { $0.canLoadObject(ofClass: NSString.self) }
-        let pasted = pasted
-        Task { @MainActor in
-            var all: [String] = []
-            for provider in texts {
-                if let text = await Self.text(of: provider) { all.append(text) }
-            }
-            if !all.isEmpty { pasted(all.joined(separator: "\n")) }
-        }
-    }
-
-    private static func text(of provider: NSItemProvider) async -> String? {
-        await withCheckedContinuation { continuation in
-            _ = provider.loadObject(ofClass: NSString.self) { value, _ in continuation.resume(returning: value as? String) }
-        }
+        pasted(itemProviders)
     }
 }
 
