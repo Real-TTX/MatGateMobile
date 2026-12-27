@@ -178,6 +178,44 @@ struct MatgateAPI: Sendable {
         }
     }
 
+    // MARK: - changing connections (docs/MATGATE.md › 20)
+
+    /// A new connection; the answer is it as Matgate keeps it (nil: it was made, the answer could not be read – the next library has it).
+    func create(_ change: MatgateConnectionChange) async throws -> MatgateConnectionItem? {
+        let answer = try await write("connections", method: "POST", change)
+        return try? JSONDecoder().decode(MatgateConnectionItem.self, from: answer)
+    }
+
+    func update(_ id: UUID, _ change: MatgateConnectionChange) async throws -> MatgateConnectionItem? {
+        let answer = try await write("connections/" + id.uuidString.lowercased(), method: "PUT", change)
+        return try? JSONDecoder().decode(MatgateConnectionItem.self, from: answer)
+    }
+
+    func delete(_ id: UUID) async throws {
+        _ = try await write("connections/" + id.uuidString.lowercased(), method: "DELETE", nil)
+    }
+
+    /// What Matgate does not take is a `MatgateRefusal`.
+    private func write(_ path: String, method: String, _ change: MatgateConnectionChange?) async throws -> Data {
+        let request = client.request(path, method: method, json: try change.map { try MatClient.encoder.encode($0) })
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw MatgateError.unreachable
+        }
+
+        guard let http = response as? HTTPURLResponse else { throw MatgateError.unreachable }
+        switch http.statusCode {
+        case 200..<300: return data
+        case 401: throw MatgateError.signedOut
+        default: throw MatgateRefusal(status: http.statusCode, data: data)
+        }
+    }
+
     /// Signs this device out at Matgate (its device goes there too).
     func logout() async throws {
         _ = try await mapped { try await client.send(client.request("logout", method: "POST")) }

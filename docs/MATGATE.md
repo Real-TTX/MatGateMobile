@@ -924,3 +924,36 @@ page waits for it (`FilesOut`). Closing asks while files are on their way or sti
 (on `MatgateStub`), UI `FilesTests` (`SCREENSHOT_CLASS=FilesTests scripts/mac.sh screenshots`).
 
 Not yet: packing and unpacking archives, copying from one connection to another, editing a text, transfers that go on while the app is closed.
+
+---
+
+## 20. Changing the connections of a Matgate
+
+Owner, 27.12.2026: "auch würde ich gerne von den clients aus - connections editieren und pflegen können also mobile und desktop - und nicht nur die lokalen
+verbindungen". Matgate 0.102.0 takes the changes, 0.103.0 passwords and keys as well.
+
+**The API** (device token): `POST /app/api/connections` (201), `PUT /app/api/connections/{id}` (200), both with the library item as the answer, `DELETE` (204). Body:
+`name`, `protocol`, `host`, `port` (0 = the default), `userName`, `domain`, `folder` ("Labor/Linux"), `notes`, `keyboardLayout`, `ignoreCertificate`, `shared` (only a new
+one), `url`, `rootPath`, `database`; from 0.103.0 `password`, `privateKey`: absent = as it is, `""` = removed, text = set. Refused: `{"error","field"}` – 400 `required`,
+`too_long`, `invalid`, `protocol`, `protocol_fixed`, `credential` (it signs in with stored credentials), `invalid_request`; 403 `forbidden`; 404 `not_found`; 401 signed out.
+The library says what may be done: `user.canCreatePrivate/canCreateShared`, `level` (Edit, Manage), `canDelete`, and that there is a password or key
+(`hasPassword`, `hasPrivateKey`) – never which.
+
+**The app**
+- Only what was changed is sent, so a copy that is not fresh never undoes somebody else's change. The library is read again behind a form that opens; what was
+  not touched follows it.
+- `/health` first, as before every read: neither the token nor a password goes to an address that is no Matgate. An app sends password and key only to
+  0.103.0 and later (`hasConnectionLogin`); before, the form says that the server needs an update and keeps the rest.
+- A password or key goes to the server and nowhere else: not into the keychain, a file or a log, and iOS is not asked to keep it.
+- The answer stands in every list at once; the library is read again behind it, in full (the copy has no revision any more).
+- A connection that is gone already counts as deleted. A 401 signs the account out.
+
+**The form** (`MatgateConnectionForm`): the fields of `ConnectionForm` as far as the server has them, plus databases, a website's address and "Sichtbar für" (only a new one, where both are
+allowed). The kind of an existing one is fixed. With stored credentials the sign-in is only shown. A folder is chosen or typed; it goes with its last connection. Not here:
+stored credentials, rights, tunnels, renaming a server's folder – that is the browser's.
+
+**Ways in**: a long press and a swipe on a server's connection; "+" at the server's title and in its folders; "Speichern auf" in the form of every new
+connection, once a server takes one. Without a server nothing is different.
+
+**Demo and tests**: `DemoMatgate` (DEBUG) takes the changes of `MATGATE_DEMO` in memory. `MatgateChangeTests` (on `MatgateStub`), UI `MatgateEditTests` (iPhone and iPad). Not run
+against a real Matgate 0.103.0 yet.

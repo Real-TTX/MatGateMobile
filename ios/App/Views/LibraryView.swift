@@ -107,7 +107,7 @@ struct LibraryHome: View {
                 // server by server: its connections, then its remote support
                 ForEach(model.servers) { server in
                     if let section = tree.sections.first(where: { $0.account?.id == server.matgate?.id && $0.account != nil }) {
-                        SourceTitle(title: section.title)
+                        SourceTitle(title: section.title, account: section.account?.id)
                         Levels(section: section, tiles: tiles)
                         if let account = section.account { MatgateState(account: account, isEmpty: section.count == 0) }
                     }
@@ -136,16 +136,37 @@ struct LibraryHome: View {
 
     /// Whose connections follow.
     private struct SourceTitle: View {
+        @Environment(AppModel.self) private var model
+        @Environment(LibraryEditor.self) private var editor
         let title: String
+        /// The Matgate they are on; nil: this device.
+        var account: UUID?
 
         var body: some View {
             Section {} header: {
-                Text(verbatim: title)
-                    .font(.title3.bold())
-                    .foregroundStyle(Color.primary)
-                    .textCase(nil)
-                    .headingInsets()
-                    .accessibilityAddTraits(.isHeader)
+                HStack {
+                    Text(verbatim: title)
+                        .font(.title3.bold())
+                        .foregroundStyle(Color.primary)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    if let account, model.canCreate(on: account) {
+                        Button {
+                            editor.open(.init(account: account))
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(MatTheme.gateText)
+                                .frame(width: 44, height: 32, alignment: .trailing)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(Text("New connection"))
+                        .accessibilityIdentifier("matgate.add")
+                    }
+                }
+                .textCase(nil)
+                .headingInsets()
             }
         }
     }
@@ -247,6 +268,15 @@ struct LibraryHome: View {
                         Divider()
                         Button("Rename folder", systemImage: "pencil") { editor.rename(folder) }
                         Button("Delete folder", systemImage: "trash", role: .destructive) { editor.deleteFolder = folder }
+                    } label: {
+                        label
+                    } primaryAction: {
+                        toggle()
+                    }
+                    .menuStyle(.button)
+                } else if case .matgate(let account, let path) = scope, model.canCreate(on: account) {
+                    Menu {
+                        Button("New connection", systemImage: "desktopcomputer") { editor.open(.init(account: account, path: path)) }
                     } label: {
                         label
                     } primaryAction: {
@@ -402,6 +432,12 @@ struct ScopeView: View {
             ToolbarItem(placement: .primaryAction) {
                 ViewSwitch(tiles: $tiles)
             }
+            if case .matgate(let account, let path) = scope, model.canCreate(on: account) {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("New connection", systemImage: "plus") { editor.open(.init(account: account, path: path)) }
+                        .accessibilityIdentifier("add")
+                }
+            }
             if case .own(let folderID) = scope {
                 ToolbarItem(placement: .primaryAction) {
                     AddMenu(folderID: folderID)
@@ -424,7 +460,9 @@ struct ScopeView: View {
         }
         switch scope {
         case .own: return String(localized: "On this device")
-        case .matgate(let account, _): return model.accounts.first { $0.id == account }?.name ?? "MatGate"
+        case .matgate(let account, let path):
+            // (a folder of a Matgate goes with its last connection)
+            return path.split(separator: "/").last.map(String.init) ?? model.accounts.first { $0.id == account }?.name ?? "MatGate"
         }
     }
 }
@@ -597,6 +635,21 @@ struct ConnectionRow: View {
                     Label("Edit", systemImage: "pencil")
                 }
             }
+            if let server = entry.deletesOnServer {
+                Button {
+                    editor.deleteOnServer = server
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .tint(.red)
+            }
+            if let server = entry.editsOnServer {
+                Button {
+                    editor.open(server)
+                } label: {
+                    Label("Edit", systemImage: "pencil")
+                }
+            }
         }
         .swipeActions(edge: .leading) {
             if let connection = entry.local {
@@ -716,6 +769,13 @@ struct ConnectionMenu: View {
             }
             Divider()
             Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteConnection = connection }
+        }
+        if let server = entry.editsOnServer {
+            Button("Edit", systemImage: "pencil") { editor.open(server) }
+        }
+        if let server = entry.deletesOnServer {
+            Divider()
+            Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteOnServer = server }
         }
     }
 }

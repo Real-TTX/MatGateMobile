@@ -38,6 +38,14 @@ struct MatgateAccount: Codable, Identifiable, Hashable, Sendable {
         return Self.version(lastVersion, isAtLeast: [0, 102, 0])
     }
 
+    /// Matgate takes the password and the key of a connection from an app ("connectionLogin" of its features, Matgate 0.103.0; docs/MATGATE.md › 20).
+    var hasConnectionLogin: Bool {
+        #if DEBUG
+        if id == Self.demoWithData { return true }
+        #endif
+        return Self.version(lastVersion, isAtLeast: [0, 103, 0])
+    }
+
     #if DEBUG
     /// The demo's invented Matgate (`MATGATE_DEMO`): its database, website and files open with invented answers.
     nonisolated(unsafe) static var demoWithData: UUID?
@@ -78,7 +86,7 @@ struct MatgateAccount: Codable, Identifiable, Hashable, Sendable {
 }
 
 /// The library of a Matgate account as Matgate's app API gives it (`GET /app/api/library`, ThixGate's `MatgateLibrary`): the connections the person
-/// may work in, with their folders – never a password. Read-only here.
+/// may work in, with their folders – never a password.
 struct MatgateLibrary: Codable, Hashable, Sendable {
     var revision = ""
     var user = MatgateLibraryUser()
@@ -107,6 +115,9 @@ struct MatgateLibraryUser: Codable, Hashable, Sendable {
     var displayName = ""
     var canCreatePrivate = false
     var canCreateShared = false
+
+    /// A new connection may be kept there.
+    var canCreate: Bool { canCreatePrivate || canCreateShared }
 
     init() {}
 
@@ -161,6 +172,10 @@ struct MatgateConnectionItem: Codable, Hashable, Identifiable, Sendable {
     var ignoreCertificate = true
     /// Matgate has a password or key for it – which stays in Matgate.
     var hasStoredLogin = false
+    /// The connection has a password or a key of its own (Matgate 0.103.0) – that it is there is all Matgate ever says.
+    var hasPassword = false
+    var hasPrivateKey = false
+    /// The stored credentials it signs in with, which are managed in Matgate; empty: its own sign-in.
     var credentialName = ""
     var isPrivate = false
     var url = ""
@@ -202,6 +217,8 @@ struct MatgateConnectionItem: Codable, Hashable, Identifiable, Sendable {
         keyboardLayout = try c.decodeIfPresent(String.self, forKey: .keyboardLayout) ?? ""
         ignoreCertificate = try c.decodeIfPresent(Bool.self, forKey: .ignoreCertificate) ?? true
         hasStoredLogin = try c.decodeIfPresent(Bool.self, forKey: .hasStoredLogin) ?? false
+        hasPassword = try c.decodeIfPresent(Bool.self, forKey: .hasPassword) ?? false
+        hasPrivateKey = try c.decodeIfPresent(Bool.self, forKey: .hasPrivateKey) ?? false
         credentialName = try c.decodeIfPresent(String.self, forKey: .credentialName) ?? ""
         isPrivate = try c.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
         url = try c.decodeIfPresent(String.self, forKey: .url) ?? ""
@@ -211,7 +228,7 @@ struct MatgateConnectionItem: Codable, Hashable, Identifiable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, name, protocolName = "protocol", host, port, userName, domain, folder, notes, level, canDelete, keyboardLayout, ignoreCertificate,
-             hasStoredLogin, credentialName, isPrivate, url, rootPath, database
+             hasStoredLogin, hasPassword, hasPrivateKey, credentialName, isPrivate, url, rootPath, database
     }
 
     /// The protocol of Matgate's name; nil: one ThixGate does not know either (ThixGate's `ProtocolKind`).
@@ -222,6 +239,9 @@ struct MatgateConnectionItem: Codable, Hashable, Identifiable, Sendable {
 
     /// Only to watch: opens as a session on Matgate, which passes no key and no pointer on.
     var isWatchOnly: Bool { level == "ReadOnly" }
+
+    /// The person may change it.
+    var canEdit: Bool { level == "Edit" || level == "Manage" }
 }
 
 /// The Matgate accounts of this device (`accounts.json`), their tokens (keychain) and the copies of their libraries (`matgate/<id>.json`, the bytes as
@@ -437,6 +457,59 @@ actor MatgateAccounts {
         }
         try put(account)
         return library
+    }
+
+    // MARK: - changing connections (docs/MATGATE.md › 20)
+
+    /// Makes (`id` nil) or changes a connection on its Matgate; the copy has it at once, the next read brings the library.
+    func save(_ change: MatgateConnectionChange, as id: UUID?, on account: UUID) async throws {
+        let item = try await writing(account) { api -> MatgateConnectionItem? in
+            if let id { return try await api.update(id, change) }
+            return try await api.create(change)
+        }
+        if let item { put(item, on: account) }
+    }
+
+    /// Deletes a connection on its Matgate; one that is gone already is no error.
+    func delete(_ id: UUID, on account: UUID) async throws {
+        try await writing(account) { api in
+            do {
+                try await api.delete(id)
+            } catch let refusal as MatgateRefusal where refusal.code == "not_found" {}
+        }
+        drop(id, on: account)
+    }
+
+    /// As every read: only an address that answers as a Matgate gets the token – and what was typed. A 401 signs the account out here.
+    private func writing<T: Sendable>(_ id: UUID, _ call: @Sendable (MatgateAPI) async throws -> T) async throws -> T {
+        guard let api = api(id), let token = api.token else { throw MatgateError.signedOut }
+        _ = try await api.health()
+        do {
+            return try await call(api)
+        } catch MatgateError.signedOut {
+            // signed in again meanwhile: the new token stays
+            if self.token(id) == token { forgetSignIn(id) }
+            throw MatgateError.signedOut
+        }
+    }
+
+    /// A connection as its Matgate just gave it, into the copy in memory. Without its revision: the next read brings the whole library, never a 304.
+    func put(_ item: MatgateConnectionItem, on account: UUID) {
+        guard var library = library(account) else { return }
+        if let index = library.connections.firstIndex(where: { $0.id == item.id }) {
+            library.connections[index] = item
+        } else {
+            library.connections.append(item)
+        }
+        library.revision = ""
+        libraries[account] = library
+    }
+
+    func drop(_ item: UUID, on account: UUID) {
+        guard var library = library(account) else { return }
+        library.connections.removeAll { $0.id == item }
+        library.revision = ""
+        libraries[account] = library
     }
 
     /// Signs this device out: tells Matgate (best effort – not reachable, the device stays listed there until it is removed) and forgets token and

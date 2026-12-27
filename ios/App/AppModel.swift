@@ -325,6 +325,57 @@ final class AppModel {
         await reloadAccounts()
     }
 
+    // MARK: - the connections of a Matgate (docs/MATGATE.md › 20)
+
+    /// Whether the person may keep a new connection on this Matgate.
+    func canCreate(on account: UUID) -> Bool {
+        accounts.first { $0.id == account }?.isSignedIn == true && matgateLibraries[account]?.user.canCreate == true
+    }
+
+    /// The Matgates a new connection may be kept on, by name.
+    var creatable: [MatgateAccount] {
+        accounts.filter { canCreate(on: $0.id) }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// Makes (`id` nil) or changes a connection of a Matgate. Every list has it when this returns; the library is read again behind it.
+    func save(_ change: MatgateConnectionChange, as id: UUID?, on account: UUID) async throws {
+        try await changing(account) {
+            #if DEBUG
+            if account == DebugHooks.demoAccountID {
+                return await accountStore.put(try DemoMatgate.save(change, as: id, in: matgateLibraries[account] ?? MatgateLibrary()), on: account)
+            }
+            #endif
+            try await accountStore.save(change, as: id, on: account)
+        }
+    }
+
+    /// Deletes a connection of a Matgate – for everybody who uses it.
+    func delete(_ item: MatgateConnectionItem, on account: UUID) async throws {
+        try await changing(account) {
+            #if DEBUG
+            if account == DebugHooks.demoAccountID { return await accountStore.drop(item.id, on: account) }
+            #endif
+            try await accountStore.delete(item.id, on: account)
+        }
+    }
+
+    private func changing(_ account: UUID, _ change: () async throws -> Void) async throws {
+        // also refused or broken off: only the library says what the server has now
+        defer {
+            Task {
+                while refreshing.contains(account) { try? await Task.sleep(nanoseconds: 100_000_000) }
+                if accounts.first(where: { $0.id == account })?.isSignedIn == true { await refresh(account) }
+            }
+        }
+        do {
+            try await change()
+        } catch {
+            await reloadAccounts()
+            throw error
+        }
+        await reloadAccounts()
+    }
+
     /// The libraries of every signed-in Matgate: at the start, on returning to the app (at most once a minute), pulled to refresh (`force`) and
     /// every 5 minutes while the app is in front.
     func refreshAll(force: Bool = false) async {
