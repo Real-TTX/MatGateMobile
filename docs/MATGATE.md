@@ -867,12 +867,11 @@ server's words), `FilePath`. Paths are virtual: "/" is the root of the connectio
 Everything is streamed from and to files; a dropped connection is opened again by the engine once, without asking.
 
 **The engines** (`Packages/MatRemote`): `MatSSH.SFTPFileSystem` over the terminal's sign-in, `MatFiles.FTPFileSystem` and `WebDAVFileSystem`, `MatSMB.SMBFileSystem`
-(SMBClient, MIT, its own product). `Session/Files/FileSystems.swift` picks one by the kind of the connection.
+(our own SMB, its own product). `Session/Files/FileSystems.swift` picks one by the kind of the connection.
 
 - **SFTP**: our own version 3 client (up to 64 blocks of 32 KB on their way); an empty start folder is the home folder. An overwrite goes to a neighbour
   `.matgate-….part` and is swapped in; only a folder that takes no new names has the file written in place. A link is deleted itself, never what it leads to.
-- **SMB** 2.0.2 and 2.1 through SMBClient at its lowest level (its helpers follow links, never time out, trust every answer): signed at most, never encrypted – a server that
-  demands SMB 3 or encryption is refused in words. No share in the connection = "/" lists the shares. An overwrite puts the old file aside (`.matgate-….old`) and back when it fails.
+- **SMB** 2.0.2, 2.1, 3.0, 3.0.2 and 3.1.1, our own from [MS-SMB2] (below), never SMB 1. No share in the connection = "/" lists the shares. An overwrite puts the old file aside (`.matgate-….old`) and back when it fails.
 - **FTP**: EPSV/PASV, MLSD or LIST, AUTH TLS whenever offered and never back to plain. TLS is Secure Transport (1.2), only here: servers want the control connection's session
   resumed on the data connections, and Network.framework never did (tried with 1.2 and 1.3). No implicit FTPS (990).
 - **WebDAV**: URLSession; Basic and Digest are signed by us (URLSession sent an upload's body unsigned first), NTLM by the system. No password goes to another host on a redirect.
@@ -880,6 +879,21 @@ Everything is streamed from and to files; a dropped connection is opened again b
   name (nas.fritz.box) the app says so. Only `NSAllowsArbitraryLoads` INSTEAD of that key would lift it (with both keys it is ignored) – for the whole app, and Apple asks why.
 - An overwrite over FTP and WebDAV writes straight over the file: broken off, the old content may be gone. An overwrite over SFTP or SMB that can be neither finished nor
   taken back leaves both files and names them (`FileError.Reason.notReplaced`).
+- **SMB 3** (27.12.2026): until then the package SMBClient (MIT) did SMB 2; it has no SMB 3, its `Session` builds, signs and sends a message in one private piece, and it reads
+  answers without looking at their length. Nothing could be put in between, so `MatSMB` has its own lowest level and the package is gone: `SMBSession` (messages, credits, the
+  share), `SMBDoor` (the negotiation), `SMBProtection` (keys, signatures, encryption), `SMBCrypto` (CMAC and CCM on the system's AES; the rest is CryptoKit). NTLMv2 is MatRDP's.
+  - *Encrypted whenever the server can*, also where it does not ask (3.0/3.0.2: AES-128-CCM; 3.1.1 in this order: AES-128-GCM, 256-GCM, 128-CCM, 256-CCM), else signed (AES-GMAC,
+    AES-CMAC, HMAC-SHA256). SMB 2 is signed where the server demands it. "Unverschlüsselt" stands over the files only with SMB 2, a server without encryption, and guests.
+  - An answer that is not encrypted or signed as agreed, or was changed, ends the connection (`FileError.Reason.notGenuine`), never a second try by itself. Only "I forgot your
+    session" may come without: a new connection signs in again. 3.1.1 proves its negotiation with the hash over it; below, FSCTL_VALIDATE_NEGOTIATE_INFO asks after every tree
+    connect, signed, also when SMB 2.1 was agreed (a server without SMB 3 may say it does not know the question, but signed). A guest has no key: neither signed nor encrypted,
+    refused where encryption is demanded, and never taken for the sign-in of somebody who gave a name and a password.
+  - Speed, a Mac mini and a Samba without fast GCM, 130 MB: 2.1 bare 237 MB/s, signed 130, AES-128-GCM 120, AES-128-CCM 150 – the server's processor; the Mac encrypts 50 MB with
+    GCM in 0.02 s. More than Wi-Fi brings, so nothing is switched off for it.
+  - Not there: Kerberos, several connections per session (multichannel), compression, leases, SMB over QUIC, DFS.
+  - Tests: `SMB3CryptoTests` (RFC 4493, RFC 3610, Microsoft's published examples, every bit flipped), `SMB3SessionTests` (`FakeSMBServer` in every version, somebody in between).
+    Live: `scripts/test-samba.sh` starts Sambas on 14860–14878, one per set of rules; `MATGATE_LIVE_SMB3=<host>` for `LiveSMB3Tests`, `MATGATE_LIVE_SMB_PORT` for the
+    whole `LiveSMBTests` over one of them. Tried with Samba 4.23 and 4.12.
 - Live tests: `MATGATE_LIVE_FILES=<host> MATGATE_LIVE_FILES_PASSWORD=… scripts/mac-package.sh MatRemote test --filter 'MatFilesTests|MatSMBTests|MatSSHTests'` against throwaway
   servers (user demo): SFTP 14861 (OpenSSH, /data), FTP 14862 and FTPS 14863 (vsftpd, session reuse required), SMB 14864 (Samba, signing mandatory, shares "Data" and "Zweite
   Freigabe"), WebDAV 14865 (Digest), 14866 (https, self-signed, Basic), 14867 (Basic). Removed after 27.12.2026. Never tried: a real Windows server, NAS, IIS, Nextcloud.

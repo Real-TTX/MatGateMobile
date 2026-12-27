@@ -1,21 +1,18 @@
 import Foundation
 import MatFiles
 import MatRemoteCore
-import SMBClient
 
-/// The files of a Windows computer, a NAS or a Samba (SMB 2.0.2 and 2.1, NTLMv2, signed where the server asks for it) on the package SMBClient –
-/// Matgate's `Mat.Remote/Files/RemoteFiles.cs` is the reference of behaviour (docs/MATGATE.md › 19).
+/// The files of a Windows computer, a NAS or a Samba over our own SMB 2.0.2 to 3.1.1 (`SMBSession`; NTLMv2, encrypted whenever the server can) – Matgate's `Mat.Remote/Files/RemoteFiles.cs` is the reference of behaviour (docs/MATGATE.md › 19).
 ///
 /// `FileTarget.rootPath` "" = "/" lists the shares, "share" or "share/folder" is the root itself; below a list of shares the first part of a path is the
-/// share. The library is used at its lowest level (`Session`): its helpers open files so that nobody else may have them open, follow links when
-/// they delete, and hold a transfer in pieces of 8 MB; it knows no time limits and no cancelling (`SMBConnection`), and what it reads it does not check
-/// (`SMBDoor`, `SMBShareList`).
+/// share. `SMBConnection` has the time limits and the cancelling, `SMBShareList` the shares.
 public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
     /// The share of the services, over which the server lists its shares.
     static let pipes = "IPC$"
 
     private let target: FileTarget
     private let limits: SMBServer.Limits
+    private let offer: SMBOffer
     private let lock = NSLock()
     private var host: FileHost?
     private var root: SMBRoot?
@@ -35,14 +32,21 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
 
     public convenience init(target: FileTarget) { self.init(target: target, limits: SMBServer.Limits()) }
 
-    init(target: FileTarget, limits: SMBServer.Limits) {
+    init(target: FileTarget, limits: SMBServer.Limits, offer: SMBOffer = SMBOffer()) {
         self.target = target
         self.limits = limits
+        self.offer = offer
     }
 
-    /// Signed at most, never encrypted: that begins with SMB 3. (The password itself does not go over the line: NTLM.)
+    /// Encrypted from SMB 3 on; not a guest's session and not SMB 2. (The password itself never goes over the line: NTLM.)
     public var capabilities: FileCapabilities {
-        FileCapabilities(readOnly: false, unencrypted: true, rootIsFixed: lock.withLock { root }.map { $0.share == nil } ?? isRootOfShares)
+        FileCapabilities(readOnly: false, unencrypted: !isEncrypted, rootIsFixed: lock.withLock { root }.map { $0.share == nil } ?? isRootOfShares)
+    }
+
+    /// Every connection so far.
+    private var isEncrypted: Bool {
+        let known = lock.withLock { Array(connections.values) }.compactMap(\.isEncrypted)
+        return !known.isEmpty && !known.contains(false)
     }
 
     private var isRootOfShares: Bool { (try? SMBRoot(target.rootPath, host: target.host))?.share == nil }
@@ -152,7 +156,7 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
                 refused = nil
                 continue
             }
-            let server = SMBServer(host: name, port: target.effectivePort, login: login, limits: limits)
+            let server = SMBServer(host: name, port: target.effectivePort, login: login, limits: limits, offer: offer)
             let connection = SMBConnection(server: server, share: share)
             do {
                 try lock.withLock {
@@ -220,10 +224,10 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
         try await retrying(place) { connection in
             try await connection.perform(within: self.limits.list) { link in
                 do {
-                    return try await link.session.queryDirectory(path: place.path, pattern: "*")
-                        .filter { $0.fileName != "." && $0.fileName != ".." && !$0.fileName.isEmpty }
-                        .map { Entry(name: $0.fileName, attributes: $0.fileAttributes.rawValue, size: $0.endOfFile, written: $0.lastWriteTime) }
-                } catch let error as ErrorResponse where error.header.status == SMBStatus.noSuchFile {
+                    return try await link.session.list(path: place.path)
+                        .filter { $0.name != "." && $0.name != ".." && !$0.name.isEmpty }
+                        .map { Entry(name: $0.name, attributes: $0.attributes, size: $0.size, written: $0.written) }
+                } catch let error as SMBFailure where error.status == SMBStatus.noSuchFile {
                     return [] // the root of a drive with nothing in it, where not even "." is
                 }
             }
@@ -237,14 +241,14 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
                 let session = link.session
                 let pipe = try await session.create(desiredAccess: [.readData, .writeData, .appendData, .readAttributes], fileAttributes: [.normal],
                                                     shareAccess: [.read, .write], createDisposition: .open, createOptions: [.nonDirectoryFile],
-                                                    name: "srvsvc").fileId
+                                                    name: "srvsvc").id
                 do {
-                    let found = try await SMBShareList.ask(server: server.host, write: { try await session.write(data: $0, fileId: pipe, offset: 0) },
-                                                           read: { try await session.read(fileId: pipe, offset: 0, length: 65536).buffer })
-                    _ = try? await session.close(fileId: pipe)
+                    let found = try await SMBShareList.ask(server: server.host, write: { try await session.write(data: $0, fileID: pipe, offset: 0) },
+                                                           read: { try await session.read(fileID: pipe, offset: 0, length: 65536) })
+                    _ = try? await session.close(fileID: pipe)
                     return found.filter(\.isDisk)
                 } catch {
-                    if !(SMBStatus.read(error) is SMBLost) { _ = try? await session.close(fileId: pipe) }
+                    if !(SMBStatus.read(error) is SMBLost) { _ = try? await session.close(fileID: pipe) }
                     throw error
                 }
             }
@@ -258,9 +262,9 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
                 do {
                     let found = try await link.session.create(desiredAccess: [.readAttributes], fileAttributes: [], shareAccess: Self.everyone,
                                                               createDisposition: .open, createOptions: [.openReparsePoint], name: place.path)
-                    _ = try await link.session.close(fileId: found.fileId)
-                    return Entry(name: place.name, attributes: found.fileAttributes.rawValue, size: found.endOfFile, written: found.lastWriteTime)
-                } catch let error as ErrorResponse where error.header.status == SMBStatus.nameNotFound || error.header.status == SMBStatus.noSuchFile {
+                    _ = try await link.session.close(fileID: found.id)
+                    return Entry(name: place.name, attributes: found.attributes, size: found.size, written: found.written)
+                } catch let error as SMBFailure where error.status == SMBStatus.nameNotFound || error.status == SMBStatus.noSuchFile {
                     return nil
                 }
             }
@@ -268,7 +272,7 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
     }
 
     /// Others may read, write and delete what is open here (an Explorer that shows a folder has it open).
-    private static let everyone: Create.ShareAccess = [.read, .write, .delete]
+    private static let everyone: SMBSharing = [.read, .write, .delete]
 
     // MARK: - transfers
 
@@ -276,12 +280,12 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
     private final class OpenFile: @unchecked Sendable {
         let connection: SMBConnection
         let link: SMBConnection.Link
-        let id: Data
+        let id: [UInt8]
         let entry: Entry
         private let lock = NSLock()
         private var isDone = false
 
-        init(connection: SMBConnection, link: SMBConnection.Link, id: Data, entry: Entry) {
+        init(connection: SMBConnection, link: SMBConnection.Link, id: [UInt8], entry: Entry) {
             self.connection = connection; self.link = link; self.id = id; self.entry = entry
             connection.count(1, on: link)
         }
@@ -301,12 +305,11 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
         deinit {
             guard finish() else { return }
             let connection = connection, link = link, id = id
-            Task.detached { _ = try? await connection.perform(on: link) { try await $0.session.close(fileId: id) } }
+            Task.detached { _ = try? await connection.perform(on: link) { try await $0.session.close(fileID: id) } }
         }
     }
 
-    /// How much goes at once: little at first, more while the line is fast – up to 1 MB, and never so much that a cancel or another request waits long. (The
-    /// library would take what the server allows, 8 MB, for which it may not even have the credits yet.)
+    /// How much goes at once: little at first, more while the line is fast – up to 1 MB, and never so much that a cancel or another request waits long.
     struct Pace {
         private(set) var size = 128 << 10
 
@@ -331,12 +334,12 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
                 let size = UInt64(file.entry.size)
                 var reopened = false
                 while offset < size {
-                    let from = offset, length = UInt32(min(UInt64(pace.size), size - offset)), open = file
+                    let from = offset, length = Int(min(UInt64(pace.size), size - offset)), open = file
                     let start = ContinuousClock.now
                     let piece: Data
                     do {
                         piece = try await open.connection.perform(on: open.link, transfers: 1) {
-                            try await $0.session.read(fileId: open.id, offset: from, length: length).buffer
+                            try await $0.session.read(fileID: open.id, offset: from, length: length)
                         }
                     } catch let error as SMBLost {
                         // once more over a new connection, where it stopped, when it is still the same file
@@ -376,8 +379,8 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
             try await connection.perform { link in
                 let found = try await link.session.create(desiredAccess: [.readData, .readAttributes], fileAttributes: [], shareAccess: Self.everyone,
                                                           createDisposition: .open, createOptions: [.nonDirectoryFile, .sequentialOnly], name: place.path)
-                return OpenFile(connection: connection, link: link, id: found.fileId,
-                                entry: Entry(name: place.name, attributes: found.fileAttributes.rawValue, size: found.endOfFile, written: found.lastWriteTime))
+                return OpenFile(connection: connection, link: link, id: found.id,
+                                entry: Entry(name: place.name, attributes: found.attributes, size: found.size, written: found.written))
             }
         }
     }
@@ -385,7 +388,7 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
     /// Closes a file whatever became of the task, waiting only a moment: the server closes it with the connection at the latest.
     private func close(_ file: OpenFile) async {
         guard file.finish() else { return }
-        await tidy { _ = try? await file.connection.perform(on: file.link) { try await $0.session.close(fileId: file.id) } }
+        await tidy { _ = try? await file.connection.perform(on: file.link) { try await $0.session.close(fileID: file.id) } }
     }
 
     /// Work after a transfer that goes on when its task was cancelled; waited for three seconds at most.
@@ -487,13 +490,13 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
             try Task.checkCancellation()
             while true {
                 let most = file.link.session.maxWriteSize
-                guard let piece = try source.read(upToCount: min(pace.size, Int(max(most, 4096)))), !piece.isEmpty else { break }
+                guard let piece = try source.read(upToCount: min(pace.size, max(most, 4096))), !piece.isEmpty else { break }
                 let start = ContinuousClock.now
                 var sent = 0
                 while sent < piece.count {
                     let from = offset, rest = sent == 0 ? piece : Data(piece.dropFirst(sent))
                     let count = try await file.connection.perform(on: file.link, transfers: 1) {
-                        Int(try await $0.session.write(data: rest, fileId: file.id, offset: from).count)
+                        try await $0.session.write(data: rest, fileID: file.id, offset: from)
                     }
                     guard count > 0, count <= rest.count else { throw FileError(.other, "The server did not write the file.") }
                     sent += count
@@ -505,7 +508,7 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
             }
             // What the server could not store it may say only now, so this is waited for.
             let total = offset
-            let size = try await file.connection.perform(on: file.link, transfers: 1) { try await $0.session.close(fileId: file.id).endOfFile }
+            let size = try await file.connection.perform(on: file.link, transfers: 1) { try await $0.session.close(fileID: file.id) }
             file.finish()
             guard size == 0 || size == total else { throw FileError(.other, "The server has \(size) bytes of the file instead of \(total).", reason: .incomplete) }
             if total == 0 { progress(0) }
@@ -523,12 +526,12 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
                 let made = try await link.session.create(desiredAccess: [.writeData, .appendData, .readAttributes, .writeAttributes], fileAttributes: [.normal],
                                                          shareAccess: Self.everyone, createDisposition: .create, createOptions: [.nonDirectoryFile],
                                                          name: place.path)
-                return OpenFile(connection: connection, link: link, id: made.fileId, entry: Entry(name: place.name, attributes: 0, size: 0, written: 0))
+                return OpenFile(connection: connection, link: link, id: made.id, entry: Entry(name: place.name, attributes: 0, size: 0, written: 0))
             }
         }
     }
 
-    /// Puts `new` in the place of a file: SMBClient renames over nothing, so the old one steps aside first and goes last. At every moment one of the two is
+    /// Puts `new` in the place of a file: SMB renames over nothing here, so the old one steps aside first and goes last. At every moment one of the two is
     /// whole; neither a cancel nor `close` comes between. The new one is removed only when the old one is known to be in its place; else both stay, and the
     /// error names them.
     private func replace(_ place: SMBPlace, by new: SMBPlace) async throws {
@@ -595,7 +598,7 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
                         let made = try await link.session.create(desiredAccess: [.readAttributes], fileAttributes: [.directory],
                                                                  shareAccess: Self.everyone, createDisposition: .create,
                                                                  createOptions: [.directoryFile], name: place.path)
-                        _ = try? await link.session.close(fileId: made.fileId)
+                        _ = try? await link.session.close(fileID: made.id)
                     }
                 }
             } catch let error as FileError where error.kind == .exists && tries > 1 {
@@ -633,7 +636,7 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
         if entry.isFolder, !entry.isLink, try await isStillThere(place) { throw FileError(.other, "The folder \(place.name) is not empty.", reason: .folderNotEmpty) }
     }
 
-    /// Deletes one file, one empty folder or a link itself (`openReparsePoint`): the library's own way opens what the link leads to.
+    /// Deletes one file, one empty folder or a link itself (`openReparsePoint`), never what the link leads to.
     private func remove(_ place: SMBPlace) async throws {
         var tries = 0
         do {
@@ -642,7 +645,7 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
                 try await connection.perform { link in
                     let found = try await link.session.create(desiredAccess: [.delete, .readAttributes], fileAttributes: [], shareAccess: Self.everyone,
                                                               createDisposition: .open, createOptions: [.openReparsePoint, .deleteOnClose], name: place.path)
-                    try await link.session.close(fileId: found.fileId)
+                    try await link.session.close(fileID: found.id)
                 }
             }
         } catch let error as FileError where error.kind == .notFound && tries > 1 {
@@ -738,7 +741,7 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
         }
     }
 
-    /// The library writes the whole new path in composed form, also the folders: one that the server has in the other form ("u" and two dots) it would miss.
+    /// `SMBSession.move` writes the whole new path in composed form, also the folders: one that the server has in the other form ("u" and two dots) it would miss.
     private func canRename(to place: SMBPlace) -> Bool {
         let folder = place.parts.dropLast().joined(separator: "\\")
         return folder.utf16.elementsEqual(folder.precomposedStringWithCanonicalMapping.utf16)

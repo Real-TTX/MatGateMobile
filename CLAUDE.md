@@ -186,7 +186,8 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   contract `MatFiles.RemoteFileSystem` (its comments are requirements). `FilesModel` (the connection with the sessions' sheets and known hosts, folders, names that are
   taken) and `FileTransfers` (the queue, one at a time; every file that comes or goes is one, also a copy) do the work, the pages only show it;
   `FilesPages` holds the sheets, questions and pickers, which stand once at the stack, not at a row. New work on a file goes through `enqueue`, never past the
-  queue; files on this device only below `FileTemp`. Errors are said by `FileError.words` (a `reason` in `FileErrorWords.swift`, both languages). Tests `FilesModelTests`, `MatgateFilesTests`, UI `FilesTests`
+  queue; files on this device only below `FileTemp`. SMB 2.0.2 to 3.1.1 is our own (`SMBSession`, `SMBProtection`; encrypted whenever the server can; an answer that is not signed or
+  encrypted as agreed ends the connection – never soften that for a server that misbehaves). Errors are said by `FileError.words` (a `reason` in `FileErrorWords.swift`, both languages). Tests `FilesModelTests`, `MatgateFilesTests`, UI `FilesTests`
   (`MATGATE_FILES_DEMO`, `MATGATE_FILES_SLOW`; also in the pattern of `testflight.sh`).
 - **Safe area** (11.12.2026, user: "dass man die SAFE SPACES … nicht mitverwendet! Option!"): `Preferences.safeArea` (`screen.safeArea`, default
   on) – Einstellungen › Bildschirm "Sicheren Bereich einhalten" and the same switch ("Sicherer Bereich") in the display panel of the phone's session: on, the picture keeps
