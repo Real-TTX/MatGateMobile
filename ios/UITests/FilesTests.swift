@@ -340,4 +340,54 @@ final class FilesTests: XCTestCase {
         file("Haus am See.jpg").tap()
         shot("62-select-dark")
     }
+
+    /// The throwaway file servers (`MATGATE_LIVE_FILES`, `_PASSWORD`; docs/MATGATE.md › 19) with the real engines: each of the four own connections opened from
+    /// the library, its host key or certificate allowed once, a folder made, entered and deleted.
+    func testLive() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipIf((environment["MATGATE_LIVE_FILES"] ?? "").isEmpty, "MATGATE_LIVE_FILES is not set")
+        continueAfterFailure = false
+        for (name, asks) in [("Live SFTP", true), ("Live FTP", false), ("Live SMB", false), ("Live WebDAV", true)] {
+            app = XCUIApplication()
+            app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-files.sort", "name", "-files.sort.reversed", "NO"]
+            app.launchEnvironment["MATGATE_DEMO"] = "1"
+            for (key, value) in environment where key.hasPrefix("MATGATE_LIVE_FILES") { app.launchEnvironment[key] = value }
+            app.launch(for: self)
+            let library = app.tabBars.buttons["Verbindungen"]
+            if library.waitForExistence(timeout: 20) { library.tap() }
+            let row = app.staticTexts[name].firstMatch
+            _ = row.waitForExistence(timeout: 5)
+            for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp() }
+            row.tap()
+            if asks {
+                let once = item("certificateOnce")
+                XCTAssertTrue(once.waitForExistence(timeout: 20), "\(name): the key or certificate is asked")
+                shot("live-\(name)-trust")
+                once.tap()
+            }
+            if name == "Live SMB" {
+                XCTAssertTrue(file("Data").waitForExistence(timeout: 20), "the shares")
+                file("Data").tap()
+                XCTAssertTrue(app.navigationBars["Data"].waitForExistence(timeout: 10))
+            }
+            let add = item("filesAdd")
+            XCTAssertTrue(add.waitForExistence(timeout: 20), name)
+            let folder = "Größe \(Int.random(in: 1000...9999))"
+            add.tap()
+            item("filesNewFolder").tap()
+            type(name: folder)
+            app.buttons["fileNameSend"].tap()
+            XCTAssertTrue(file(folder).waitForExistence(timeout: 15), "\(name): the new folder")
+            shot("live-\(name)")
+            file(folder).tap()
+            XCTAssertTrue(app.navigationBars[folder].waitForExistence(timeout: 10))
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(file(folder).waitForExistence(timeout: 10))
+            menu(file(folder), "Löschen")
+            app.alerts.buttons["Löschen"].firstMatch.tap()
+            XCTAssertTrue(file(folder).waitForNonExistence(timeout: 15), "\(name): deleted")
+            item("closeFiles").tap()
+            XCTAssertTrue(item("closeFiles").waitForNonExistence(timeout: 5))
+        }
+    }
 }
