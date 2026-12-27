@@ -39,6 +39,8 @@ final class FakeSMBServer: @unchecked Sendable {
         var preauth = [UInt8](repeating: 0, count: 64)
         /// What it answered to the negotiation, for the question whether that was so.
         var said: [UInt8] = []
+        /// Credits the client holds; it starts with one.
+        var credits = 1
     }
 
     private let queue = DispatchQueue(label: "fake-smb")
@@ -77,6 +79,11 @@ final class FakeSMBServer: @unchecked Sendable {
     /// The status of a sign-in, by user name and domain.
     var signIn: (_ user: String, _ domain: String) -> UInt32 = { _, _ in 0 }
     var on: (Seen) -> Action = { _ in .answer }
+    /// How many credits every answer grants.
+    var grant = 256
+    private var _overdrawn = 0
+    /// Requests that cost more credits than the client had; a real server ends the connection there.
+    var overdrawn: Int { queue.sync { _overdrawn } }
     /// Names a listing has besides, as a Samba that passes on whatever Unix has.
     var extraNames: [String] = []
 
@@ -220,6 +227,8 @@ final class FakeSMBServer: @unchecked Sendable {
             last = seen
             if command > 1, !isSealed, !(isSigned && known?.isSigned(&part, part.indices) == true) { _unprotected.append(seen) }
             if command < 2 { remember(id, part) }
+            clients[id]?.credits -= max(1, Int(part.n16(6)))
+            if let left = clients[id]?.credits, left < 0 { _overdrawn += 1 }
             var result: (status: UInt32, body: [UInt8], tree: UInt32?)
             switch on(seen) {
             case .drop:
@@ -240,10 +249,11 @@ final class FakeSMBServer: @unchecked Sendable {
             var body = result.body.isEmpty ? [9, 0, 0, 0, 0, 0, 0, 0, 0] : result.body
             if next != 0 { while (64 + body.count) % 8 != 0 { body.append(0) } }
             var head: [UInt8] = [0xFE] + Array("SMB".utf8) + le(64, 2) + le(1, 2) + le(UInt64(result.status), 4)
-            head += le(UInt64(command), 2) + le(256, 2) + le(1, 4) + le(next == 0 ? 0 : UInt64(64 + body.count), 4)
+            head += le(UInt64(command), 2) + le(UInt64(grant), 2) + le(1, 4) + le(next == 0 ? 0 : UInt64(64 + body.count), 4)
             head += Array(part[24..<32]) + le(0, 4) + le(UInt64(result.tree ?? tree), 4) + le(0x77, 8) + [UInt8](repeating: 0, count: 16)
             var piece = head + body
             isForgotten = isForgotten || forgetsToProtect(seen)
+            clients[id]?.credits += grant
             // the last answer of a sign-in is signed whatever was asked
             if let protection = clients[id]?.protection, !isSealed, isSigned || command == 1, !isForgotten { try? protection.sign(&piece, piece.indices) }
             if command == 0 || (command == 1 && result.status != 0) { remember(id, piece) }

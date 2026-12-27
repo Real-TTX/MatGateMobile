@@ -125,6 +125,166 @@ final class SMB3SessionTests: XCTestCase {
         }
     }
 
+    /// Changes the answer to the `number`th rename.
+    private func atRename(_ number: Int, _ change: @escaping (inout [UInt8]) -> Void) {
+        var renames = 0, isHit = false
+        server.on = { seen in
+            guard seen.command == 17 else { return .answer }
+            renames += 1
+            isHit = renames == number
+            return .answer
+        }
+        server.onTheWay = { _, answer in
+            guard isHit else { return }
+            isHit = false
+            change(&answer)
+        }
+    }
+
+    private var hidden: [String] { server.paths.filter { $0.contains(".matgate") } }
+
+    /// Done, but its answer cannot be read: no "no" of the server. The mark, the length of the header, the command, the next message, the number, the
+    /// signature or what is encrypted, and half an answer.
+    func testAChangedAnswerToARenameIsSettled() async throws {
+        let source = folder.appendingPathComponent("source")
+        try Data("neu".utf8).write(to: source)
+        let changes: [(String, (inout [UInt8]) -> Void)] = [0, 4, 12, 16, 20, 24, 60].map { place in ("byte \(place)", { $0[place] ^= 1 }) }
+            + [("half", { $0 = Array($0.prefix(40)) }), ("nothing", { $0 = [] })]
+        for way in ways {
+            take(way)
+            let files = try await connected()
+            for (what, change) in changes {
+                for number in 1...2 {
+                    server.add("Data\\alt.bin", Data("alt".utf8))
+                    atRename(number, change)
+                    do { try await files.upload(source, to: "/alt.bin", overwrite: true) { _ in } } catch { XCTFail("\(way) \(what) \(number): \(error)") }
+                    XCTAssertEqual(server.data("Data\\alt.bin"), Data("neu".utf8), "\(way) \(what) \(number)")
+                    XCTAssertEqual(hidden, [], "\(way) \(what) \(number)")
+                }
+                atRename(1, change)
+                do { try await files.move("/alt.bin", to: "/neu.bin") } catch { XCTFail("\(way) \(what): \(error)") }
+                XCTAssertNotNil(server.data("Data\\neu.bin"), "\(way) \(what)")
+                server.on = { _ in .answer }
+                try await files.delete(RemoteFile(name: "neu.bin", path: "/neu.bin", isFolder: false))
+            }
+            server.onTheWay = { _, _ in }
+        }
+    }
+
+    /// From the first rename on no answer can be read any more: both files stay, and the error names them.
+    func testARenameNobodyCanSettleNamesBothFiles() async throws {
+        let source = folder.appendingPathComponent("source")
+        try Data("neu".utf8).write(to: source)
+        for way in ways {
+            take(way)
+            server.add("Data\\alt.bin", Data("alt".utf8))
+            let files = try await connected()
+            var isBroken = false
+            server.on = { seen in
+                if seen.command == 17 { isBroken = true }
+                return .answer
+            }
+            server.onTheWay = { _, answer in if isBroken { answer[0] ^= 1 } }
+            do {
+                try await files.upload(source, to: "/alt.bin", overwrite: true) { _ in }
+                XCTFail("no error")
+            } catch {
+                if case .notReplaced(let old, let new)? = (error as? FileError)?.reason {
+                    XCTAssertEqual(server.data("Data\\" + old), Data("alt".utf8), "\(way)")
+                    XCTAssertEqual(server.data("Data\\" + new), Data("neu".utf8), "\(way)")
+                } else { XCTFail("\(way): \(error)") }
+            }
+            server.on = { _ in .answer }
+            server.onTheWay = { _, _ in }
+            let again = try await connected()
+            for name in hidden { try await again.delete(RemoteFile(name: "x", path: "/" + name.dropFirst(5), isFolder: false)) }
+        }
+    }
+
+    /// The rename is done when the server says so, whatever it says of the file it closes afterwards.
+    func testARenameIsDoneAlsoWhenTheCloseFails() async throws {
+        let source = folder.appendingPathComponent("source")
+        try Data("neu".utf8).write(to: source)
+        take(ways[6])
+        let files = try await connected()
+        for number in 1...2 {
+            server.add("Data\\alt.bin", Data("alt".utf8))
+            var renames = 0, isNext = false
+            server.on = { seen in
+                if seen.command == 17 {
+                    renames += 1
+                    isNext = renames == number
+                } else if seen.command == 6, isNext {
+                    isNext = false
+                    return .status(0xC000_007F)
+                }
+                return .answer
+            }
+            do { try await files.upload(source, to: "/alt.bin", overwrite: true) { _ in } } catch { XCTFail("\(number): \(error)") }
+            XCTAssertEqual(server.data("Data\\alt.bin"), Data("neu".utf8), "\(number)")
+            XCTAssertEqual(hidden, [], "\(number)")
+        }
+    }
+
+    /// The neighbour of an upload was made, only the answer could not be read.
+    func testAChangedAnswerToACreateLeavesNothing() async throws {
+        let source = folder.appendingPathComponent("source")
+        try Data("neu".utf8).write(to: source)
+        for way in ways {
+            take(way)
+            let files = try await connected()
+            for place in [0, 24] {
+                var isHit = false, isDone = false
+                server.on = { seen in
+                    if seen.command == 5, seen.path.contains(".matgate"), !isDone { isHit = true }
+                    return .answer
+                }
+                server.onTheWay = { _, answer in
+                    guard isHit, !isDone else { return }
+                    isDone = true
+                    answer[place] ^= 1
+                }
+                do {
+                    try await files.upload(source, to: "/a.txt", overwrite: true) { _ in }
+                    XCTFail("no error")
+                } catch {}
+                XCTAssertEqual(server.data("Data\\a.txt"), Data("hallo".utf8), "\(way) \(place)")
+                XCTAssertEqual(hidden, [], "\(way) \(place)")
+            }
+            server.on = { _ in .answer }
+            server.onTheWay = { _, _ in }
+        }
+    }
+
+    /// Servers may keep a client short, down to one credit: then everything goes one by one.
+    func testAServerThatGrantsFewCredits() async throws {
+        let data = bytes(400_000)
+        let source = folder.appendingPathComponent("source"), back = folder.appendingPathComponent("back")
+        try data.write(to: source)
+        for way in ways {
+            take(way)
+            for grant in [1, 2, 3, 5, 17] {
+                server.grant = grant
+                do {
+                    let files = try await connected()
+                    try await files.createFolder("/Neu")
+                    try await files.upload(source, to: "/Neu/a", overwrite: false) { _ in }
+                    try await files.upload(source, to: "/Neu/a", overwrite: true) { _ in }
+                    try await files.move("/Neu/a", to: "/Neu/b")
+                    await assertFails(.notFound) { try await files.move("/Neu/a", to: "/Neu/c") }
+                    await assertFails(.notFound) { _ = try await files.list("/fehlt") }
+                    try await files.download("/Neu/b", to: back) { _ in }
+                    XCTAssertEqual(try Data(contentsOf: back), data, "\(way) \(grant)")
+                    let names = try await files.list("/Neu").map(\.name)
+                    XCTAssertEqual(names, ["b"], "\(way) \(grant)")
+                    try await files.delete(RemoteFile(name: "Neu", path: "/Neu", isFolder: true))
+                } catch { XCTFail("\(way) \(grant): \(error)") }
+                XCTAssertEqual(server.overdrawn, 0, "\(way) \(grant)")
+            }
+            server.grant = 256
+        }
+    }
+
     func testAnUnprotectedAnswerEndsTheConnection() async throws {
         for way in ways {
             take(way)

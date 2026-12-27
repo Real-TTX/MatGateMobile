@@ -74,7 +74,7 @@ struct SMBListed: Sendable {
 
 extension FileError {
     /// An answer that does not hold what the protocol says.
-    static let garbledSMB = FileError(.other, "The answer of the file server could not be read.")
+    static let garbledSMB = FileError(.other, "The answer of the file server could not be read.", reason: .unreadable)
     /// An answer that was to be signed or encrypted and was not, or was changed on its way. The connection ends with it.
     static let tamperedSMB = FileError(.network, "An answer of the server was not signed or encrypted as agreed. The connection was ended.", reason: .notGenuine)
     static let noCommonSMB = FileError(.unsupported, "The server and MatGate have no version of SMB or no encryption in common.", reason: .noCommonSMB)

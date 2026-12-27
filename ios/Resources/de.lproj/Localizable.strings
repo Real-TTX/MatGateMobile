@@ -647,6 +647,7 @@
 "Nothing can be moved from one share to another. Copy it instead." = "Von einer Freigabe in eine andere lässt sich nichts verschieben. Kopiere es stattdessen.";
 "No version of SMB fits. Allow SMB 3 with encryption on the server." = "Keine SMB-Version passt. Erlaube am Server SMB 3 mit Verschlüsselung.";
 "An answer of the server was not genuine. Try again in another network." = "Eine Antwort des Servers war nicht echt. Versuche es in einem anderen Netz.";
+"The server’s answer could not be read. Try again." = "Die Antwort des Servers ließ sich nicht lesen. Versuche es noch einmal.";
 "The server only has the unsafe SMB 1. Switch on SMB 2 there." = "Der Server kann nur das unsichere SMB 1. Schalte dort SMB 2 ein.";
 "No file server (SMB) answers here. Check the address and port." = "Hier antwortet kein Dateiserver (SMB). Prüfe Adresse und Port.";
 "The server offers no SFTP. Switch it on there." = "Der Server bietet kein SFTP an. Schalte es dort ein.";

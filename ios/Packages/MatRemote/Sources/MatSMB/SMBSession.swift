@@ -167,7 +167,9 @@ final class SMBSession: @unchecked Sendable {
 
     func create(desiredAccess: SMBAccess, fileAttributes: SMBAttributes, shareAccess: SMBSharing, createDisposition: SMBDisposition,
                 createOptions: SMBCreateOptions, name: String) async throws -> SMBOpened {
-        try Self.opened(try await one(Self.create(desiredAccess, fileAttributes, shareAccess, createDisposition, createOptions, name)))
+        let answer = try await one(Self.create(desiredAccess, fileAttributes, shareAccess, createDisposition, createOptions, name))
+        // which file it opened is not known: only the end of the connection closes it
+        do { return try Self.opened(answer) } catch { throw garbled() }
     }
 
     private static func create(_ access: SMBAccess, _ attributes: SMBAttributes, _ sharing: SMBSharing, _ disposition: SMBDisposition,
@@ -218,13 +220,14 @@ final class SMBSession: @unchecked Sendable {
 
     /// Everything a folder has, "." and ".." too.
     func list(path: String) async throws -> [SMBListed] {
-        let length = piece(agreed?.maxTransact ?? 0)
         func query(_ file: [UInt8]) -> Request {
+            // as much as the credits pay now: a server may give back fewer than were spent
+            let length = piece(agreed?.maxTransact ?? 0)
             // FileDirectoryInformation, from where the last answer ended
-            Request(.queryDirectory, le(33, 2) + [1, 0] + le(0, 4) + file + le(96, 2) + le(2, 2) + le(UInt64(length), 4) + "*".utf16LE, charge: charge(length))
+            return Request(.queryDirectory, le(33, 2) + [1, 0] + le(0, 4) + file + le(96, 2) + le(2, 2) + le(UInt64(length), 4) + "*".utf16LE, charge: charge(length))
         }
         let open = Self.create([.readData, .readAttributes, .synchronize], [.directory], [.read, .write, .delete], .open, [.directoryFile], path)
-        let answers = try await exchange([open, query(Self.related)])
+        let answers = try await exchange(open, then: [query])
         try Self.check(answers[0])
         let file = try Self.opened(answers[0]).id
         do {
@@ -269,13 +272,13 @@ final class SMBSession: @unchecked Sendable {
         let name = to.precomposedStringWithCanonicalMapping.utf16LE
         var info = [UInt8](repeating: 0, count: 16) + le(UInt64(name.count), 4) + name
         if info.count < 24 { info += [UInt8](repeating: 0, count: 24 - info.count) }
-        let answers = try await exchange([
-            Self.create([.readAttributes, .delete, .synchronize], [.normal], [], .open, [], from),
+        let answers = try await exchange(Self.create([.readAttributes, .delete, .synchronize], [.normal], [], .open, [], from), then: [
             // FileRenameInformation
-            Request(.setInfo, le(33, 2) + [1, 10] + le(UInt64(info.count), 4) + le(96, 2) + le(0, 2) + le(0, 4) + Self.related + info),
-            Self.close(Self.related),
+            { Request(.setInfo, le(33, 2) + [1, 10] + le(UInt64(info.count), 4) + le(96, 2) + le(0, 2) + le(0, 4) + $0 + info) },
+            { Self.close($0) },
         ])
-        for answer in answers { try Self.check(answer) }
+        // It is renamed when the server says so, whatever it says of the closing.
+        for answer in answers.prefix(2) { try Self.check(answer) }
     }
 
     private func control(_ code: UInt32, file: [UInt8], _ input: [UInt8], atMost: Int, isAlwaysSigned: Bool) async throws -> Answer {
@@ -354,13 +357,28 @@ final class SMBSession: @unchecked Sendable {
         }
     }
 
+    /// Opens a file and works with it: in one packet, or one by one when the server keeps the credits short. Only the first answer when it was not opened
+    /// and nothing else was sent.
+    private func exchange(_ open: Request, then next: [([UInt8]) -> Request]) async throws -> [Answer] {
+        while true {
+            let requests = [open] + next.map { $0(Self.related) }, held = credits
+            if requests.reduce(0, { $0 + $1.charge }) <= held { return try await exchange(requests) }
+            // most give more with every answer
+            try await echo()
+            guard credits > held else { break }
+        }
+        var answers = try await exchange([open])
+        guard answers[0].header.status == SMBStatus.success else { return answers }
+        let file: [UInt8]
+        do { file = try Self.opened(answers[0]).id } catch { throw garbled() }
+        for request in next { answers += try await exchange([request(file)]) }
+        return answers
+    }
+
     /// Sends the requests in one packet – every one after the first works with the file the one before opened – and waits for all their answers.
     /// `isAlwaysSigned`: also where the session does not sign.
     private func exchange(_ requests: [Request], isAlwaysSigned: Bool = false) async throws -> [Answer] {
         let mode = self.mode == .plain && isAlwaysSigned ? .signed : self.mode
-        // A server that is mean with its credits gives more with every answer.
-        let price = requests.reduce(0) { $0 + $1.charge }
-        for _ in 0..<4 where requests.count > 1 && credits < price { try await echo() }
         var packet: [UInt8] = []
         packet.reserveCapacity(requests.reduce(0) { $0 + $1.body.count + 80 })
         var ids: [UInt64] = [], expected: [UInt64: SMBCommand] = [:]

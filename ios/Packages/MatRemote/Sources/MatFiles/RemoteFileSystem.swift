@@ -189,6 +189,8 @@ public struct FileError: Error, Sendable, Equatable, CustomStringConvertible {
         case noCommonSMB
         /// An answer that was to be signed or encrypted was not, or was changed on its way.
         case notGenuine
+        /// An answer that does not hold what the protocol says.
+        case unreadable
         case onlySMB1
         case noFileServer
         case noSFTP

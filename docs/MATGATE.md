@@ -890,9 +890,11 @@ Everything is streamed from and to files; a dropped connection is opened again b
     refused where encryption is demanded, and never taken for the sign-in of somebody who gave a name and a password.
   - Speed, a Mac mini and a Samba without fast GCM, 130 MB: 2.1 bare 237 MB/s, signed 130, AES-128-GCM 120, AES-128-CCM 150 – the server's processor; the Mac encrypts 50 MB with
     GCM in 0.02 s. More than Wi-Fi brings, so nothing is switched off for it.
+  - An answer to a change that cannot be read is no "no": like a lost one it may have been done, so a rename is settled by looking at the names over a new connection and a
+    half upload is cleared away. With too few credits for a rename or a listing in one packet, its requests go one by one.
   - Not there: Kerberos, several connections per session (multichannel), compression, leases, SMB over QUIC, DFS.
   - Tests: `SMB3CryptoTests` (RFC 4493, RFC 3610, Microsoft's published examples, every bit flipped), `SMB3SessionTests` (`FakeSMBServer` in every version, somebody in between).
-    Live: `scripts/test-samba.sh` starts Sambas on 14860–14878, one per set of rules; `MATGATE_LIVE_SMB3=<host>` for `LiveSMB3Tests`, `MATGATE_LIVE_SMB_PORT` for the
+    Live: `scripts/test-samba.sh` starts Sambas on 14860–14879 and 14895, one per set of rules; `MATGATE_LIVE_SMB3=<host>` for `LiveSMB3Tests`, `MATGATE_LIVE_SMB_PORT` for the
     whole `LiveSMBTests` over one of them. Tried with Samba 4.23 and 4.12.
 - Live tests: `MATGATE_LIVE_FILES=<host> MATGATE_LIVE_FILES_PASSWORD=… scripts/mac-package.sh MatRemote test --filter 'MatFilesTests|MatSMBTests|MatSSHTests'` against throwaway
   servers (user demo): SFTP 14861 (OpenSSH, /data), FTP 14862 and FTPS 14863 (vsftpd, session reuse required), SMB 14864 (Samba, signing mandatory, shares "Data" and "Zweite

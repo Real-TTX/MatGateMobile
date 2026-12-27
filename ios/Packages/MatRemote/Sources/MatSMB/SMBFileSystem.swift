@@ -473,8 +473,8 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
         do {
             file = try await create(place)
         } catch {
-            // made perhaps, only the answer was not waited for
-            if isOurs, error is CancellationError || (error as? FileError)?.kind == .network || error is SMBLost {
+            // made perhaps, only the answer was not waited for or not understood
+            if isOurs, error is CancellationError || Self.isSilent(error) {
                 await tidy { try? await self.remove(place) }
             } else if isOurs, (error as? FileError)?.kind == .exists {
                 // nobody else has this name: made with a first try, whose answer got lost
@@ -687,7 +687,8 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
         case done
         /// The server said no, or was never asked: everything is as it was.
         case refused(Error)
-        /// The answer got lost, and a new connection did not settle it. `isStillThere`: whether the old name was seen last; nil: nobody could look.
+        /// The answer got lost or could not be read, and a new connection did not settle it.
+        /// `isStillThere`: whether the old name was seen last; nil: nobody could look.
         case unknown(Error, isStillThere: Bool?)
 
         var isDone: Bool { if case .done = self { return true } else { return false } }
@@ -707,6 +708,12 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
         }
     }
 
+    /// Whether the server's word is missing: no answer, or one that cannot be read or believed. It may have done what was asked.
+    private static func isSilent(_ error: Error) -> Bool {
+        // (.cancelled: the connection was closed under it)
+        error is SMBLost || error as? FileError == .garbledSMB || [.network, .cancelled].contains((error as? FileError)?.kind)
+    }
+
     /// Never repeated blindly: when an answer got lost, the names say whether it was done; when it was not, it goes once more.
     private func renamed(_ from: SMBPlace, to: SMBPlace) async -> Renamed {
         var lost = false, reopened = false
@@ -720,10 +727,8 @@ public final class SMBFileSystem: RemoteFileSystem, @unchecked Sendable {
                 return .done
             } catch {
                 if Task.isCancelled { return .unknown(error, isStillThere: nil) }
-                // (.cancelled: the connection was closed under it)
-                let isSilent = error is SMBLost || [.network, .cancelled].contains((error as? FileError)?.kind)
                 if !lost {
-                    guard isSilent else { return .refused(error) }
+                    guard Self.isSilent(error) else { return .refused(error) }
                     if !asked.isSet {
                         // the old connection was dead before, or there is no new one
                         guard error is SMBLost, !reopened else { return .refused(error) }

@@ -17,6 +17,7 @@ extension FileError.Reason {
         case .betweenShares: return String(localized: "Nothing can be moved from one share to another. Copy it instead.")
         case .noCommonSMB: return String(localized: "No version of SMB fits. Allow SMB 3 with encryption on the server.")
         case .notGenuine: return String(localized: "An answer of the server was not genuine. Try again in another network.")
+        case .unreadable: return String(localized: "The server’s answer could not be read. Try again.")
         case .onlySMB1: return String(localized: "The server only has the unsafe SMB 1. Switch on SMB 2 there.")
         case .noFileServer: return String(localized: "No file server (SMB) answers here. Check the address and port.")
         case .noSFTP: return String(localized: "The server offers no SFTP. Switch it on there.")

@@ -113,6 +113,65 @@ final class LiveSMB3Tests: XCTestCase {
         try await files.delete(RemoteFile(name: "viele-ä", path: folder, isFolder: true))
     }
 
+    /// Sambas that let a client have one and three credits: everything goes in small pieces, and still goes.
+    func testAServerThatGrantsFewCredits() async throws {
+        let data = bytes(2_000_000)
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), back = source.appendingPathExtension("back")
+        try data.write(to: source)
+        defer { try? FileManager.default.removeItem(at: source); try? FileManager.default.removeItem(at: back) }
+        for port in [14879, 14895] {
+            let (session, _, _) = try await session(port)
+            _ = try await session.openShare("Data")
+            print("long: \(port) takes \(session.maxWriteSize) bytes at once")
+            XCTAssertLessThanOrEqual(session.maxWriteSize, 2 << 16)
+            session.disconnect()
+            let files = SMBFileSystem(target: target(port, "Data"))
+            defer { files.close() }
+            try await files.connect(host: FakePerson())
+            try await files.createFolder("/wenig")
+            for index in 0..<200 { try await files.createFolder("/wenig/Ordner mit einem langen Namen \(index)") }
+            try await files.upload(source, to: "/wenig/a", overwrite: false) { _ in }
+            try await files.upload(source, to: "/wenig/a", overwrite: true) { _ in }
+            try await files.move("/wenig/a", to: "/wenig/b")
+            try await files.download("/wenig/b", to: back) { _ in }
+            XCTAssertEqual(try Data(contentsOf: back), data)
+            let entries = try await files.list("/wenig")
+            XCTAssertEqual(entries.count, 201)
+            try await files.delete(RemoteFile(name: "wenig", path: "/wenig", isFolder: true))
+        }
+    }
+
+    /// Behind the first 4 GB of a file (it has a hole, so the server stores only the end), and 20,000 requests over one connection.
+    func testFarBehindInAFileAndALongSession() async throws {
+        let offset: UInt64 = 5 << 30, piece = bytes(1_000_000)
+        for port in [14875, 14878] {
+            let (session, _, _) = try await session(port)
+            defer { session.disconnect() }
+            _ = try await session.openShare("Data")
+            let file = try await session.create(desiredAccess: [.readData, .writeData, .delete], fileAttributes: [.normal], shareAccess: [.read, .write, .delete],
+                                                createDisposition: .create, createOptions: [.nonDirectoryFile, .deleteOnClose], name: "loch.bin").id
+            var done = 0
+            while done < piece.count { done += try await session.write(data: piece.dropFirst(done), fileID: file, offset: offset + UInt64(done)) }
+            let size = try await session.list(path: "").first { $0.name == "loch.bin" }?.size
+            XCTAssertEqual(size, offset + UInt64(piece.count))
+            var back = Data()
+            while back.count < piece.count {
+                let next = try await session.read(fileID: file, offset: offset + UInt64(back.count), length: piece.count - back.count)
+                guard !next.isEmpty else { break }
+                back += next
+            }
+            XCTAssertEqual(back, piece)
+            let start = ContinuousClock.now
+            for index in 0..<20_000 {
+                let at = index * 40
+                let next = try await session.read(fileID: file, offset: offset + UInt64(at), length: 40)
+                guard next == piece[at..<at + 40] else { return XCTFail("\(port), request \(index)") }
+            }
+            print("long: 20000 requests to \(port) in", start.duration(to: .now))
+            try await session.close(fileID: file)
+        }
+    }
+
     /// The line breaks in the middle: a download goes on over a new connection (with new keys), an upload ends and leaves nothing.
     func testADroppedConnection() async throws {
         let line = CutLine(host: host, port: 14864)

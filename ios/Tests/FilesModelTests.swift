@@ -816,7 +816,7 @@ final class FilesModelTests: XCTestCase {
 
     func testEveryReasonIsSaidInWords() throws {
         let reasons: [FileError.Reason] = [.notReplaced(old: "alt.txt", new: "neu.txt"), .folderNotEmpty, .openElsewhere, .changedWhileReading, .incomplete, .isFolder, .notAFile,
-                                           .link, .intoItself, .betweenShares, .noCommonSMB, .notGenuine, .onlySMB1, .noFileServer, .noSFTP, .noWebDAV, .needsTLS, .tlsFailed, .dataConnection,
+                                           .link, .intoItself, .betweenShares, .noCommonSMB, .notGenuine, .unreadable, .onlySMB1, .noFileServer, .noSFTP, .noWebDAV, .needsTLS, .tlsFailed, .dataConnection,
                                            .signInMethod, .httpNotAllowed, .certificateNotAllowed, .shareListDenied, .localFile]
         for reason in reasons {
             let words = FileError(.unsupported, "for the log", reason: reason).words

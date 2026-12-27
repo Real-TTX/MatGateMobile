@@ -55,12 +55,14 @@ serve 14872 'server smb encrypt = required\nserver smb3 encryption algorithms = 
 serve 14873 'server smb encrypt = required\nserver smb3 encryption algorithms = AES-256-GCM'
 GUEST='bad user' serve 14874 ''
 "
-# large files and the speed
-run "$prefix-c" 640m 500m "14875 14876 14877 14878" "
+# large files and the speed; the last two keep a client short of credits
+run "$prefix-c" 640m 500m "14875 14876 14877 14878 14879 14895" "
 serve 14875 'server smb encrypt = required'
 serve 14876 'server max protocol = SMB2_10'
 serve 14877 'server smb encrypt = required\nserver smb3 encryption algorithms = AES-128-CCM'
 serve 14878 '$off'
+serve 14879 'smb2 max credits = 1'
+serve 14895 'smb2 max credits = 3\nserver max protocol = SMB3_00\n$off'
 "
 sleep 2
 docker ps --filter "name=$prefix" --format '{{.Names}} {{.Status}}'

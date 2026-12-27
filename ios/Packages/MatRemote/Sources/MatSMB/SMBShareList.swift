@@ -62,7 +62,7 @@ enum SMBShareList {
         }
     }
 
-    private static let garbled = FileError(.other, "The server's list of its shares could not be read.")
+    private static let garbled = FileError(.other, "The server's list of its shares could not be read.", reason: .unreadable)
     private static let notAllowed = FileError(.denied, "The server does not let the account list its shares. Name the share in the connection's folder.",
                                               reason: .shareListDenied)
 
