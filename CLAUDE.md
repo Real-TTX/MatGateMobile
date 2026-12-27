@@ -192,9 +192,10 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   on) – Einstellungen › Bildschirm "Sicheren Bereich einhalten" and the same switch ("Sicherer Bereich") in the display panel of the phone's session: on, the picture keeps
   clear of the Dynamic Island, the rounded corners and the home indicator (until then the phone drew under them); off, the whole screen. The phone's
   full screen only (also an iPad's narrow window): on the iPad the picture always reaches the lower edge (25.12.2026, the home indicator goes by
-  itself; `PadHeightTests` measures it). The keyboard never shrinks the picture by its height (the whole session page `ignoresSafeArea(.keyboard)` – SwiftUI kept the keyboard's height after it went, 21.12.2026 –, the bar lifts itself by `SessionModel.keyboardTop`, `KeyboardLift`; on the
-  iPad it resized an "auto" desktop each time). "auto" follows the area used (the
-  view's bounds → `viewSizeChanged`; the DEBUG probe has `view=WxH`). Tests `test12SafeArea` (iPhone 13 mini – the smallest width – and 18 Pro:
+  itself; `PadHeightTests` measures it). The keyboard never shrinks the picture by its height (the whole session page `ignoresSafeArea(.keyboard)` – SwiftUI kept the keyboard's height after it went, 21.12.2026 –, the bar lifts itself by `SessionModel.keyboardTop`, `KeyboardLift`).
+  **The keyboard never changes the resolution** (27.12.2026, owner: "wenn ich die tastatur aufklappe aendert es etwas an der auflosung auf meinem ipad"), also with "An Tastatur
+  anpassen" and turned while it is up: `SessionInputView.desktopArea` reckons the height from the window then (`KeyboardResolutionTests`, iPad and iPhone). "auto" follows the area used (the
+  view's room → `viewSizeChanged`; the DEBUG probe has `view=WxH`). Tests `test12SafeArea` (iPhone 13 mini – the smallest width – and 18 Pro:
   the desktop grows when it is off, upright and across; the key bar one line high on both pages) and the iPad's `test5SafeArea`.
 - **Light and dark** (24.12.2026, owner: "Dark Bright Theme ist noch nicht gut umgesetzt"; docs/MATGATE.md › 8): `Preferences.appearance` ("" as the device –
   the default –, `light`, `dark`; Einstellungen › Bildschirm "Erscheinungsbild"), `App/Appearance.swift` gives it to the WINDOW (`overrideUserInterfaceStyle`).
