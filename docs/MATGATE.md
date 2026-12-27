@@ -858,11 +858,41 @@ in its own packets – its lane needs a framer of its own (or a small sans-I/O T
 
 #### PostgreSQL
 
-Not built yet.
+Built 27.12.2026, live against PostgreSQL 18.7. Protocol 3.0, a connection per call. What it shares with MySQL is in `TextProtocol/`: `TextEngine` (the calls of
+the contract), `databaseStoppable` (a stop goes to the server, again after a moment, and after eight seconds the connection is closed), `DatabaseReader`.
+
+- **Sign-in**: SCRAM-SHA-256, inside TLS bound to the certificate (`-PLUS`, `tls-server-end-point`), the server's proof demanded; MD5; the password itself (without TLS
+  only after the question `.password`). Not: GSS, SSPI, client certificates, direct TLS (`sslnegotiation=direct`). `28P01` asks for the password again; `28000` (pg_hba,
+  a role that may not log in) is `.denied`: no other password helps.
+- **One statement or several**: the text first goes to `Parse`. One statement: `Execute` for 1001 rows, and the rest runs through on the server with `MOVE` – its
+  functions have their effect and its errors come, but no rows. Several: `Parse` refuses them before anything ran, and they go through the simple protocol, where all
+  rows are sent and read past. Nothing here takes SQL apart. Both are one transaction: an error takes everything back.
+- **Stop**: CancelRequest over a second connection, encrypted when the first is.
+- **Values** are the server's text, except: bool, float and bytea as the gateway, a timestamp at midnight only its date, the offset of a `timestamptz` in full (`+01:00`; the gateway
+  shows UTC without saying so). `interval`, `bit`, `money` and arrays are the server's text (the gateway: a .NET span that knows no months, a bool or a type's name).
+  `DateStyle` is set to ISO when a role has another.
+- **Errors**: message, detail and hint in `serverMessage`; the line counts in the whole text typed. COPY from or to the client is refused.
 
 #### MySQL and MariaDB
 
-Not built yet.
+Built 27.12.2026, live against MariaDB 11.8.10 only; **a real MySQL 8 or 9 was never tried** (no image on the test host). Its `caching_sha2_password` ran against MariaDB's.
+Protocol 10 with texts, a connection per call.
+
+- **Sign-in**: `mysql_native_password`, `caching_sha2_password` and `sha256_password` (inside TLS the password, without it sealed with the server's RSA key – after the question
+  `.password`, as an impostor's key would do too), `mysql_clear_password` (PAM, LDAP). Not: `client_ed25519` (the system's Ed25519 does not take its keys), `parsec`,
+  `dialog`, GSSAPI, the old passwords before 4.1 – `.signInMethod` names them.
+- The server hangs up ten seconds after the connection began (`connect_timeout`). So a question to the person is answered first, and then the sign-in begins anew.
+- **Stop**: `KILL <id>` over a second connection, not `KILL QUERY`: that one would miss a batch between two of its statements. What was not committed is taken back.
+- **All rows are sent**, also of a result that is cut: MySQL has no way to ask for fewer without changing the statement.
+- **Values** as the gateway: `tinyint(1)` true/false (another number in it stays a number), BIT as a number, TIME as a .NET span (`-34.22:59:59`), binary data and geometry as hex.
+  ZEROFILL keeps its zeros, and a zero date is shown (the gateway fails on it).
+- An UPDATE counts the rows it found, also those that had the value before (as the gateway). Warnings are the last statement's (`SHOW WARNINGS`).
+- **Line** of an error only for the first statement of a batch: the server counts each from its own beginning.
+- `LOAD DATA LOCAL` is not offered; a server that asks for a file nevertheless gets a closed connection.
+
+**Live tests of both**: `MATGATE_LIVE_DB=<host> scripts/mac-package.sh MatRemote test --filter 'LivePostgres|LiveMySQL'` against throwaway servers – PostgreSQL 14840 (TLS, self-signed) and
+14841 (`ssl=off`), MariaDB 14842 and 14843 (`--skip-ssl`), invented logins in `LiveDatabase.swift` and the tests. The containers need the users `clear_user`, `md5_user`, `umlaut`, `few`,
+`nolog` and `sha2_user`, `locked`, `expired`, `plainless`; MariaDB the plugin `auth_mysql_sha2` with an RSA key.
 
 #### SQL Server
 
