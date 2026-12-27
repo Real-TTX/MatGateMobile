@@ -359,6 +359,24 @@ final class FTPFileSystemTests: XCTestCase {
         XCTAssertEqual(server.paths, ["/"])
     }
 
+    /// A server without RMD (switched off) cannot delete the folder: its files stay too.
+    func testAFolderIsNotEmptiedWithoutRMD() async throws {
+        for style in [FTPFakeServer.Style.facts, .unix] {
+            var options = FTPFakeServer.Options()
+            options.style = style
+            options.answers = ["RMD": "502 Command not implemented."]
+            let server = try await FTPFakeServer(options)
+            defer { server.stop() }
+            server.put("/dir", .folder)
+            server.put("/dir/file", .file([1]))
+            let files = make(server)
+            defer { files.close() }
+            try await files.connect(host: FTPTestHost())
+            await fails(.unsupported) { try await files.delete(RemoteFile(name: "dir", path: "/dir", isFolder: true)) }
+            XCTAssertEqual(server.content("/dir/file"), [1])
+        }
+    }
+
     /// Only what this upload began is deleted after a failure, never the file that was there before.
     func testAFailedOverwriteDeletesNothing() async throws {
         for style in [FTPFakeServer.Style.facts, .unix] {
@@ -421,6 +439,14 @@ final class FTPFileSystemTests: XCTestCase {
         await fails(.exists) { try await files.upload(try self.local([5]), to: "/report.pdf", overwrite: false) { _ in } }
         XCTAssertEqual(server.content("/Report.pdf"), [1, 2])
         XCTAssertFalse(server.log.contains { $0.hasPrefix("STOR") || $0.hasPrefix("DELE") })
+        // without SIZE nobody knows whether it is the same file: replaced as asked, never deleted
+        server.options.answers = ["SIZE": "500 What?"]
+        server.options.fullAfter = 100_000
+        await fails(.full) { try await files.upload(try self.local([UInt8](repeating: 1, count: 20_000_000)), to: "/report.pdf", overwrite: true) { _ in } }
+        _ = try await files.list("/")
+        XCTAssertNotNil(server.content("/Report.pdf"))
+        XCTAssertFalse(server.log.contains { $0.hasPrefix("DELE") })
+        server.options.answers = [:]
         // only the letters change: that is no other file
         try await files.move("/Report.pdf", to: "/report.pdf")
         XCTAssertEqual(server.paths, ["/", "/report.pdf"])
@@ -434,6 +460,7 @@ final class FTPFileSystemTests: XCTestCase {
         defer { files.close() }
         try await files.connect(host: FTPTestHost())
         await fails(.denied, .isFolder) { try await files.download("/dir", to: self.folder.appendingPathComponent("x")) { _ in } }
+        await fails(.invalidName, .intoItself) { try await files.move("/dir", to: "/dir/b") }
         await fails(.other, .localFile) { try await files.upload(self.folder.appendingPathComponent("missing"), to: "/x", overwrite: false) { _ in } }
         server.put("/a", .file([1]))
         await fails(.other, .localFile) { try await files.download("/a", to: self.folder.appendingPathComponent("no/such/folder")) { _ in } }

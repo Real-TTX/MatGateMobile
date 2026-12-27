@@ -215,6 +215,7 @@ public final class FTPFileSystem: RemoteFileSystem, @unchecked Sendable {
     public func move(_ path: String, to newPath: String) async throws {
         let from = try FilePath.normalized(path), to = try FilePath.normalized(newPath)
         guard from != "/", to != "/" else { throw FileError(.invalidName, "The root cannot be renamed.") }
+        guard from == to || !FilePath.contains(from, to) else { throw FileError(.invalidName, "A folder cannot be moved into itself.", reason: .intoItself) }
         try await operation { control in
             let old = self.remote(from), new = self.remote(to)
             // "a" to "A": a server that does not tell them apart would say that "A" is there – so its listing is asked, which has the name as it is.
@@ -527,11 +528,14 @@ public final class FTPFileSystem: RemoteFileSystem, @unchecked Sendable {
                 if reply.problem == .denied { throw FTPRefused(command: "CWD", reply: reply) }
                 return (nil, reply.problem == .notFound)
             }
-            if let entry = keep(try await here(control), folder).first(where: { $0.name == name }) { return (entry, true) }
+            let entries = keep(try await here(control), folder)
+            if let entry = entries.first(where: { $0.name == name }) { return (entry, true) }
             if byName { return (nil, true) }
             let size = try await control.command("SIZE", bytes(remote))
             if size.code == 213 { return (sized(name, size), true) }
-            return (nil, size.problem != .denied)
+            // The name in other letters is there: it may be the same file, unless SIZE says "not there" in so many words.
+            let hasTwin = entries.contains { $0.name.lowercased() == name.lowercased() }
+            return (nil, hasTwin ? size.problem == .notFound : size.problem != .denied)
         } catch let refused as FTPRefused {
             let size = try await control.command("SIZE", bytes(remote))
             if size.code == 213 { return (sized(name, size), true) }
@@ -556,8 +560,8 @@ public final class FTPFileSystem: RemoteFileSystem, @unchecked Sendable {
         if reply.isDone { return }
         if !reply.isNotEmpty {
             let refused = FTPRefused(command: "RMD", reply: reply)
-            // What may not be deleted itself is not emptied either.
-            if reply.problem == .denied { throw refused }
+            // What may not be deleted itself is not emptied either – nor where the server has no RMD at all.
+            if reply.problem == .denied || reply.isUnknownCommand { throw refused }
             let isLink = reply.isNoFolder ? true : try await isHiddenLink(control, remote, refused)
             if isLink {
                 throw FileError(.denied, "\(FilePath.name(remote)) is a link the server does not delete. \(refused.message)", reason: .link)
