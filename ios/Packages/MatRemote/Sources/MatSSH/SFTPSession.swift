@@ -273,7 +273,7 @@ final class SFTPHandler: ChannelInboundHandler, @unchecked Sendable {
             heard = .now()
             look(after: silence, limit: silence)
         case is ChannelFailureEvent:
-            refuse(FileError(.unsupported, "The server offers no SFTP."), context.channel)
+            refuse(FileError(.unsupported, "The server offers no SFTP.", reason: .noSFTP), context.channel)
         case let channel as ChannelEvent where channel == .inputClosed:
             end(SFTPLost(message: "The server ended the SFTP session."), context.channel)
         default:

@@ -308,6 +308,149 @@ final class SFTPFileSystemTests: XCTestCase {
         await fails(.denied) { try await files.upload(url, to: "/a", overwrite: true) { _ in } }
     }
 
+    /// The hidden names an error says, checked against what lies in the folder.
+    private func notReplaced(_ body: () async throws -> Void, line: UInt = #line) async throws -> (old: String, new: String) {
+        do {
+            try await body()
+            XCTFail("no error", line: line)
+        } catch let error as FileError {
+            guard case .notReplaced(let old, let new)? = error.reason else { throw error }
+            XCTAssertTrue(error.message.contains(old) && error.message.contains(new), error.message, line: line)
+            return (old, new)
+        }
+        return ("", "")
+    }
+
+    func testARenameWhoseAnswerIsLostIsSettled() async throws {
+        let new = Self.noise(100_000)
+        let url = try write(new)
+        tree.extensions = [:]
+        // each of the two renames, not done and done
+        for number in 1...2 {
+            for answer in [FakeTree.Answer.hangUp, .lost] {
+                tree.file("/home/demo/a", Data("alt".utf8))
+                let files = try await connected()
+                let renames = Counter()
+                tree.before = { $0.type == .rename && renames.next() == number ? answer : nil }
+                try await files.upload(url, to: "/a", overwrite: true) { _ in }
+                XCTAssertEqual(tree.data("/home/demo/a"), new, "\(number) \(answer)")
+                XCTAssertEqual(tree.below, ["a"], "\(number) \(answer)")
+            }
+        }
+    }
+
+    func testAReplacementInOneStepWhoseAnswerIsLost() async throws {
+        let new = Self.noise(100_000)
+        let url = try write(new)
+        tree.file("/home/demo/a", Data("alt".utf8))
+        let files = try await connected()
+        let first = Switch()
+        tree.before = { $0.type == .extended && String(decoding: $0.path, as: UTF8.self).contains(".matgate-") && first.flip() ? .hangUp : nil }
+        await fails(.network) { try await files.upload(url, to: "/a", overwrite: true) { _ in } }
+        XCTAssertEqual(tree.data("/home/demo/a"), Data("alt".utf8))
+        XCTAssertEqual(tree.below, ["a"])
+        let second = Switch()
+        tree.before = { $0.type == .extended && String(decoding: $0.path, as: UTF8.self).contains(".matgate-") && second.flip() ? .lost : nil }
+        try await files.upload(url, to: "/a", overwrite: true) { _ in }
+        XCTAssertTrue(second.isFlipped)
+        XCTAssertEqual(tree.data("/home/demo/a"), new)
+        XCTAssertEqual(tree.below, ["a"])
+    }
+
+    func testAReplacementNobodyCanEndKeepsAndNamesBothFiles() async throws {
+        let (old, new) = (Data("alt".utf8), Self.noise(100_000))
+        let url = try write(new)
+        tree.extensions = [:]
+        // the server is gone for good after the first rename; then before it
+        for answer in [FakeTree.Answer.lost, .hangUp] {
+            tree.file("/home/demo/a", old)
+            let files = try await connected(grace: .milliseconds(500))
+            let gone = Switch()
+            tree.before = { call in
+                if gone.isFlipped { return .hangUp }
+                return call.type == .rename && gone.flip() ? answer : nil
+            }
+            let names = try await notReplaced { try await files.upload(url, to: "/a", overwrite: true) { _ in } }
+            tree.before = nil
+            XCTAssertEqual(tree.data("/home/demo/" + names.new), new)
+            XCTAssertEqual(tree.below.count, 2)
+            guard case .lost = answer else {
+                XCTAssertEqual(tree.data("/home/demo/a"), old)
+                continue
+            }
+            XCTAssertEqual(tree.data("/home/demo/" + names.old), old)
+            for name in tree.below { try await connected().delete(RemoteFile(name: name, path: "/" + name, isFolder: false)) }
+        }
+    }
+
+    func testTheOldFileComesBackOverANewConnection() async throws {
+        let old = Data("alt".utf8)
+        tree.extensions = [:]
+        tree.file("/home/demo/a", old)
+        let files = try await connected()
+        let url = try write(Self.noise(100_000))
+        // the new one may not take the place, and the way back is cut off
+        let renames = Counter()
+        tree.before = { call in
+            guard call.type == .rename else { return nil }
+            switch renames.next() {
+            case 2: return .status(4)
+            case 3: return .hangUp
+            default: return nil
+            }
+        }
+        await fails(.other) { try await files.upload(url, to: "/a", overwrite: true) { _ in } }
+        XCTAssertEqual(tree.data("/home/demo/a"), old)
+        XCTAssertEqual(tree.below, ["a"])
+    }
+
+    func testClosingOrCancellingInTheMiddleOfAReplacementEndsIt() async throws {
+        let new = Self.noise(100_000)
+        let url = try write(new)
+        tree.extensions = [:]
+        // closed at the first rename; closed and its connection gone with it; cancelled while the server says nothing to the second one
+        for round in 0..<3 {
+            tree.file("/home/demo/a", Data("alt".utf8))
+            let files = try await connected(grace: round == 2 ? .milliseconds(500) : .seconds(4))
+            let renames = Counter(), reached = Switch()
+            tree.before = { call in
+                guard call.type == .rename else { return nil }
+                switch (round, renames.next()) {
+                case (0, 1): files.close(); return nil
+                case (1, 1): files.close(); return .lost
+                case (2, 2): _ = reached.flip(); return .silence
+                default: return nil
+                }
+            }
+            let upload = Task { try await files.upload(url, to: "/a", overwrite: true) { _ in } }
+            if round == 2 {
+                try await until("the second rename") { reached.isFlipped }
+                upload.cancel()
+            }
+            _ = await upload.result
+            XCTAssertEqual(tree.data("/home/demo/a"), new, "\(round)")
+            XCTAssertEqual(tree.below, ["a"], "\(round)")
+            if round < 2 { await fails(.cancelled) { _ = try await files.list("/") } }
+        }
+    }
+
+    func testAFullDiskNeverCostsTheOldFile() async throws {
+        let old = Data("alt".utf8)
+        tree.file("/home/demo/a", old)
+        let files = try await connected()
+        let url = try write(Self.noise(100_000))
+        // the neighbour is not made, then the new file does not get into the place
+        for refused in [SFTP.Request.open, .extended] {
+            for (status, available, kind) in [(4, 0, .full), (4, 1 << 30, .other), (14, 1 << 30, .full), (12, 1 << 30, .readOnly)] as [(UInt32, UInt64, FileError.Kind)] {
+                tree.available = available
+                tree.before = { $0.type == refused && String(decoding: $0.path, as: UTF8.self).contains(".matgate-") ? .status(status) : nil }
+                await fails(kind) { try await files.upload(url, to: "/a", overwrite: true) { _ in } }
+                XCTAssertEqual(tree.data("/home/demo/a"), old, "\(refused) \(status)")
+                XCTAssertEqual(tree.below, ["a"], "\(refused) \(status)")
+            }
+        }
+    }
+
     func testCancellingAnUploadLeavesNothing() async throws {
         let files = try await connected()
         let url = try write(Self.noise(8_000_000))
@@ -396,6 +539,60 @@ final class SFTPFileSystemTests: XCTestCase {
         tree.file("/home/demo/Bericht", Data("b".utf8))
         await fails(.exists) { try await files.move("/Bericht", to: "/bericht") }
         XCTAssertEqual(tree.data("/home/demo/bericht"), Data("a".utf8))
+    }
+
+    func testAMoveWhoseAnswerIsLost() async throws {
+        let files = try await connected()
+        for (index, answer) in [FakeTree.Answer.hangUp, .lost].enumerated() {
+            tree.file("/home/demo/a", Data("a".utf8))
+            let first = Switch()
+            tree.before = { $0.type == .rename && first.flip() ? answer : nil }
+            try await files.move("/a", to: "/b\(index)")
+        }
+        XCTAssertEqual(tree.below, ["b0", "b1"])
+        // only the case of the name: over a second name
+        tree.foldsCase = true
+        for number in 1...2 {
+            for answer in [FakeTree.Answer.hangUp, .lost] {
+                let renames = Counter()
+                tree.before = { $0.type == .rename && renames.next() == number ? answer : nil }
+                try await files.move("/b0", to: "/B0")
+                XCTAssertEqual(tree.below, ["B0", "b1"])
+                tree.before = nil
+                try await files.move("/B0", to: "/b0")
+            }
+        }
+        // gone for good in the middle: the error says how the file is called now
+        let short = try await connected(grace: .milliseconds(500))
+        let gone = Switch()
+        tree.before = { call in
+            if gone.isFlipped { return .hangUp }
+            return call.type == .rename && gone.flip() ? .lost : nil
+        }
+        do {
+            try await short.move("/b0", to: "/B0")
+            XCTFail("no error")
+        } catch let error as FileError {
+            let name = try XCTUnwrap(tree.below.first { $0.hasPrefix(".matgate-") })
+            XCTAssertTrue(error.message.contains(name), error.message)
+        }
+    }
+
+    func testTheReasons() async throws {
+        tree.folder("/home/demo/Ordner")
+        tree.put(Array("/home/demo/rohr".utf8), .init(node: .pipe, mode: 0o644))
+        let files = try await connected()
+        let url = try write(Data())
+        func reason(_ expected: FileError.Reason, _ body: () async throws -> Void, line: UInt = #line) async {
+            do { try await body(); XCTFail("no error", line: line) } catch { XCTAssertEqual((error as? FileError)?.reason, expected, "\(error)", line: line) }
+        }
+        await reason(.isFolder) { try await files.download("/Ordner", to: url) { _ in } }
+        await reason(.notAFile) { try await files.download("/rohr", to: url) { _ in } }
+        await reason(.isFolder) { try await files.upload(url, to: "/Ordner", overwrite: true) { _ in } }
+        await reason(.intoItself) { try await files.move("/Ordner", to: "/Ordner/tiefer") }
+        await reason(.localFile) { try await files.upload(self.local, to: "/a", overwrite: true) { _ in } }
+        server.noSFTP = true
+        await reason(.noSFTP) { try await self.files().connect(host: FakeFileHost()) }
     }
 
     // MARK: - the connection
@@ -509,6 +706,12 @@ final class Switch: @unchecked Sendable {
     private var flipped = false
     var isFlipped: Bool { lock.withLock { flipped } }
     func flip() -> Bool { lock.withLock { defer { flipped = true }; return !flipped } }
+}
+
+final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    func next() -> Int { lock.withLock { count += 1; return count } }
 }
 
 final class Progress: @unchecked Sendable {

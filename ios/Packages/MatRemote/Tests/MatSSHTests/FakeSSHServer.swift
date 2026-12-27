@@ -173,7 +173,9 @@ final class FakeTree: @unchecked Sendable {
     var extraNames: [[UInt8]] = []
     /// Asked before every request: another answer instead of its own.
     var before: (@Sendable (Call) -> Answer?)? { get { lock.withLock { _before } } set { lock.withLock { _before = newValue } } }
-    enum Answer { case status(UInt32), silence, hangUp }
+    /// `lost`: done, but the connection ends before the answer.
+    enum Answer { case status(UInt32), silence, hangUp, lost }
+    private var losing = false
 
     init() {
         folder("/home"); folder("/home/demo")
@@ -221,6 +223,15 @@ final class FakeTree: @unchecked Sendable {
 
     func answer(_ packet: ByteBuffer) -> Outcome {
         lock.withLock {
+            losing = false
+            let outcome = respond(packet)
+            return losing ? .hangUp : outcome
+        }
+    }
+
+    /// (Behind the lock.)
+    private func respond(_ packet: ByteBuffer) -> Outcome {
+        do {
             var packet = packet
             let type = SFTP.Request(rawValue: packet.readInteger()!)!
             if type == .initialize {
@@ -256,6 +267,7 @@ final class FakeTree: @unchecked Sendable {
             case .status(let code)?: return status(code)
             case .silence?: return .silence
             case .hangUp?: return .hangUp
+            case .lost?: losing = true
             case nil: break
             }
             func exists(_ path: [UInt8]) -> Bool { entries[path] != nil }
