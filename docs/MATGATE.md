@@ -555,7 +555,7 @@ Lanes run in parallel, each with an adversarial review. Every check runs headles
 - **Clipboard and audio**: pictures and files; sound on by default (RDP rdpsnd, Matgate PCM) once tested live.
 - **iPad extras**: a scene for an external display, pointer lock, Bonjour discovery. **Input**: dictation (UITextInput diffing).
 - **Library**: Matgate write-back and "Übernehmen", ThixCloud `gate` sync, `.rdp` / `.thixgate.json` import. Touch settings and key bar from Matgate.
-- **Other protocols**: files. **SSH** (section 16): RSA keys, keyboard-interactive, SFTP, port forwarding. **Release**: CI build of MatGate, the App Review demo mode.
+- **SSH** (section 16): RSA keys, keyboard-interactive, port forwarding. **Release**: CI build of MatGate, the App Review demo mode.
 
 ---
 
@@ -657,8 +657,8 @@ connection** (stored on this device, no Matgate). **SSH through Matgate** follow
 **What SwiftNIO SSH can and cannot** (and so MatGate): key exchange curve25519/ECDH, AES-GCM, host keys Ed25519 and ECDSA (servers have one of
 them besides RSA); user keys **Ed25519 and ECDSA only** – SwiftNIO SSH has no RSA signatures and no API for other key types, so an RSA key is refused
 with a sentence and the password is asked instead; **no keyboard-interactive** (a server with only that, e.g. a PAM one-time code, cannot be
-signed in to – the session says so); no agent, no port forwarding, no SFTP. Deferred: RSA keys (a fork, or SwiftNIO SSH growing custom key
-types), keyboard-interactive, SFTP/upload (Matgate's terminal has a paste-a-file upload), port forwarding, mosh-like roaming.
+signed in to – the session says so); no agent, no port forwarding (SFTP: section 19). Deferred: RSA keys (a fork, or SwiftNIO SSH growing custom key
+types), keyboard-interactive, an upload from the terminal (Matgate's has a paste-a-file one), port forwarding, mosh-like roaming.
 
 **The engine** (`ios/Packages/MatRemote/Sources/MatSSH`, our own – no C# to port; Matgate's `EndpointMapping.Ssh.cs` is the reference of behaviour):
 - `SSHTerminal` (`connect(host:columns:rows:)`, `run() -> EndReason`, `send`, `resize`, `close`, `onOutput`): `NIOTSConnectionBootstrap`
@@ -817,7 +817,7 @@ the split view). The own library's databases and websites (ThixGate's) stay dimm
 - **Throwaway** (13.12.2026): ve-docker-2 `~/matgate-dbweb-test` – Matgate of the branch at `10.10.238.204:14850` (admin@example.com / Start12345), a
   PostgreSQL `shop` (240 customers), a MariaDB `lager`, an nginx page; the connections "Test PostgreSQL", "… ohne Passwort", "Test MariaDB", "Test
   Website" in "Labor". `docker compose down -v` there removes it.
-- Not yet: editing rows, designing tables, export, a plan (Matgate's page has them); files (SFTP, SMB …); the own library's databases and websites.
+- Not yet: editing rows, designing tables, export, a plan (Matgate's page has them); the own library's databases and websites.
 
 ## 18. Desk (remote support by Desk-ID)
 
@@ -852,3 +852,73 @@ A port of MatGate Desktop's connection type "Desk" (`DeskServers.cs`, `MatgateSc
   `docs/images/desk`).
 - Not yet: the H.264 picture (tiles only), the desk clipboard, files, sound, USB, LAN/PyroWave, anonymous connections without an account, saved
   computers' groups and profiles beyond the list.
+
+## 19. Files (SFTP, FTP, SMB, WebDAV)
+
+26.12.2026, the owner: "MatGate Mobile fehlt SMB, WEBDAV, FTP, SFTP". An own connection of these kinds is opened by this device itself; one of a Matgate
+goes through Matgate (0.102.0), whose login stays there. Both show the same browser, full screen over the library.
+
+**The contract** (`MatFiles/RemoteFileSystem.swift`; its doc comments are the requirements): `RemoteFileSystem` – connect, list, download, upload, createFolder,
+delete, move, capabilities, close –, `RemoteFile`, `FileTarget` (Matgate's `Mat.Remote/Files/FileTarget.cs`), `FileHost` (what a server asks), `FileError` with a
+`kind`, and a `reason` where the engine knows more, that the app says in the person's language (`FileErrorWords.swift`; without a reason `message` is the
+server's words), `FilePath`. Paths are virtual: "/" is the root of the connection, "..", "." and control characters are refused.
+Everything is streamed from and to files; a dropped connection is opened again by the engine once, without asking.
+
+**The engines** (`Packages/MatRemote`): `MatSSH.SFTPFileSystem` over the terminal's sign-in, `MatFiles.FTPFileSystem` and `WebDAVFileSystem`, `MatSMB.SMBFileSystem`
+(SMBClient, MIT, its own product). `Session/Files/FileSystems.swift` picks one by the kind of the connection.
+
+- **SFTP**: our own version 3 client (up to 64 blocks of 32 KB on their way); an empty start folder is the home folder. An overwrite goes to a neighbour
+  `.matgate-….part` and is swapped in; only a folder that takes no new names has the file written in place. A link is deleted itself, never what it leads to.
+- **SMB** 2.0.2 and 2.1 through SMBClient at its lowest level (its helpers follow links, never time out, trust every answer): signed at most, never encrypted – a server that
+  demands SMB 3 or encryption is refused in words. No share in the connection = "/" lists the shares. An overwrite puts the old file aside (`.matgate-….old`) and back when it fails.
+- **FTP**: EPSV/PASV, MLSD or LIST, AUTH TLS whenever offered and never back to plain. TLS is Secure Transport (1.2), only here: servers want the control connection's session
+  resumed on the data connections, and Network.framework never did (tried with 1.2 and 1.3). No implicit FTPS (990).
+- **WebDAV**: URLSession; Basic and Digest are signed by us (URLSession sent an upload's body unsigned first), NTLM by the system. No password goes to another host on a redirect.
+  iOS (App Transport Security, `NSAllowsLocalNetworking`) lets http:// and untrusted certificates through only for an IP address, a bare name or *.local; for a full DNS
+  name (nas.fritz.box) the app says so. Only `NSAllowsArbitraryLoads` INSTEAD of that key would lift it (with both keys it is ignored) – for the whole app, and Apple asks why.
+- An overwrite over FTP and WebDAV writes straight over the file: broken off, the old content may be gone. An overwrite over SFTP or SMB that can be neither finished nor
+  taken back leaves both files and names them (`FileError.Reason.notReplaced`).
+- Live tests: `MATGATE_LIVE_FILES=<host> MATGATE_LIVE_FILES_PASSWORD=… scripts/mac-package.sh MatRemote test --filter 'MatFilesTests|MatSMBTests|MatSSHTests'` against throwaway
+  servers (user demo): SFTP 14861 (OpenSSH, /data), FTP 14862 and FTPS 14863 (vsftpd, session reuse required), SMB 14864 (Samba, signing mandatory, shares "Data" and "Zweite
+  Freigabe"), WebDAV 14865 (Digest), 14866 (https, self-signed, Basic), 14867 (Basic). Removed after 27.12.2026. Never tried: a real Windows server, NAS, IIS, Nextcloud.
+
+**Through Matgate** (`Session/Files/MatgateFiles.swift`): the endpoints of the web's file manager for the device token, `/app/api/files/{id}/`
+- `GET list?path=` → `{path, parentPath, readOnly, entries: [{name, path, isDirectory, size, modifiedAt}]}`; `GET download?path=`. A "+" in a path is sent as `%2B`.
+- `POST upload`: multipart, the fields `path` (the folder) and `overwrite` before the part `file` (the name as it is and as `filename*`). The body is a file on
+  disk while it goes. `POST mkdir {path, name}`, `rename {path, name}`, `move` and `copy {paths, destinationPath}`, `delete {paths}`.
+- 401 = the device was signed out (`AppModel.filesSignedOut`: the browser closes, the account asks to sign in again), 409 `exists`, 404 `notFound`, 403 `readOnly`,
+  400 `{error}` = Matgate's own words, shown as they are.
+- Matgate renames in place or moves with the name kept. Both at once is a rename and a move; the rename is taken back when the move fails. A name that is free in the
+  target but taken where the file comes from is given last: the file goes as `<name>.matgate-…`, renamed before and after the move.
+
+**The model** (`FilesModel.swift`, `FileTransfers.swift`; `FilesContext` injects what it needs):
+- Connecting uses the sheets, the keychain and the known hosts of the sessions: a host key under `ssh://host:port` (shared with the terminal), a certificate under
+  `host:port`; known silently, unknown asks, changed warns. "Speichern" only for a connection that is in the library. What was typed serves a second try.
+- Folders are kept as read, shown at once when one comes back to them, and read again after 15 s, after a change and when pulled. Sorted folders first, by name (as
+  the Files app: numbers count as numbers), date or size; the order and "Versteckte Dateien" are kept (`files.sort`, `files.sort.reversed`, `files.hidden`).
+- One queue per connection, one file after another. What is through leaves it, what failed stays with its reason until it is tried again or hidden. The screen
+  stays on; when iOS's time in the background is up, the running file goes back into the queue and starts anew when the app returns.
+- A name that is taken: Ersetzen (two folders: Zusammenführen), Beide behalten ("name 2.ext"), Überspringen, "Für alle" while more may follow. A move never
+  replaces. A name taken after the folder was looked at is asked about when the upload meets it. Several may ask at once: the questions wait for one another
+  (`questions`), and a sheet that goes answers only its own. Replaced once, a name counts as taken by the new file: a second one of it in the same pick gets a "2".
+- Copying: a Matgate copies itself; else every file comes to this device and goes back. A move the server cannot do (from one share to another) is such a copy and
+  then a delete; when only the delete fails, "Erneut versuchen" does only that. Links to folders are not followed into: they may lead in a circle; a folder with such a link is copied without it and not moved that way.
+- `FileTemp`: tmp/MatGateFiles, a folder per open browser, protected while the device is locked, removed when the browser closes and emptied at the start of the app.
+- `FilesWindow`: the files open in ONE window, with their model; `browsingFiles()` stands once per window at `LibraryRoot`, above the switch between tabs and sidebar. So a window
+  that changes its width keeps the browser with what is on its way, and two windows of an iPad have nothing to do with each other.
+
+**The browser** (`FileBrowserView.swift`, `FileFolderPage.swift`, `FileSheets.swift`, `FilePreview.swift`): a `NavigationStack` with a level per folder. In the bar
+Schließen at the left, "+" (Neuer Ordner, Fotos – the originals –, Dateien – also folders) and "…" (Auswählen, the order, Versteckte Dateien) at the right. A tap
+fetches a file and shows it with QuickLook; what QuickLook does not know is shown as text when its first 4 KB are text, else it offers to save it. A long press:
+Öffnen, Teilen, In Dateien sichern, Umbenennen (the name without its extension is selected), Verschieben, Kopieren, Info, Löschen (an alert). Selecting puts the
+actions for several at the bottom. The line at the bottom is what is on its way; a tap opens the list. On the iPad files can be dropped in (they load
+while the drop is handled, iOS keeps them no longer) and dragged out (the other app always hears of the end). A share sheet that is due while something lies over the
+page waits for it (`FilesOut`). Closing asks while files are on their way or still being read.
+"Unverschlüsselt" and "Nur lesen" stand once, over the first folder; there without actions that change something, as on the level of the shares of an SMB server.
+
+**Demo and tests**: `DemoFiles` (DEBUG) is an invented tree for the file connections of `MATGATE_DEMO` – not for the live targets ("Live …") –;
+`MATGATE_FILES_DEMO=1` opens it at the start, `MATGATE_FILES_SLOW=1` makes every file take eight seconds,
+`MATGATE_FILES_PLAIN=1` is a connection without encryption, `MATGATE_NARROW=upright` an iPad window that is narrow while held upright. `FilesModelTests` (on `MemoryFiles`), `MatgateFilesTests`
+(on `MatgateStub`), UI `FilesTests` (`SCREENSHOT_CLASS=FilesTests scripts/mac.sh screenshots`).
+
+Not yet: packing and unpacking archives, copying from one connection to another, editing a text, transfers that go on while the app is closed.

@@ -92,7 +92,7 @@ final class HomeTests: XCTestCase {
         field.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "10.0.0.5")
         let ways = app.buttons.matching(identifier: "home.connect")
         XCTAssertTrue(ways.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertEqual(ways.count, 3)
+        XCTAssertEqual(ways.count, 5, "as many kinds as Matgate's page offers")
         sleep(1)
         shot("home-address")
         for name in ["Abbrechen", "Schließen"] where app.buttons[name].firstMatch.exists { app.buttons[name].firstMatch.tap(); break }

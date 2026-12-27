@@ -46,6 +46,10 @@ targets:
         product: MatRemote
       - package: MatRemote
         product: MatSSH
+      - package: MatRemote
+        product: MatFiles
+      - package: MatRemote
+        product: MatSMB
       - package: SwiftTerm
     info:
       path: App/Info.plist

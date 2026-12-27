@@ -13,6 +13,7 @@ enum SidebarItem: Hashable {
 /// section per Matgate – beside a level of the library; a session has the whole screen (docs/MATGATE.md › 8).
 struct LibrarySplitView: View {
     @Environment(AppModel.self) private var model
+    @Environment(FilesWindow.self) private var files
     @Environment(LibraryEditor.self) private var editor
     @State private var selection: SidebarItem? = .home
     @State private var settings = false
@@ -111,7 +112,7 @@ struct LibrarySplitView: View {
                 Section("Favorites") {
                     ForEach(tree.favorites) { entry in
                         Button {
-                            model.open(entry)
+                            model.open(entry, in: files)
                         } label: {
                             Label {
                                 Text(verbatim: entry.name)

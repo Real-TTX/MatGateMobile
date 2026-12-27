@@ -9,18 +9,24 @@ import PackageDescription
 //   MatVNC         VNC (RFB 3.3–3.8): VNC auth, Apple Remote Desktop, VeNCrypt, Tight/ZRLE/Hextile/RRE/CopyRect/Raw, extended clipboard
 //   MatgateScreen  a session on Matgate (/app/api/screen/{id}): Matgate's engine runs there, the picture comes as zlib tiles
 //   MatSSH         an SSH terminal (SwiftNIO SSH, Apache 2.0, over Network.framework): host key on first use, password and keys (Ed25519, ECDSA;
-//                  OpenSSH files with bcrypt passphrases), a PTY and a shell – its own product: only it pulls in SwiftNIO
+//                  OpenSSH files with bcrypt passphrases), a PTY and a shell – its own product: only it pulls in SwiftNIO; and SFTP over the same sign-in
+//   MatFiles       the files of a server (RemoteFileSystem): the contract, FTP and WebDAV
+//   MatSMB         the same for SMB 2/3 on SMBClient (MIT) – its own product: only it pulls that in
 let package = Package(
     name: "MatRemote",
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "MatRemote", targets: ["MatRemoteCore", "MatRDP", "MatVNC", "MatgateScreen"]),
         .library(name: "MatSSH", targets: ["MatSSH"]),
+        .library(name: "MatFiles", targets: ["MatFiles"]),
+        .library(name: "MatSMB", targets: ["MatSMB"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio-ssh.git", exact: "0.15.4"),
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.81.0"),
         .package(url: "https://github.com/apple/swift-nio-transport-services.git", from: "1.28.0"),
+        // main of April 2026, the commit MatPhoto and MatPaper use too
+        .package(url: "https://github.com/kishikawakatsumi/SMBClient", revision: "66eafaa6d17e034e8036dee4b3ebc1b52cb53919"),
     ],
     targets: [
         .target(name: "CZlib", linkerSettings: [.linkedLibrary("z")]),
@@ -30,8 +36,11 @@ let package = Package(
         .target(name: "MatRDP", dependencies: ["MatRemoteCore"]),
         .target(name: "MatVNC", dependencies: ["MatRemoteCore", "CZlib"]),
         .target(name: "MatgateScreen", dependencies: ["MatRemoteCore"]),
+        .target(name: "MatFiles", dependencies: ["MatRemoteCore"]),
+        .target(name: "MatSMB", dependencies: ["MatFiles", "MatRemoteCore", .product(name: "SMBClient", package: "SMBClient")]),
         .target(name: "MatSSH", dependencies: [
             "MatRemoteCore",
+            "MatFiles",
             .product(name: "NIOSSH", package: "swift-nio-ssh"),
             .product(name: "NIOCore", package: "swift-nio"),
             .product(name: "NIOTransportServices", package: "swift-nio-transport-services"),
@@ -41,5 +50,7 @@ let package = Package(
         .testTarget(name: "MatVNCTests", dependencies: ["MatVNC", "CZlib"]),
         .testTarget(name: "MatgateScreenTests", dependencies: ["MatgateScreen"]),
         .testTarget(name: "MatSSHTests", dependencies: ["MatSSH"]),
+        .testTarget(name: "MatFilesTests", dependencies: ["MatFiles"]),
+        .testTarget(name: "MatSMBTests", dependencies: ["MatSMB"]),
     ]
 )
