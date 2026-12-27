@@ -392,6 +392,9 @@
 "As a file" = "Als Datei";
 "Choose a file" = "Datei wählen";
 "Copied" = "Kopiert";
+"Pasting the picture …" = "Bild wird eingefügt …";
+"This cannot be pasted here." = "Das lässt sich hier nicht einfügen.";
+"The session is not connected. Paste again." = "Die Sitzung ist nicht verbunden. Füge noch einmal ein.";
 "Pasted" = "Eingefügt";
 "On the computer’s clipboard" = "In der Zwischenablage des PCs";
 "Remove the picture" = "Bild entfernen";

@@ -1,6 +1,7 @@
 import AVFoundation
 import MatRemoteCore
 import UIKit
+import UniformTypeIdentifiers
 import XCTest
 @testable import MatGate
 
@@ -89,6 +90,7 @@ final class SessionModelTests: XCTestCase {
         func resize(to size: PixelSize) { lock.withLock { resized.append(size) } }
         func setClipboard(_ text: String, paste: Bool) { lock.withLock { sent.append(.text("clip:" + text)) } }
         func setClipboard(files: [ClipboardFile], paste: Bool) { lock.withLock { sent.append(.text("files:" + files.map(\.name).joined(separator: ","))) } }
+        func setClipboard(picture: ClipboardPicture, paste: Bool) { lock.withLock { sent.append(.text("picture:\(picture.width)x\(picture.height)" + (paste ? "+paste" : ""))) } }
         /// As RDP: a connection that asked for the sound can switch it, another cannot switch it on.
         private(set) var sound: [Bool] = []
         func setSound(_ on: Bool) -> Bool {
@@ -872,6 +874,60 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(s.made.backends[0].sent, [.text("files:a.txt")])
         s.made.backends[0].host?.event(.capabilities([.clipboardText, .clipboardFiles, .watchOnly]))
         await eventually("watches only") { !model.canSendFiles }
+        model.close()
+    }
+
+    /// The bar's paste button and ⌘V (27.12.2026: a picture copied in WhatsApp did nothing): the text, else the picture; an address beside a picture is only
+    /// where it came from; where no picture goes it goes as a file, and else the button does not take it.
+    func testOnePasteTakesAPictureToo() async throws {
+        let c = connection(.rdp)
+        let s = setup(connections: [c])
+        let model = SessionModel(target: target(c), context: s.context)
+        model.start()
+        await eventually("live") { model.phase == .live }
+        let there = s.made.backends[0]
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let jpeg = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 64, height: 40), format: format).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 64, height: 40))
+        }.jpegData(compressionQuality: 0.9))
+        // as another app copies it: only the bytes of a JPEG, no text
+        func copied(_ type: UTType = .jpeg, _ data: Data? = nil) -> NSItemProvider {
+            let provider = NSItemProvider()
+            provider.registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .all) { done in done(data ?? jpeg, nil); return nil }
+            return provider
+        }
+        func text(_ text: String) -> NSItemProvider { NSItemProvider(object: text as NSString) }
+
+        let button = BarPasteView(surface: .systemBackground)
+        XCTAssertFalse(model.canPastePictures)
+        XCTAssertFalse(button.canPaste([copied()]), "grey where no picture goes")
+        XCTAssertTrue(button.canPaste([text("x")]))
+        _ = await model.paste([copied()])
+        XCTAssertEqual(there.sent, [])
+
+        there.host?.event(.capabilities([.clipboardText, .clipboardFiles, .clipboardPictures]))
+        await eventually("takes pictures") { model.canPastePictures }
+        button.pictures = true
+        XCTAssertTrue(button.canPaste([copied()]))
+        XCTAssertTrue(button.canPaste([copied(.png)]))
+        XCTAssertTrue(button.canPaste([text("x")]))
+        let word = await model.paste([copied()])
+        XCTAssertNotNil(word, "said: the picture is on its way")
+        _ = await model.paste([copied(), text("Unterschrift")])
+        _ = await model.paste([copied(), text("https://example.com/a.jpg")])
+        _ = await model.paste([text("https://example.com/")])
+        XCTAssertEqual(there.sent, [.text("picture:64x40+paste"), .text("clip:Unterschrift"), .text("picture:64x40+paste"), .text("clip:https://example.com/")])
+        let broken = await model.paste([copied(.jpeg, Data("no picture".utf8))])
+        XCTAssertNotNil(broken, "said, not silent")
+        XCTAssertEqual(there.sent.count, 4)
+
+        there.host?.event(.capabilities([.clipboardText, .clipboardFiles]))
+        await eventually("files only") { !model.canSendPictures }
+        _ = await model.paste([copied()])
+        guard case .text(let file)? = there.sent.last else { return XCTFail("nothing went") }
+        XCTAssertTrue(file.hasPrefix("files:Bild-") && file.hasSuffix(".png"), file)
         model.close()
     }
 

@@ -625,9 +625,7 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
     }
 
     override func paste(_ sender: Any?) {
-        if let text = UIPasteboard.general.string {
-            model.paste(text)
-        }
+        paste(itemProviders: UIPasteboard.general.itemProviders)
     }
 
     override func canPaste(_ itemProviders: [NSItemProvider]) -> Bool {
@@ -635,11 +633,8 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
     }
 
     override func paste(itemProviders: [NSItemProvider]) {
-        guard let provider = itemProviders.first(where: { $0.canLoadObject(ofClass: String.self) }) else { return }
-        _ = provider.loadObject(ofClass: String.self) { [weak self] text, _ in
-            guard let text else { return }
-            DispatchQueue.main.async { self?.model.paste(text) }
-        }
+        let model = model
+        Task { @MainActor in _ = await model.paste(itemProviders) }
     }
 
     // MARK: - the on-screen keyboard (UIKeyInput)

@@ -322,7 +322,9 @@ transparent"). It took over the phone's toolbar and the small bar of 20.12.2026 
 `inputAccessoryView`). Never hidden:
 - **Folded**: unfold (`bar.menu`), the number of the open sessions (`switchSession`, below), the keyboard and paste (the last two chosen in "Anpassen": `sessionBar.left`/`.second`). Paste is iOS's
   own paste control (`BarPasteControl`, a `UIPasteControl` over the button's whole place – SwiftUI's `PasteButton` is smaller than its place): one tap puts the text on the computer's clipboard and presses Strg+V there, without the question "Allow paste?"; a session without
-  a clipboard gets the text typed (`SessionModel.pasteOrType`). It has to stay opaque: iOS ignores a paste button that is hard to see.
+  a clipboard gets the text typed (`SessionModel.pasteOrType`). A copied picture goes the same way since 27.12.2026 (`SessionModel.paste`, also ⌘V; until then only
+  the card took one, and a picture from another app did nothing here): text first, else the picture, as Matgate's page (`pasteNow`); as a file where only files go,
+  grey where neither does (VNC). It has to stay opaque: iOS ignores a paste button that is hard to see.
 - **Unfolded** (`SessionModel.controlsShown`; a tap on the arrow or three fingers; `SessionScreen.card`, the same in both placements): the session – back to
   the library, its name with the state and the numbers below it (`SessionNameLine`), the other sessions –, below it the actions evenly over the whole width –
   keys, clipboard, pointer, whole picture, Strg+Alt+Entf (`SessionBarLayout.others`), display, and disconnect, red, last. It folds itself 8 s after the last
