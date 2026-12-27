@@ -521,7 +521,7 @@ Sticky modifiers drop after the next key or text. Layout: one scrolling row on i
   never in JSON, defaults, logs or screenshots; Matgate only through the screen socket (no relay right for `matgate-ios` tokens); the device sign-in's
   anti-phishing page; the engines log no secrets; VeNCrypt's X509 types only with the certificate checked.
 - **Info.plist:** `NSLocalNetworkUsageDescription`, `NSAppTransportSecurity.NSAllowsLocalNetworking` (Network.framework sockets are not under ATS;
-  the REST calls to a Matgate on a LAN address are), `UIApplicationSupportsIndirectInputEvents`, `UIApplicationSupportsMultipleScenes`, both orientation
+  the REST calls to a Matgate on a LAN address are) and `NSAllowsArbitraryLoadsInWebContent` (the web view only, › 17), the camera and the microphone (a website's file input), `UIApplicationSupportsIndirectInputEvents`, `UIApplicationSupportsMultipleScenes`, both orientation
   lists, `TARGETED_DEVICE_FAMILY 1,2`.
 - **`PrivacyInfo.xcprivacy`:** UserDefaults CA92.1, FileTimestamp C617.1, SystemBootTime 35F9.1 (if `ProcessInfo.systemUptime` is used).
 
@@ -791,7 +791,7 @@ The owner asked on 13.12.2026: "können wir noch ‚Websites' und Datenbanken un
 the sessions and terminals. From **Matgate 0.80.0** on (`MatgateAccount.hasDataViews`, `/app/api/me` lists the features `database` and `website`) a
 Matgate's database (SQL Server, MySQL/MariaDB, PostgreSQL) and website open IN the app – not as a session: `ConnectionEntry.opensInApp`,
 `AppModel.browsing` (`BrowseTarget`), full screen over the library on the phone and the iPad (`View.browsing()` on the library's `NavigationStack` and on
-the split view). The own library's databases and websites (ThixGate's) stay dimmed – their login would have to be on the device.
+the split view). The own library's websites open too, from the device itself (below); its databases (ThixGate's) stay dimmed.
 
 **Matgate** (`Web/EndpointMapping.AppData.cs`, device token as Bearer):
 - `GET /app/api/db/{id}/databases|objects|rows|table`, `POST …/query|cancel` – the database browser's own endpoints (`EndpointMapping.Database.cs`) for
@@ -819,7 +819,32 @@ the split view). The own library's databases and websites (ThixGate's) stay dimm
 - **Throwaway** (13.12.2026): ve-docker-2 `~/matgate-dbweb-test` – Matgate of the branch at `10.10.238.204:14850` (admin@example.com / Start12345), a
   PostgreSQL `shop` (240 customers), a MariaDB `lager`, an nginx page; the connections "Test PostgreSQL", "… ohne Passwort", "Test MariaDB", "Test
   Website" in "Labor". `docker compose down -v` there removes it.
-- Not yet: editing rows, designing tables, export, a plan (Matgate's page has them); the own library's databases and websites.
+- Not yet: editing rows, designing tables, export, a plan (Matgate's page has them); the own library's databases.
+
+### Websites of this device
+
+27.12.2026, the owner wanted what MatGate Desktop has: a website is a kind of connection of the own library ("Web", `RemoteProtocol.website`). `Url` is the
+address as the Desktop writes it (`LibraryRules.webAddress`: https:// where no scheme was typed), `Host` and `Port` follow it. Only http and https; no user name
+or password in the address, it would stand in the file. Home takes "https://…" as a website (WebDAV only when chosen); one opened that way keeps nothing.
+
+`WebsiteView` (one view for both), `WebsiteWebView` (`WKWebView`, dialogs, downloads), `App/OwnWebsite.swift` (what the server asks), `Shared/WebsiteRules.swift`
+(the rules, tested), `WebsiteData.swift`, `ProxmoxSignIn.swift`.
+- **The login** answers HTTP Basic, Digest and NTLM of the website's own scheme, host and port, once; refused, the person is asked. Another server is only asked about
+  when the page itself went there, never with the saved login; a part of a page from elsewhere gets nothing. Over http the sheet says that others can read it. A login
+  form in the page is the page's own: nothing is filled in.
+- **Proxmox** VE (8006) and Backup Server (8007): the login gets a ticket (`/api2/json/access/ticket`, the realms pam, then pve or pbs), set as its cookie before the page
+  opens. Over our own TLS – URLSession would refuse Proxmox's own certificate on a full name. With a second factor the page asks.
+- **Certificates**: what the system trusts is fine. Else only for the website's own host (any port): the switch "Zertifikat nicht prüfen", or the question and the known hosts of
+  the sessions. The web view is told no at once and the page asked for again after "Vertrauen". Any other host is refused; as the page itself, with a message.
+- **What it keeps**: a `WKWebsiteDataStore(forIdentifier:)` per connection. It goes with the connection (or when it becomes another kind) and with "Website-Daten löschen" in the
+  view. The system refuses to delete a store in use, and sometimes writes one just closed once more: `WebsiteData` looks after 2 s, tries again, also at the next start.
+  `WKWebsiteDataStore.remove` ends the app (SIGSEGV, iOS 27.2) while WebKit was not used yet: a store is made first.
+- New windows open in the same view. Files come through the share sheet; a file input takes photos, files and the camera. A page may not film (`getUserMedia` is denied).
+- **App Transport Security**: `NSAllowsArbitraryLoadsInWebContent` beside `NSAllowsLocalNetworking`. Only the web view may open http and untrusted certificates on full names;
+  URLSession stays as strict as before (`testLiveTheAppsOwnRequestsStayStrict`: http to an IP address works, to example.com not). App Review may ask for a reason: the app
+  opens the person's own servers and devices, whose web pages often have http or a certificate of their own.
+- Tests: `WebsiteTests`; UI `WebsiteUITests` against `scripts/test-website.mjs` (its head says how to start it) with `MATGATE_LIVE_WEB` + `_PASSWORD`; `MATGATE_LIVE_WEB_URL` = one address of
+  the internet (http://example.com, https://self-signed.badssl.com). Not tried: a real Proxmox, NTLM, the camera (the simulator has none).
 
 ## 18. Desk (remote support by Desk-ID)
 
@@ -957,7 +982,7 @@ stored credentials, rights, tunnels, renaming a server's folder – that is the 
 
 **"Speichern auf"** (`NewConnection`): each place has a draft of its own, and leaving a form hands over what was changed in it – also the key, the keyboard
 layout and a certificate's switch set by hand (a server's usual "nicht prüfen" for RDP never comes to this device). What only one place has waits there: the
-folder (per server), the favourite, a website's address, "Im Schlüsselbund speichern" as it was chosen. A key this device cannot use stays with the server, and the form says why.
+folder (per server), the favourite, "Im Schlüsselbund speichern" as it was chosen. A key this device cannot use stays with the server, and the form says why.
 
 **Ways in**: a long press and a swipe on a server's connection; "+" at the server's title and in its folders; "Speichern auf" in the form of every new
 connection, once a server takes one. Without a server nothing is different.

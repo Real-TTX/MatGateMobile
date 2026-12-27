@@ -1,1 +1,3 @@
 "NSLocalNetworkUsageDescription" = "MatGate verbindet sich mit deinen Rechnern und deinem MatGate-Server im lokalen Netz.";
+"NSCameraUsageDescription" = "MatGate nutzt die Kamera, wenn du für eine Website ein Foto aufnimmst.";
+"NSMicrophoneUsageDescription" = "MatGate nutzt das Mikrofon, wenn du für eine Website ein Video aufnimmst.";

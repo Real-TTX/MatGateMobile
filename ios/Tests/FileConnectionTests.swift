@@ -36,7 +36,7 @@ final class FileConnectionTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode([RemoteProtocol].self, from: Data("[3,4,5,6]".utf8)), [.sftp, .ftp, .smb, .webdav], "ThixGate's numbers")
         XCTAssertEqual(RemoteProtocol.files.filter(\.hasKey), [.sftp])
         XCTAssertEqual(RemoteProtocol.files.filter(\.hasDomain), [.smb])
-        XCTAssertEqual(Set(QuickAddress.kinds), Set(RemoteProtocol.remoteAccess + RemoteProtocol.files), "every kind has a quick connection")
+        XCTAssertEqual(Set(QuickAddress.kinds), Set(RemoteProtocol.remoteAccess + RemoteProtocol.files), "every one of them has a quick connection")
     }
 
     /// ThixGate's file connections, read and written again, are the same bytes; `FtpPlain` only when set.

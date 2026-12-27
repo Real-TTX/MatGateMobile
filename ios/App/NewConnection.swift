@@ -36,7 +36,7 @@ struct NewConnection {
 
     /// The fields that are the same text on both sides (the address: `host(_:)`).
     private static let texts: [(WritableKeyPath<RemoteConnection, String>, WritableKeyPath<MatgateDraft, String>)] = [
-        (\.name, \.name), (\.userName, \.userName), (\.domain, \.domain), (\.rootPath, \.rootPath), (\.notes, \.notes),
+        (\.name, \.name), (\.userName, \.userName), (\.domain, \.domain), (\.rootPath, \.rootPath), (\.url, \.url), (\.notes, \.notes),
     ]
 
     /// `account`, `path`: the folder of a server the form was asked for in.
@@ -103,7 +103,7 @@ struct NewConnection {
         }
         if new.key != old.key { takeKey(of: new) }
 
-        // a website or a database of a server is not opened by the device itself
+        // a database of a server is not opened by the device itself
         let kind = new.kind.isSupported ? new.kind : .rdp
         if kind != device.connection.protocolKind {
             device.connection.protocolKind = kind

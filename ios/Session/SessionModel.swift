@@ -34,6 +34,8 @@ final class SessionModel: Identifiable, ScreenHost {
         let canRemember: Bool
         /// The password of a desk session (the one QuickDesk shows at the other computer).
         var isDesk = false
+        /// What is typed goes over the line for everybody to read (a website over http).
+        var isUnencrypted = false
     }
 
     struct CertificatePrompt: Identifiable, Equatable {

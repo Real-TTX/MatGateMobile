@@ -19,6 +19,12 @@ struct CredentialSheet: View {
 
     private var request: CredentialRequest { prompt.request }
 
+    private var unencrypted: some View {
+        Text("The connection is not encrypted: others in the network can read the password.")
+            .foregroundStyle(.orange)
+            .accessibilityIdentifier("credentialUnencrypted")
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -57,8 +63,13 @@ struct CredentialSheet: View {
                             Text("The password QuickDesk or MatDesk shows at the other computer.")
                         }
                     } else if request.failed {
-                        Text("The sign-in was refused. Check the user name and password.")
-                            .foregroundStyle(.red)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("The sign-in was refused. Check the user name and password.")
+                                .foregroundStyle(.red)
+                            if prompt.isUnencrypted { unencrypted }
+                        }
+                    } else if prompt.isUnencrypted {
+                        unencrypted
                     } else if !prompt.canRemember {
                         Text("MatGate asks for this sign-in. This device does not keep it.")
                     }

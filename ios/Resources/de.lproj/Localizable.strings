@@ -393,6 +393,19 @@
 "MatGate sent an answer the app cannot read." = "MatGate hat eine Antwort geschickt, die die App nicht lesen kann.";
 "This connection is no longer shared with you." = "Diese Verbindung ist nicht mehr für dich freigegeben.";
 "Open in the app" = "Öffnen";
+/* Websites of this device (docs/MATGATE.md › 17) */
+"Open website" = "Website öffnen";
+"The address is not a website (https://…)." = "Die Adresse ist keine Website (https://…).";
+"Enter the user name and password below, not in the address." = "Trag Benutzername und Passwort unten ein, nicht in der Adresse.";
+"Only for a website that asks in the browser’s own window, and for Proxmox." = "Nur für Websites, die im Fenster des Browsers danach fragen, und für Proxmox.";
+"The connection is not encrypted: others in the network can read the password." = "Die Verbindung ist nicht verschlüsselt: Andere im Netz können das Passwort mitlesen.";
+"The certificate of “%@” is not trusted." = "Dem Zertifikat von „%@“ wird nicht vertraut.";
+"Share address" = "Adresse teilen";
+"Open in Safari" = "In Safari öffnen";
+"Delete website data" = "Website-Daten löschen";
+"Delete the data of this website?" = "Daten dieser Website löschen?";
+"You are signed out there on this device." = "Du bist dort auf diesem Gerät dann abgemeldet.";
+"Not downloaded" = "Nicht geladen";
 "%lld results" = "%lld Ergebnisse";
 
 /* Session bar (docs/MATGATE.md › 7) */

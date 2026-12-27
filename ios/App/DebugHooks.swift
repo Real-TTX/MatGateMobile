@@ -119,6 +119,8 @@ enum DebugHooks {
     /// shared with the tests of the engines. `MATGATE_LIVE_SSH=host:port` (+ `MATGATE_LIVE_SSH_USER`, default demo, `MATGATE_LIVE_SSH_PASSWORD`) = "Live SSH".
     /// `MATGATE_LIVE_FILES=host` (+ `MATGATE_LIVE_FILES_PASSWORD`, user demo) = "Live SFTP", "Live FTP", "Live SMB", "Live WebDAV" at the ports of the
     /// throwaway file servers (WebDAV: https with a certificate of its own).
+    /// `MATGATE_LIVE_WEB=host` (+ `MATGATE_LIVE_WEB_PASSWORD`, user demo) = "Live http", "Live TLS", … at the ports of `scripts/test-website.mjs`;
+    /// `MATGATE_LIVE_WEB_URL` = "Live URL", any other address.
     static func liveConnections() -> [(RemoteConnection, String)] {
         func split(_ address: String) -> (String, Int)? {
             guard let colon = address.lastIndex(of: ":"), let port = Int(address[address.index(after: colon)...]) else { return nil }
@@ -172,7 +174,27 @@ enum DebugHooks {
                 result.append((c, environment["MATGATE_LIVE_FILES_PASSWORD"] ?? ""))
             }
         }
+        if let host = environment["MATGATE_LIVE_WEB"], !host.isEmpty {
+            let password = environment["MATGATE_LIVE_WEB_PASSWORD"] ?? ""
+            for (name, address, login, ignore) in [("http", "http://\(host):14880/", "", false), ("TLS", "https://\(host):14881/", "", false),
+                                                   ("ohne Prüfung", "https://\(host):14881/", "", true), ("Klartext Basic", "http://\(host):14882/", password, false),
+                                                   ("Basic", "https://\(host):14883/", password, true), ("Digest", "https://\(host):14884/", "", true),
+                                                   ("Weiter", "http://\(host):14880/weiter?nach=http://\(host):14882/", password, false)] {
+                result.append((website("Live " + name, address, ignore: ignore), login))
+            }
+        }
+        if let address = environment["MATGATE_LIVE_WEB_URL"], !address.isEmpty { result.append((website("Live URL", address, ignore: true, user: ""), "")) }
         return result
+    }
+
+    private static func website(_ name: String, _ address: String, ignore: Bool, user: String = "demo") -> RemoteConnection {
+        var c = RemoteConnection()
+        c.name = name
+        c.protocolKind = .website
+        c.url = address
+        c.userName = user
+        c.ignoreCertificate = ignore
+        return LibraryRules.normalize(c)
     }
 
     /// Whether a session opens the invented desktop (`MATGATE_DEMO`): every connection of the invented library and the invented Matgate – not

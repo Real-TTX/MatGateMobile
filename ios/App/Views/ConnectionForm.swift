@@ -75,14 +75,25 @@ struct ConnectionForm: View {
                             Text(verbatim: draft.protocolKind.label)
                         }
                     }
-                    TextField(draft.protocolKind == .webdav ? "Address or URL (https://…)" : "Address (computer name or IP)", text: $draft.host)
-                        .textContentType(.URL)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .focused($focused, equals: "Host")
-                        .accessibilityIdentifier("connectionHost")
-                    problemLine(at: "Host")
+                    if draft.protocolKind.isWebsite {
+                        TextField("Address (https://…)", text: $draft.url)
+                            .textContentType(.URL)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .focused($focused, equals: "Url")
+                            .accessibilityIdentifier("connectionURL")
+                        problemLine(at: "Url")
+                    } else {
+                        TextField(draft.protocolKind == .webdav ? "Address or URL (https://…)" : "Address (computer name or IP)", text: $draft.host)
+                            .textContentType(.URL)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .focused($focused, equals: "Host")
+                            .accessibilityIdentifier("connectionHost")
+                        problemLine(at: "Host")
+                    }
                     if !hasWholeURL {
                         TextField("Port", text: $portText)
                             .keyboardType(.numberPad)
@@ -133,7 +144,9 @@ struct ConnectionForm: View {
                 } header: {
                     Text("Sign-in")
                 } footer: {
-                    if keepPassword {
+                    if draft.protocolKind.isWebsite {
+                        Text("Only for a website that asks in the browser’s own window, and for Proxmox.")
+                    } else if keepPassword {
                         Text("The password stays on this device.")
                     } else {
                         Text("MatGate asks for the password at every connection.")
@@ -144,7 +157,7 @@ struct ConnectionForm: View {
                     keySection
                 }
 
-                if draft.protocolKind == .ftp || draft.protocolKind == .webdav {
+                if draft.protocolKind == .ftp || draft.protocolKind == .webdav || draft.protocolKind.isWebsite {
                     encryptionSection
                 }
 
@@ -212,9 +225,10 @@ struct ConnectionForm: View {
             .sensoryFeedback(.error, trigger: refusals)
             .onChange(of: draft.name) { problem = nil }
             .onChange(of: draft.host) { problem = nil }
+            .onChange(of: draft.url) { problem = nil }
             .onChange(of: portText) { problem = nil }
             .onChange(of: draft.rootPath) { problem = nil }
-            .onChange(of: draft.protocolKind) { _, kind in changed(to: kind) }
+            .onChange(of: draft.protocolKind) { old, kind in changed(from: old, to: kind) }
             .navigationTitle(original == nil ? Text("New connection") : Text("Edit"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(PageLook.ground, for: .navigationBar)
@@ -251,8 +265,8 @@ struct ConnectionForm: View {
 
     // MARK: - files
 
-    /// The address is the whole URL of a WebDAV server: it has its own port.
-    private var hasWholeURL: Bool { draft.protocolKind == .webdav && draft.host.contains("://") }
+    /// The address is the whole URL of a website or a WebDAV server: it has its own port.
+    private var hasWholeURL: Bool { draft.protocolKind.isWebsite || draft.protocolKind == .webdav && draft.host.contains("://") }
 
     private var startFolderPrompt: LocalizedStringKey {
         switch draft.protocolKind {
@@ -262,7 +276,7 @@ struct ConnectionForm: View {
         }
     }
 
-    /// FTP and WebDAV: whether the way is encrypted and its certificate checked.
+    /// FTP, WebDAV and a website: whether the way is encrypted and its certificate checked.
     private var encryptionSection: some View {
         Section {
             if draft.protocolKind == .ftp {
@@ -292,12 +306,19 @@ struct ConnectionForm: View {
     private var typed: RemoteConnection {
         var connection = draft
         connection.port = Int(portText.trimmingCharacters(in: .whitespaces)) ?? 0
+        connection.url = LibraryRules.webAddress(draft.url)
         return connection
     }
 
     /// Another kind: what only the one before had goes when saving; the certificate is checked again unless this very kind came with the check off.
-    private func changed(to kind: RemoteProtocol) {
+    private func changed(from old: RemoteProtocol, to kind: RemoteProtocol) {
         problem = nil
+        // the address goes along where the other kind has its own field for it
+        if kind.isWebsite && draft.url.isEmpty {
+            draft.url = draft.host
+        } else if old.isWebsite && draft.host.isEmpty {
+            draft.host = LibraryRules.websiteURL(LibraryRules.webAddress(draft.url)).flatMap(WebsiteOrigin.init)?.host ?? ""
+        }
         draft.ignoreCertificate = original.map { $0.protocolKind == kind && $0.ignoreCertificate } ?? false
     }
 
@@ -389,7 +410,7 @@ struct ConnectionForm: View {
     }
 
     /// The fields that show the message of a refused save right below them; any other message stands at the top of the form.
-    private static let fieldsWithMessage: Set<String> = ["Name", "Host", "Port", "RootPath"]
+    private static let fieldsWithMessage: Set<String> = ["Name", "Host", "Url", "Port", "RootPath"]
 
     @ViewBuilder private func problemLine(at field: String) -> some View {
         if let problem, problem.field == field { problemLine(problem) }
