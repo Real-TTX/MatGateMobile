@@ -90,8 +90,9 @@ struct DatabaseBatch: Decodable, Hashable, Sendable {
     var affected: Int?
     var elapsedMs: Int?
     var readOnly = false
-    /// Suggested where a database asks for its login.
-    var userName = ""
+    /// What the server said beside its results (a NOTICE, a PRINT, a warning), and whether there were more results than are kept: own databases only.
+    var messages: [String] = []
+    var truncated = false
 
     init(results: [DatabaseResult] = [], affected: Int? = nil, elapsedMs: Int? = nil, readOnly: Bool = false) {
         self.results = results
@@ -282,11 +283,11 @@ struct MatgateDataAPI: Sendable {
     }
 }
 
-/// A website, or a database of a Matgate, open in the app (`AppModel.browsing`).
+/// A website or a database open in the app (`AppModel.browsing`).
 struct BrowseTarget: Identifiable, Hashable, Sendable {
     enum Source: Hashable, Sendable {
         case matgate(account: UUID, item: MatgateConnectionItem)
-        /// A website of this device (`AppModel.connection`).
+        /// A website or a database of this device (`AppModel.connection`).
         case local(UUID)
     }
 
@@ -315,14 +316,14 @@ struct BrowseTarget: Identifiable, Hashable, Sendable {
         protocolKind = connection.protocolKind
     }
 
-    /// The website of this device.
+    /// The website or database of this device.
     var connectionID: UUID? {
         if case .local(let id) = source { return id }
         return nil
     }
 }
 
-/// What the database browser and the web view read through: Matgate's data API, or the invented answers of the demo.
+/// What the database browser and the web view read through: Matgate's data API, the engine of an own database (`OwnDatabase`), or the invented answers of the demo.
 protocol MatgateDataSource: Sendable {
     func databases(login: DatabaseLogin?) async throws -> (databases: [String], current: String)
     func objects(database: String, login: DatabaseLogin?) async throws -> [DatabaseObject]

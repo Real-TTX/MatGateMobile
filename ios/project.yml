@@ -50,6 +50,8 @@ targets:
         product: MatFiles
       - package: MatRemote
         product: MatSMB
+      - package: MatRemote
+        product: MatDatabase
       - package: SwiftTerm
     info:
       path: App/Info.plist

@@ -804,7 +804,7 @@ The owner asked on 13.12.2026: "können wir noch ‚Websites' und Datenbanken un
 the sessions and terminals. From **Matgate 0.80.0** on (`MatgateAccount.hasDataViews`, `/app/api/me` lists the features `database` and `website`) a
 Matgate's database (SQL Server, MySQL/MariaDB, PostgreSQL) and website open IN the app – not as a session: `ConnectionEntry.opensInApp`,
 `AppModel.browsing` (`BrowseTarget`), full screen over the library on the phone and the iPad (`View.browsing()` on the library's `NavigationStack` and on
-the split view). The own library's websites open too, from the device itself (below); its databases (ThixGate's) stay dimmed.
+the split view). The own library's websites and databases open too, from the device itself (below).
 
 **Matgate** (`Web/EndpointMapping.AppData.cs`, device token as Bearer):
 - `GET /app/api/db/{id}/databases|objects|rows|table`, `POST …/query|cancel` – the database browser's own endpoints (`EndpointMapping.Database.cs`) for
@@ -832,7 +832,7 @@ the split view). The own library's websites open too, from the device itself (be
 - **Throwaway** (13.12.2026): ve-docker-2 `~/matgate-dbweb-test` – Matgate of the branch at `10.10.238.204:14850` (admin@example.com / Start12345), a
   PostgreSQL `shop` (240 customers), a MariaDB `lager`, an nginx page; the connections "Test PostgreSQL", "… ohne Passwort", "Test MariaDB", "Test
   Website" in "Labor". `docker compose down -v` there removes it.
-- Not yet: editing rows, designing tables, export, a plan (Matgate's page has them); the own library's databases.
+- Not yet: editing rows, designing tables, export, a plan (Matgate's page has them).
 
 ### Websites of this device
 
@@ -865,11 +865,32 @@ or password in the address, it would stand in the file. Home takes "https://…"
   the internet (http://example.com, https://self-signed.badssl.com). NTLM and Proxmox's ticket only against that script (`MATGATE_LIVE_PROXMOX`: its port 14885 led to
   a port 8006). Not tried: a real Proxmox, the camera (the simulator has none; a page of the same kind over the website is tested).
 
-### Databases of the device itself (engines)
+### Databases of this device
 
-27.12.2026, the owner wants databases as connections of the device too, as MatGate Desktop has them. This part is the ENGINES only: the package product
-**`MatDatabase`** (`ios/Packages/MatRemote/Sources/MatDatabase`). The library, the form and the view follow; until then the app does not link it. Scope:
-today's browser – look at everything, run SQL, stop it; no editing of rows, no designing of tables. State: the three engines
+28.12.2026: PostgreSQL, MySQL/MariaDB and SQL Server are kinds of connection of the own library and open straight from the device. Look at everything, sort, page, run SQL,
+stop it – no editing of rows, no designing of tables, no export (the owner's decision).
+
+- **The library** is the Desktop's: `Protocol` `Postgres`, `MySql`, `MsSql`; `Host`, `Port` (0: the kind's own), `UserName`, `Database` (≤ 128, empty: none chosen), `IgnoreCertificate`. Its
+  default there is true, so such a connection of a Desktop's file comes unchecked and the list says "Zertifikat nicht geprüft"; one made here checks. `Domain` of SQL Server makes the sign-in
+  Windows' – **the Desktop has no such field for it: it reads the file, but drops the domain when the connection is saved there**. No quick connect: Matgate's page has none for databases.
+- **The form**: another kind takes the address along, not the port. With "Zertifikat nicht prüfen" it says that such a server can ask for the readable password.
+- **`App/OwnDatabase.swift`** is the browser's `MatgateDataSource` over one `DatabaseEngine`; it connects at the first call. What the engine asks are sheets, one after the other, with the sessions'
+  known hosts. The stored password is sent once; refused, the person is asked, and after "Abbrechen" the next try asks first. "Passwort speichern" is kept when the server took it, not before.
+  Without encryption `UnencryptedSheet` says what others can read (`.data`, `.password`) before anything is sent, and in red when this server had a certificate before; a yes holds while the
+  browser is open.
+- **The view** is Matgate's, with the server below the title (and a sign: unencrypted, certificate not checked). A table too large to count has "Weitere Zeilen laden" as long as the last page was full.
+  What the server says beside its results (NOTICE, PRINT, warnings) stands below them.
+- **A statement** runs on when its page is left or the app goes to the background (iOS gives it some time), and is there with its result; closing the browser asks first and then stops it on the server.
+  An unconfirmed stop (`.stopUnconfirmed`) and a connection lost behind a statement say "Die Anweisung wird vielleicht trotzdem ausgeführt" – after the browser was left as a message of the app.
+  "Neu verbinden" only connects: nothing is sent twice.
+- **It lives in `AppModel`** until `browsing` changes, not in the view: a page of the system over it, or another layout of the window, ends neither the connection nor the statement.
+- **Errors**: `DatabaseErrorWords.swift`, a sentence for every `Kind` and `Reason`, below it the server's own words, line and code. Shown, never logged.
+- Tests: `OwnDatabaseTests` (a fake engine that keeps the contract); UI `DatabaseUITests` with `MATGATE_LIVE_DB=<host>` + `_PASSWORD` (user and database `demo`; PostgreSQL 14840, 14841 without TLS,
+  MariaDB 14842, 14843 without TLS; tables `kunden` with 240 rows, `zaehler` with one 0, the schema `lager`) and `MATGATE_LIVE_MSSQL=<host:port>` (user sa, the same password).
+
+### The engines of the databases
+
+27.12.2026: the package product **`MatDatabase`** (`ios/Packages/MatRemote/Sources/MatDatabase`). State: the three engines
 stand and are tested against real servers (PostgreSQL 18, MariaDB 11.8, SQL Server 2022).
 
 **The contract** (`DatabaseEngine.swift`; its doc comments are the requirements): `DatabaseEngine` (`connect(host:)`, `security`, `databases`, `objects`,

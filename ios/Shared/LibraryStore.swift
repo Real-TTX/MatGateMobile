@@ -59,7 +59,7 @@ enum LibraryRules {
                 c.host = origin.host
                 c.port = origin.isDefaultPort ? 0 : origin.port
             }
-            c.database = ""
+            c.database = c.protocolKind.isDatabase ? c.database.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         }
 
         // a session on Matgate is for remote desktops über Matgate only
@@ -110,6 +110,9 @@ enum LibraryRules {
         }
         if c.protocolKind.isFiles && !isStartFolder(c.rootPath) {
             return LibraryError(message: String(localized: "The start folder is not valid (at most 500 characters, without “..”)."), field: "RootPath")
+        }
+        if c.database.utf16.count > 128 || c.database.unicodeScalars.contains(where: { $0.value < 0x20 }) {
+            return LibraryError(message: String(localized: "The name of the database is not valid (at most 128 characters)."), field: "Database")
         }
         if c.notes.utf16.count > 4000 {
             return LibraryError(message: String(localized: "The note may be at most 4000 characters long."), field: "Notes")

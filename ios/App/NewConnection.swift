@@ -36,7 +36,8 @@ struct NewConnection {
 
     /// The fields that are the same text on both sides (the address: `host(_:)`).
     private static let texts: [(WritableKeyPath<RemoteConnection, String>, WritableKeyPath<MatgateDraft, String>)] = [
-        (\.name, \.name), (\.userName, \.userName), (\.domain, \.domain), (\.rootPath, \.rootPath), (\.url, \.url), (\.notes, \.notes),
+        (\.name, \.name), (\.userName, \.userName), (\.domain, \.domain), (\.rootPath, \.rootPath), (\.url, \.url), (\.database, \.database),
+        (\.notes, \.notes),
     ]
 
     /// `account`, `path`: the folder of a server the form was asked for in.
@@ -74,7 +75,6 @@ struct NewConnection {
         }
 
         let kind = new.connection.protocolKind
-        // (a kind only a server has shows as RDP here: untouched, it is still there)
         if kind != old.connection.protocolKind {
             server.kind = kind
             server.ignoreCertificate = MatgateDraft.ignoresCertificate(kind)
@@ -103,7 +103,7 @@ struct NewConnection {
         }
         if new.key != old.key { takeKey(of: new) }
 
-        // a database of a server is not opened by the device itself
+        // what this device cannot open by itself (none today)
         let kind = new.kind.isSupported ? new.kind : .rdp
         if kind != device.connection.protocolKind {
             device.connection.protocolKind = kind

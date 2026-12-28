@@ -121,6 +121,8 @@ enum DebugHooks {
     /// throwaway file servers (WebDAV: https with a certificate of its own).
     /// `MATGATE_LIVE_WEB=host` (+ `MATGATE_LIVE_WEB_PASSWORD`, user demo) = "Live http", "Live TLS", … at the ports of `scripts/test-website.mjs`;
     /// `MATGATE_LIVE_WEB_URL` = "Live URL", any other address; `MATGATE_LIVE_PROXMOX` = "Live Proxmox", its port 14885 led to a port 8006.
+    /// `MATGATE_LIVE_DB=host` (+ `MATGATE_LIVE_DB_PASSWORD`, user demo) = "Live PostgreSQL", "Live MariaDB" (a certificate of their own) and the same "Klartext" (no
+    /// TLS) and "ohne Passwort" (none saved) at the ports 14840 to 14843; `MATGATE_LIVE_MSSQL=host:port` = "Live SQL Server" (user sa, the same password).
     static func liveConnections() -> [(RemoteConnection, String)] {
         func split(_ address: String) -> (String, Int)? {
             guard let colon = address.lastIndex(of: ":"), let port = Int(address[address.index(after: colon)...]) else { return nil }
@@ -185,11 +187,34 @@ enum DebugHooks {
                 result.append((website("Live " + name, address, ignore: ignore), login))
             }
         }
+        if let host = environment["MATGATE_LIVE_DB"], !host.isEmpty {
+            let password = environment["MATGATE_LIVE_DB_PASSWORD"] ?? ""
+            for (name, kind, port, login) in [("PostgreSQL", RemoteProtocol.postgres, 14840, password), ("PostgreSQL Klartext", .postgres, 14841, password),
+                                              ("MariaDB", .mySQL, 14842, password), ("MariaDB Klartext", .mySQL, 14843, password),
+                                              ("ohne Passwort", .postgres, 14840, ""), ("falsches Passwort", .mySQL, 14842, "falsch")] {
+                result.append((database("Live " + name, kind, host, port), login))
+            }
+        }
+        if let address = environment["MATGATE_LIVE_MSSQL"], let (host, port) = split(address) {
+            result.append((database("Live SQL Server", .sqlServer, host, port, user: "sa"), environment["MATGATE_LIVE_DB_PASSWORD"] ?? ""))
+        }
         if let address = environment["MATGATE_LIVE_PROXMOX"], !address.isEmpty {
             result.append((website("Live Proxmox", address, ignore: true), environment["MATGATE_LIVE_WEB_PASSWORD"] ?? ""))
         }
         if let address = environment["MATGATE_LIVE_WEB_URL"], !address.isEmpty { result.append((website("Live URL", address, ignore: true, user: ""), "")) }
         return result
+    }
+
+    private static func database(_ name: String, _ kind: RemoteProtocol, _ host: String, _ port: Int, user: String = "demo") -> RemoteConnection {
+        var c = RemoteConnection()
+        c.name = name
+        c.protocolKind = kind
+        c.host = host
+        c.port = port
+        c.userName = user
+        c.database = "demo"
+        c.ignoreCertificate = false
+        return LibraryRules.normalize(c)
     }
 
     private static func website(_ name: String, _ address: String, ignore: Bool, user: String = "demo") -> RemoteConnection {

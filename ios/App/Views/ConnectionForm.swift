@@ -95,11 +95,19 @@ struct ConnectionForm: View {
                         problemLine(at: "Host")
                     }
                     if !hasWholeURL {
-                        TextField("Port", text: $portText)
+                        TextField("Port", text: $portText, prompt: portPrompt)
                             .keyboardType(.numberPad)
                             .focused($focused, equals: "Port")
                             .accessibilityIdentifier("connectionPort")
                         problemLine(at: "Port")
+                    }
+                    if draft.protocolKind.isDatabase {
+                        TextField("Database (empty: all)", text: $draft.database)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .focused($focused, equals: "Database")
+                            .accessibilityIdentifier("connectionDatabase")
+                        problemLine(at: "Database")
                     }
                     if draft.protocolKind.isFiles {
                         TextField(startFolderPrompt, text: $draft.rootPath)
@@ -112,7 +120,7 @@ struct ConnectionForm: View {
                 } footer: {
                     if !draft.protocolKind.isSupported {
                         Text("MatGate cannot open this protocol yet; the connection is kept as it is.")
-                    } else if !hasWholeURL {
+                    } else if !hasWholeURL && !draft.protocolKind.isDatabase {
                         Text("Port empty: \(String(draft.protocolKind.defaultPort)).")
                     }
                 }
@@ -144,7 +152,10 @@ struct ConnectionForm: View {
                 } header: {
                     Text("Sign-in")
                 } footer: {
-                    if draft.protocolKind.isWebsite {
+                    if draft.protocolKind == .sqlServer && !draft.domain.trimmingCharacters(in: .whitespaces).isEmpty {
+                        Text("With a domain you sign in with a Windows account.")
+                            .accessibilityIdentifier("windowsHint")
+                    } else if draft.protocolKind.isWebsite {
                         Text("Only for a website that asks in the browser’s own window, and for Proxmox.")
                     } else if keepPassword {
                         Text("The password stays on this device.")
@@ -157,7 +168,7 @@ struct ConnectionForm: View {
                     keySection
                 }
 
-                if draft.protocolKind == .ftp || draft.protocolKind == .webdav || draft.protocolKind.isWebsite {
+                if draft.protocolKind == .ftp || draft.protocolKind == .webdav || draft.protocolKind.isWebsite || draft.protocolKind.isDatabase {
                     encryptionSection
                 }
 
@@ -228,6 +239,7 @@ struct ConnectionForm: View {
             .onChange(of: draft.url) { problem = nil }
             .onChange(of: portText) { problem = nil }
             .onChange(of: draft.rootPath) { problem = nil }
+            .onChange(of: draft.database) { problem = nil }
             .onChange(of: draft.protocolKind) { old, kind in changed(from: old, to: kind) }
             .navigationTitle(original == nil ? Text("New connection") : Text("Edit"))
             .navigationBarTitleDisplayMode(.inline)
@@ -276,7 +288,12 @@ struct ConnectionForm: View {
         }
     }
 
-    /// FTP, WebDAV and a website: whether the way is encrypted and its certificate checked.
+    /// The databases show their default port in the field itself.
+    private var portPrompt: Text {
+        draft.protocolKind.isDatabase ? Text(verbatim: "Port (\(draft.protocolKind.defaultPort))") : Text("Port")
+    }
+
+    /// FTP, WebDAV, a website and a database: whether the way is encrypted and its certificate checked.
     private var encryptionSection: some View {
         Section {
             if draft.protocolKind == .ftp {
@@ -297,7 +314,12 @@ struct ConnectionForm: View {
                 Text("\(draft.protocolKind.label) without encryption: only in your own network or through a VPN.")
                     .accessibilityIdentifier("unencryptedHint")
             } else if draft.ignoreCertificate {
-                Text("Without the check MatGate does not notice when another computer answers at this address.")
+                if draft.protocolKind.isDatabase {
+                    Text("A server that is not checked can ask for your password in plain text.")
+                        .accessibilityIdentifier("uncheckedHint")
+                } else {
+                    Text("Without the check MatGate does not notice when another computer answers at this address.")
+                }
             }
         }
     }
@@ -314,7 +336,15 @@ struct ConnectionForm: View {
     private func changed(from old: RemoteProtocol, to kind: RemoteProtocol) {
         problem = nil
         draft.carryAddress(from: old, to: kind, port: typed.port)
+        portText = Self.port(portText, from: old, to: kind, original: original)
         draft.ignoreCertificate = original.map { $0.protocolKind == kind && $0.ignoreCertificate } ?? false
+    }
+
+    /// A port belongs to its kind: another kind begins with its own default, unless both have the same one (SSH and SFTP) – or it is the kind the connection had.
+    static func port(_ typed: String, from old: RemoteProtocol, to kind: RemoteProtocol, original: RemoteConnection?) -> String {
+        if old.defaultPort == kind.defaultPort { return typed }
+        guard let original, original.protocolKind == kind, original.port > 0, !kind.isWebsite else { return "" }
+        return String(original.port)
     }
 
     // MARK: - the key (SSH, SFTP)
@@ -405,7 +435,7 @@ struct ConnectionForm: View {
     }
 
     /// The fields that show the message of a refused save right below them; any other message stands at the top of the form.
-    private static let fieldsWithMessage: Set<String> = ["Name", "Host", "Url", "Port", "RootPath"]
+    private static let fieldsWithMessage: Set<String> = ["Name", "Host", "Url", "Port", "RootPath", "Database"]
 
     @ViewBuilder private func problemLine(at field: String) -> some View {
         if let problem, problem.field == field { problemLine(problem) }

@@ -42,16 +42,16 @@ enum ConnectionEntry: Identifiable, Hashable, Sendable {
         }
     }
 
-    /// Desktops, terminals and files open; the others are shown, not opened ("in MatGate noch nicht"). An SSH connection of a Matgate opens as a
+    /// Desktops, terminals, files, websites and databases open; the others are shown, not opened ("in MatGate noch nicht"). An SSH connection of a Matgate opens as a
     /// terminal on Matgate from Matgate 0.75.0 on (`MatgateAccount.hasTerminals`; docs/MATGATE.md › 16) – an older one has none for a device token –,
     /// its files from 0.102.0 on (`hasFiles`; › 19).
     var isSupported: Bool {
         if case .matgate(_, let item) = self {
             if protocolKind.isTerminal { return item.opensTerminal }
             if protocolKind.isFiles { return item.opensFiles }
-            if protocolKind.isWebsite { return opensInApp }
+            if protocolKind.isWebsite || protocolKind.isDatabase { return opensInApp }
         }
-        return protocolKind.isSupported || opensInApp
+        return protocolKind.isSupported
     }
 
     /// The files of a server: they open in the file browser (`FilesWindow`), not as a session.
@@ -63,11 +63,12 @@ enum ConnectionEntry: Identifiable, Hashable, Sendable {
         return protocolKind.isTerminal || protocolKind.isFiles || protocolKind.isDatabase || protocolKind.isWebsite
     }
 
-    /// A website, or a database of a Matgate: it opens in the app's web view or database browser – not as a session (`AppModel.browsing`; docs/MATGATE.md › 17).
-    /// A Matgate's from Matgate 0.80.0 on; the own library's databases stay dimmed.
+    /// A website or a database: it opens in the app's web view or database browser – not as a session (`AppModel.browsing`; docs/MATGATE.md › 17). A
+    /// Matgate's from Matgate 0.80.0 on.
     var opensInApp: Bool {
-        if case .matgate(_, let item) = self { return (protocolKind.isDatabase || protocolKind.isWebsite) && item.opensData }
-        return protocolKind.isWebsite
+        guard protocolKind.isDatabase || protocolKind.isWebsite else { return false }
+        if case .matgate(_, let item) = self { return item.opensData }
+        return true
     }
 
     /// What a row says under the name: the address (a Matgate's connection: the host Matgate goes to).
@@ -98,7 +99,7 @@ enum ConnectionEntry: Identifiable, Hashable, Sendable {
     func matches(_ term: String) -> Bool {
         switch self {
         case .local(let c):
-            return [c.name, c.host, c.url, c.userName, c.notes, c.tags].contains { $0.localizedCaseInsensitiveContains(term) }
+            return [c.name, c.host, c.url, c.database, c.userName, c.notes, c.tags].contains { $0.localizedCaseInsensitiveContains(term) }
         case .matgate(_, let item):
             return [item.name, item.host, item.userName, item.notes].contains { $0.localizedCaseInsensitiveContains(term) }
         }

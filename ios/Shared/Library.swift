@@ -50,7 +50,7 @@ struct NetDate: Codable, Hashable, Comparable, Sendable {
 }
 
 /// The protocol of a connection, stored by its name as ThixGate's `ConnectionProtocol` ("Rdp", "Vnc", "Ssh", "Sftp", …). MatGate opens RDP, VNC and SSH as
-/// sessions, the files of SFTP, FTP, SMB and WebDAV, and websites (`website`); the others (databases of ThixGate) are kept as they are and shown as not supported.
+/// sessions, the files of SFTP, FTP, SMB and WebDAV, websites (`website`) and databases (`databases`); the others are kept as they are and shown as not supported.
 enum RemoteProtocol: Hashable, Sendable, Codable {
     case rdp
     case vnc
@@ -113,8 +113,8 @@ enum RemoteProtocol: Hashable, Sendable, Codable {
     static let remoteAccess: [RemoteProtocol] = [.rdp, .vnc, .ssh]
     static let files: [RemoteProtocol] = [.sftp, .ftp, .smb, .webdav]
 
-    /// What MatGate opens by itself: a desktop, a terminal, files or a website.
-    var isSupported: Bool { isScreen || isTerminal || isFiles || isWebsite }
+    /// What MatGate opens by itself: a desktop, a terminal, files, a website or a database.
+    var isSupported: Bool { isScreen || isTerminal || isFiles || isWebsite || isDatabase }
 
     /// A desktop: a picture with its quality and resolution.
     var isScreen: Bool { self == .rdp || self == .vnc }
@@ -128,14 +128,14 @@ enum RemoteProtocol: Hashable, Sendable, Codable {
     /// SSH and SFTP sign in with a key as well (ThixGate's `HasKeyFile`).
     var hasKey: Bool { self == .ssh || self == .sftp }
 
-    /// A database (SQL Server, MySQL/MariaDB, PostgreSQL): a Matgate's opens in the database browser (`DatabaseBrowserView`).
-    var isDatabase: Bool { self == .other("MsSql") || self == .other("MySql") || self == .other("Postgres") }
+    /// A database (SQL Server, MySQL/MariaDB, PostgreSQL): it opens in the database browser (`DatabaseBrowserView`), a Matgate's through Matgate.
+    var isDatabase: Bool { Self.databases.contains(self) }
 
     /// A website: it opens in the app's web view (`WebsiteView`), a Matgate's through Matgate.
     var isWebsite: Bool { self == .other("Web") }
 
-    /// RDP and SMB have a domain.
-    var hasDomain: Bool { self == .rdp || self == .smb }
+    /// RDP, SMB and SQL Server have a domain (there it makes the sign-in Windows'; MatGate Desktop knows none for it and drops it when it saves).
+    var hasDomain: Bool { self == .rdp || self == .smb || self == .sqlServer }
 
     /// Shown in the lists ("RDP", "VNC", "SSH", "Website" …).
     var label: String {
@@ -339,7 +339,7 @@ struct RemoteConnection: Identifiable, Hashable, Sendable, Codable {
     /// ThixGate's saved credentials (their passwords never come to this device); kept.
     var credentialId: UUID?
     var userName = ""
-    /// RDP and SMB.
+    /// RDP, SMB and SQL Server.
     var domain = ""
     var notes = ""
     /// Comma separated.
@@ -350,7 +350,7 @@ struct RemoteConnection: Identifiable, Hashable, Sendable, Codable {
     var quality: SessionQuality = .auto
     /// "auto" (follow the screen), "native" or "WxH".
     var resolution = "auto"
-    /// RDP, WebDAV, FTP with TLS, a website: accept the certificate without asking. ThixGate's default is true; a connection made in MatGate starts with false (`ConnectionDraft`).
+    /// RDP, WebDAV, FTP with TLS, a website, a database: accept the certificate without asking. ThixGate's default is true; a connection made in MatGate starts with false (`ConnectionDraft`).
     var ignoreCertificate = true
     /// RDP: the Windows keyboard layout (0x407 German, 0x409 US).
     var keyboardLayout: UInt32 = 0x407
@@ -365,7 +365,7 @@ struct RemoteConnection: Identifiable, Hashable, Sendable, Codable {
     var rootPath = ""
     /// A website: its whole address; `host` and `port` follow it (`LibraryRules.normalize`).
     var url = ""
-    /// What ThixGate's databases have (kept).
+    /// A database server: the database to begin with; empty: none chosen.
     var database = ""
 
     // Gateway
@@ -420,7 +420,7 @@ struct RemoteConnection: Identifiable, Hashable, Sendable, Codable {
 
     /// Any certificate is accepted, where there is one.
     var skipsCertificate: Bool {
-        ignoreCertificate && !isUnencrypted && (protocolKind == .rdp || protocolKind == .webdav || protocolKind == .ftp || protocolKind.isWebsite)
+        ignoreCertificate && !isUnencrypted && (protocolKind == .ftp || protocolKind.hasCertificate)
     }
 
     static let keys = ["Id", "Name", "Protocol", "Host", "Port", "FolderId", "CredentialId", "UserName", "Domain", "Notes", "Tags", "IsFavorite",

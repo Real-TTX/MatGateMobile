@@ -36,6 +36,8 @@ final class SessionModel: Identifiable, ScreenHost {
         var isDesk = false
         /// What is typed goes over the line for everybody to read (a website over http).
         var isUnencrypted = false
+        /// A database may have accounts without a password.
+        var allowsEmptyPassword = false
         /// A website of this device asks.
         var website: Website?
 

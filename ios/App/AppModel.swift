@@ -39,8 +39,17 @@ final class AppModel {
     private(set) var started: Bool
     /// A message for the person (a Matgate signed this device out).
     var notice: String?
-    /// A website, or a database of a Matgate, open in the database browser or the web view (full screen over the library; docs/MATGATE.md › 17).
-    var browsing: BrowseTarget?
+    /// A website or a database open in the web view or the database browser (full screen over the library; docs/MATGATE.md › 17).
+    var browsing: BrowseTarget? {
+        didSet {
+            guard browsing?.id != oldValue?.id else { return }
+            databaseBrowser?.own?.close()
+            databaseBrowser = nil
+        }
+    }
+    /// What the open database browser knows. Here, not in its view: a page of the system over it, or another layout of the window, makes the view go and come
+    /// back, and neither ends a connection or a statement.
+    @ObservationIgnored private var databaseBrowser: DatabaseBrowserModel?
 
     /// Connections opened by their address alone (Home's field): in no list, as long as the app runs.
     private var quick: [UUID: RemoteConnection] = [:]
@@ -149,12 +158,14 @@ final class AppModel {
         if isWebsite { websiteData.remove(id) }
     }
 
-    /// "Passwort speichern" in the sign-in of a website: also the user name, which many of them do not have in the library yet.
-    func rememberLogin(userName: String, password: String, of id: UUID) async {
+    /// "Passwort speichern" in the sign-in of a website or a database: also the user name, which many of them do not have in the library yet.
+    func rememberLogin(userName: String, password: String, domain: String? = nil, of id: UUID) async {
         guard var connection = data.connection(id) else { return }
         vault.setPassword(password, for: id)
-        guard !userName.isEmpty, connection.userName != userName else { return }
-        connection.userName = userName
+        let before = connection
+        if !userName.isEmpty { connection.userName = userName }
+        if let domain, connection.protocolKind.hasDomain { connection.domain = domain }
+        guard connection != before else { return }
         _ = try? await library.save(connection, accounts: nil)
         data = await library.read()
     }
@@ -282,9 +293,21 @@ final class AppModel {
         if !temporary { AppGroup.defaults.set(usedHere.mapValues(\.timeIntervalSince1970), forKey: Self.usedHereKey) }
     }
 
-    /// The data API of a Matgate's connection: its server and the device token (nil: signed out). The demo's invented Matgate has its own invented answers.
+    /// The database browser of what is open, the same one until it is left; nil: signed out, gone, or left meanwhile.
+    func databaseBrowser(for target: BrowseTarget) async -> DatabaseBrowserModel? {
+        if let databaseBrowser, databaseBrowser.target.id == target.id { return databaseBrowser }
+        let source = await dataSource(for: target)
+        if let databaseBrowser, databaseBrowser.target.id == target.id { return databaseBrowser }
+        guard let source, browsing?.id == target.id else { return nil }
+        let model = DatabaseBrowserModel(target: target, source: source) { [weak self] in self?.dataSignedOut(target) }
+        databaseBrowser = model
+        return model
+    }
+
+    /// The data API of a Matgate's connection: its server and the device token (nil: signed out) – or the engine of an own database (nil: gone). The demo's
+    /// invented Matgate has its own invented answers.
     func dataSource(for target: BrowseTarget) async -> MatgateDataSource? {
-        guard case .matgate(let accountID, let item) = target.source else { return nil }
+        guard case .matgate(let accountID, let item) = target.source else { return target.connectionID.flatMap(ownDatabase) }
         #if DEBUG
         if accountID == DebugHooks.demoAccountID { return DemoData(connection: item.id) }
         #endif
@@ -295,6 +318,7 @@ final class AppModel {
 
     /// The database browser or the web view met a 401 without `needsLogin`: Matgate signed this device out – the library says so.
     func dataSignedOut(_ target: BrowseTarget) {
+        guard browsing?.id == target.id else { return }
         browsing = nil
         if case .matgate(let account, _) = target.source { Task { await refresh(account) } }
     }

@@ -302,7 +302,7 @@ struct QuickConnectSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    ProtocolPicker(selection: $kind)
+                    ProtocolPicker(selection: $kind, hasDatabases: false)
                     TextField(kind.isWebsite ? "Address (https://…)" : kind == .webdav ? "Address or URL (https://…)" : "Address (computer name or IP)", text: $text)
                         .keyboardType(.URL)
                         .textContentType(.URL)

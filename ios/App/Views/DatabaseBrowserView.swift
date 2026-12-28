@@ -1,14 +1,15 @@
 import MatKit
 import SwiftUI
 
-/// The database browser of a Matgate's database (SQL Server, MySQL/MariaDB, PostgreSQL; docs/MATGATE.md › 17): its databases, their tables and
-/// views, a table's rows page by page, a statement typed in – read through Matgate (`MatgateDataAPI`), which signs in to the database with its stored
-/// login. A connection without one asks here; what was typed is sent with every request and forgotten when the browser closes. "Nur lesen" in Matgate
-/// is said here and held there. Full screen over the library (phone and iPad).
+/// The database browser (SQL Server, MySQL/MariaDB, PostgreSQL; docs/MATGATE.md › 17): the databases, their tables and views, a table's rows page by page, a
+/// statement typed in. A Matgate's is read through Matgate (`MatgateDataAPI`), which signs in to the database with its stored login. A connection without one
+/// asks here; what was typed is sent with every request and forgotten when the browser closes. "Nur lesen" in Matgate is said here and held there. One of this
+/// device is read straight from it (`OwnDatabase`), whose questions are sheets here. Full screen over the library (phone and iPad).
 struct DatabaseBrowserView: View {
     @Environment(AppModel.self) private var app
     let target: BrowseTarget
     @State private var model: DatabaseBrowserModel?
+    @State private var asksToStop = false
 
     var body: some View {
         NavigationStack {
@@ -22,21 +23,30 @@ struct DatabaseBrowserView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button {
-                        app.browsing = nil
+                        if model?.own?.statements.isEmpty == false { asksToStop = true } else { app.browsing = nil }
                     } label: {
                         Label("Close", systemImage: "xmark")
                     }
                     .accessibilityIdentifier("closeBrowser")
+                    .confirmationDialog(Text("A statement is still running."), isPresented: $asksToStop, titleVisibility: .visible) {
+                        Button("Stop and close", role: .destructive) { app.browsing = nil }
+                    }
                 }
             }
         }
+        // opened once, whatever makes the view go and come back: the model stays in `AppModel` until the browser is left
         .task {
             guard model == nil else { return }
-            guard let source = await app.dataSource(for: target) else {
-                app.dataSignedOut(target)
-                return
+            model = await app.databaseBrowser(for: target)
+            if model == nil && !Task.isCancelled { app.dataSignedOut(target) }
+        }
+        .sheet(item: Binding(get: { model?.own?.prompt }, set: { if $0 == nil { model?.own?.answer(.no) } })) { prompt in
+            switch prompt {
+            case .credentials(let prompt):
+                CredentialSheet(prompt: prompt, name: target.name) { model?.own?.answer($0.map(OwnDatabase.Answer.credentials) ?? .no) }
+            case .certificate(let prompt): CertificateSheet(prompt: prompt) { model?.own?.answer(.certificate($0)) }
+            case .unencrypted(let prompt): UnencryptedSheet(prompt: prompt) { model?.own?.answer(.unencrypted($0)) }
             }
-            model = DatabaseBrowserModel(target: target, source: source) { [weak app] in app?.dataSignedOut(target) }
         }
         .sheet(item: Binding(get: { model?.loginRequest }, set: { model?.loginRequest = $0 })) { request in
             DatabaseLoginSheet(request: request) { login in
@@ -61,10 +71,14 @@ final class DatabaseBrowserModel {
     let target: BrowseTarget
     let source: MatgateDataSource
     let signedOut: () -> Void
+    /// A database of this device.
+    var own: OwnDatabase? { source as? OwnDatabase }
     private(set) var login: DatabaseLogin?
     var loginRequest: LoginRequest?
     /// The statement of the SQL page, kept while the browser is open (never stored: it may name what is in the database).
     var sql = ""
+    /// The SQL page of each database: a statement runs on when its page is left, and is there again with its result.
+    @ObservationIgnored private var queries: [String: DatabaseQuery] = [:]
     /// Counts the logins typed in: a page that waited for one loads again.
     private(set) var loginGeneration = 0
 
@@ -72,6 +86,13 @@ final class DatabaseBrowserModel {
         self.target = target
         self.source = source
         self.signedOut = signedOut
+    }
+
+    func query(_ database: String) -> DatabaseQuery {
+        if let query = queries[database] { return query }
+        let query = DatabaseQuery()
+        queries[database] = query
+        return query
     }
 
     func signIn(_ login: DatabaseLogin) {
@@ -94,6 +115,120 @@ final class DatabaseBrowserModel {
     }
 }
 
+/// The statement of one database: what runs, and what the last one gave.
+@MainActor
+@Observable
+final class DatabaseQuery {
+    private(set) var running: String?
+    private(set) var stopping = false
+    private(set) var batch: DatabaseBatch?
+    private(set) var problem: String?
+    /// Stopped by the person: no fault.
+    private(set) var isStopped = false
+    /// The connection is lost.
+    private(set) var isLost = false
+    private(set) var reconnecting = false
+
+    var isEmpty: Bool { batch == nil && problem == nil }
+
+    func run(_ model: DatabaseBrowserModel, database: String) async {
+        guard running == nil else { return }
+        let id = UUID().uuidString.lowercased(), sql = model.sql
+        running = id
+        defer {
+            running = nil
+            stopping = false
+        }
+        do {
+            guard let answer = try await model.run({ try await $0.query(sql, database: database, queryId: id, login: $1) }) else { return }
+            show(batch: answer)
+        } catch is CancellationError {
+            return
+        } catch {
+            show(error)
+        }
+    }
+
+    func stop(_ model: DatabaseBrowserModel) {
+        guard let id = running, !stopping else { return }
+        stopping = true
+        Task { await model.source.cancel(queryId: id, login: model.login) }
+    }
+
+    /// Only the connection: the statement is not sent again, that is for the person to decide.
+    func reconnect(_ model: DatabaseBrowserModel) async {
+        reconnecting = true
+        defer { reconnecting = false }
+        do {
+            _ = try await model.run { try await $0.databases(login: $1) }
+            show(batch: nil)
+        } catch is CancellationError {
+            return
+        } catch {
+            show(error)
+        }
+    }
+
+    private func show(batch: DatabaseBatch?) {
+        self.batch = batch
+        problem = nil
+        isStopped = false
+        isLost = false
+    }
+
+    private func show(_ error: Error) {
+        let own = error as? DatabaseProblem
+        batch = nil
+        problem = own?.isStop == true ? String(localized: "Stopped.") : error.localizedDescription
+        isStopped = own?.isStop == true
+        isLost = own?.isLost == true
+    }
+}
+
+/// The title of a page of the browser – of an own database with the connection below it, and whether others can read along.
+private struct DatabaseHeading: ViewModifier {
+    let model: DatabaseBrowserModel
+    let title: String
+    var isFirst = false
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(Text(verbatim: title))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if let own = model.own {
+                    ToolbarItem(placement: .principal) {
+                        VStack(spacing: 0) {
+                            Text(verbatim: title)
+                                .font(.subheadline.weight(.semibold))
+                            HStack(spacing: 3) {
+                                if let security = own.security {
+                                    if !security.isEncrypted {
+                                        Image(systemName: "lock.slash.fill")
+                                            .foregroundStyle(.orange)
+                                            .accessibilityLabel(Text("Unencrypted"))
+                                    } else if security.certificateCheck == .notChecked {
+                                        Image(systemName: "lock.trianglebadge.exclamationmark.fill")
+                                            .foregroundStyle(.orange)
+                                            .accessibilityLabel(Text("Certificate not checked"))
+                                    }
+                                }
+                                Text(verbatim: isFirst ? own.address : model.target.name)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .font(.caption2)
+                        }
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("databaseHeading")
+                    }
+                }
+            }
+    }
+}
+
 // MARK: - pages
 
 /// The databases of the server; the one of the connection first.
@@ -113,29 +248,31 @@ private struct DatabaseListPage: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            Section("Databases") {
-                ForEach(ordered, id: \.self) { name in
-                    NavigationLink(value: name) {
-                        Label {
-                            Text(verbatim: name)
-                        } icon: {
-                            Image(systemName: "cylinder")
-                                .foregroundStyle(MatTheme.gateText)
+            if !databases.isEmpty && problem == nil {
+                Section("Databases") {
+                    ForEach(ordered, id: \.self) { name in
+                        NavigationLink(value: name) {
+                            Label {
+                                Text(verbatim: name)
+                            } icon: {
+                                Image(systemName: "cylinder")
+                                    .foregroundStyle(MatTheme.gateText)
+                            }
                         }
+                        .accessibilityIdentifier("database")
                     }
-                    .accessibilityIdentifier("database")
                 }
             }
         }
         .gatePage()
         .overlay { state }
-        .navigationTitle(Text(verbatim: model.target.name))
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(DatabaseHeading(model: model, title: model.target.name, isFirst: true))
         .navigationDestination(for: String.self) { DatabaseObjectsPage(model: model, database: $0) }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 NavigationLink {
-                    DatabaseQueryPage(model: model, database: current.isEmpty ? (databases.first ?? "") : current)
+                    // (an own connection without a database: the one the server gives the login)
+                    DatabaseQueryPage(model: model, database: current.isEmpty && model.own == nil ? (databases.first ?? "") : current)
                 } label: {
                     Label("SQL", systemImage: "chevron.left.forwardslash.chevron.right")
                 }
@@ -217,8 +354,7 @@ private struct DatabaseObjectsPage: View {
         .gatePage()
         .searchable(text: $search, prompt: Text("Tables and views"))
         .overlay { state }
-        .navigationTitle(Text(verbatim: database))
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(DatabaseHeading(model: model, title: database))
         .navigationDestination(for: DatabaseObject.self) { DatabaseTablePage(model: model, database: database, object: $0) }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -291,6 +427,12 @@ private struct DatabaseTablePage: View {
     @State private var problem: String?
     @State private var loaded = false
     @State private var loadingMore = false
+    /// Why the next rows did not come: the ones there stay.
+    @State private var moreProblem: String?
+    /// The last page was full: with a table too large to count there may be more.
+    @State private var lastWasFull = false
+    /// The newest answer counts: sorting twice asks twice.
+    @State private var asked = 0
     @State private var order: String?
     @State private var descending = false
     @State private var shownRow: RowDetail?
@@ -311,11 +453,6 @@ private struct DatabaseTablePage: View {
                 } more: {
                     hasMore ? AnyView(moreButton) : nil
                 }
-            }
-        }
-        .overlay { state }
-        .safeAreaInset(edge: .bottom) {
-            if loaded && problem == nil {
                 Text(footer)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -325,8 +462,11 @@ private struct DatabaseTablePage: View {
                     .accessibilityIdentifier("rowCount")
             }
         }
-        .navigationTitle(Text(verbatim: object.name))
-        .navigationBarTitleDisplayMode(.inline)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay { state }
+        // nothing is typed here: the keyboard of the search this was opened from must not lift the line into the rows (seen on an iPad)
+        .ignoresSafeArea(.keyboard)
+        .modifier(DatabaseHeading(model: model, title: object.name))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -334,13 +474,17 @@ private struct DatabaseTablePage: View {
                 } label: {
                     Label("Reload", systemImage: "arrow.clockwise")
                 }
+                .keyboardShortcut("r")
+                .accessibilityIdentifier("reloadTable")
             }
         }
         .sheet(item: $shownRow) { RowDetailSheet(detail: $0) }
+        // a question of the server's needs the place
+        .onChange(of: model.own?.prompt?.id) { _, id in if id != nil { shownRow = nil } }
         .task(id: model.loginGeneration) { await load(reset: true) }
     }
 
-    private var hasMore: Bool { (result.total ?? 0) > result.rows.count }
+    private var hasMore: Bool { result.total.map { $0 > result.rows.count } ?? lastWasFull }
 
     private var footer: String {
         if let total = result.total {
@@ -350,18 +494,33 @@ private struct DatabaseTablePage: View {
     }
 
     private var moreButton: some View {
-        Button {
-            Task { await load(reset: false) }
-        } label: {
-            if loadingMore {
-                ProgressView()
-            } else {
-                Text("Load \(min(Self.pageSize, (result.total ?? 0) - result.rows.count)) more rows")
+        VStack(alignment: .leading, spacing: 8) {
+            if let moreProblem {
+                Label {
+                    Text(verbatim: moreProblem)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+                .font(.footnote)
+                .frame(maxWidth: 320, alignment: .leading)
+                .accessibilityIdentifier("moreProblem")
             }
+            Button {
+                Task { await load(reset: false) }
+            } label: {
+                if loadingMore {
+                    ProgressView()
+                } else if let total = result.total {
+                    Text("Load \(min(Self.pageSize, total - result.rows.count)) more rows")
+                } else {
+                    Text("Load more rows")
+                }
+            }
+            .disabled(loadingMore)
+            .accessibilityIdentifier("moreRows")
         }
-        .disabled(loadingMore)
         .padding()
-        .accessibilityIdentifier("moreRows")
     }
 
     @ViewBuilder
@@ -383,12 +542,16 @@ private struct DatabaseTablePage: View {
 
     private func load(reset: Bool) async {
         if !reset { loadingMore = true }
-        defer { loadingMore = false }
+        moreProblem = nil
+        asked += 1
+        let mine = asked
+        defer { if mine == asked { loadingMore = false } }
         let offset = reset ? 0 : result.rows.count
         do {
             guard let page = try await model.run({
                 try await $0.rows(database: database, object: object, offset: offset, limit: Self.pageSize, order: order, descending: descending, login: $1)
-            }) else { return }
+            }), mine == asked else { return }
+            lastWasFull = page.rows.count >= Self.pageSize
             if reset {
                 result = page
             } else {
@@ -399,7 +562,8 @@ private struct DatabaseTablePage: View {
         } catch is CancellationError {
             return
         } catch {
-            problem = error.localizedDescription
+            guard mine == asked else { return }
+            if reset { problem = error.localizedDescription } else { moreProblem = error.localizedDescription }
         }
         loaded = true
     }
@@ -409,11 +573,15 @@ private struct DatabaseTablePage: View {
 private struct DatabaseQueryPage: View {
     let model: DatabaseBrowserModel
     let database: String
-    @State private var batch: DatabaseBatch?
-    @State private var problem: String?
-    @State private var running: String?
+    private let query: DatabaseQuery
     @State private var shownRow: RowDetail?
     @FocusState private var editing: Bool
+
+    init(model: DatabaseBrowserModel, database: String) {
+        self.model = model
+        self.database = database
+        query = model.query(database)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -423,7 +591,7 @@ private struct DatabaseQueryPage: View {
                 .textInputAutocapitalization(.never)
                 .keyboardType(.asciiCapable)
                 .focused($editing)
-                .frame(minHeight: 90, maxHeight: batch == nil && problem == nil ? .infinity : 150)
+                .frame(minHeight: 90, maxHeight: query.isEmpty && query.running == nil ? .infinity : 150)
                 .padding(.horizontal, 8)
                 .overlay(alignment: .topLeading) {
                     if model.sql.isEmpty {
@@ -439,23 +607,25 @@ private struct DatabaseQueryPage: View {
             Divider()
             results
         }
-        .navigationTitle(Text(verbatim: database.isEmpty ? "SQL" : database))
-        .navigationBarTitleDisplayMode(.inline)
+        .modifier(DatabaseHeading(model: model, title: database.isEmpty ? "SQL" : database))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                if running != nil {
+                if query.running != nil {
                     Button(role: .cancel) {
-                        cancel()
+                        query.stop(model)
                     } label: {
                         Label("Stop", systemImage: "stop.fill")
                     }
+                    .disabled(query.stopping)
                     .accessibilityIdentifier("stopQuery")
                 } else {
                     Button {
-                        Task { await run() }
+                        editing = false
+                        Task { await query.run(model, database: database) }
                     } label: {
                         Label("Run", systemImage: "play.fill")
                     }
+                    .keyboardShortcut(.return)
                     .disabled(model.sql.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("runQuery")
                 }
@@ -466,28 +636,42 @@ private struct DatabaseQueryPage: View {
             }
         }
         .sheet(item: $shownRow) { RowDetailSheet(detail: $0) }
+        .onChange(of: model.own?.prompt?.id) { _, id in if id != nil { shownRow = nil } }
         .onAppear { if model.sql.isEmpty { editing = true } }
     }
 
     @ViewBuilder
     private var results: some View {
-        if running != nil {
-            ProgressView("Running …")
+        if query.running != nil {
+            ProgressView(query.stopping ? "Stopping …" : "Running …")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let problem {
+        } else if let problem = query.problem {
             ScrollView {
-                Label {
-                    Text(verbatim: problem)
-                        .textSelection(.enabled)
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 16) {
+                    Label {
+                        Text(verbatim: problem)
+                            .textSelection(.enabled)
+                    } icon: {
+                        if query.isStopped {
+                            Image(systemName: "stop.circle")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    if query.isLost {
+                        Button("Reconnect") { Task { await query.reconnect(model) } }
+                            .buttonStyle(.bordered)
+                            .disabled(query.reconnecting)
+                            .accessibilityIdentifier("reconnectDatabase")
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
             }
             .accessibilityIdentifier("queryError")
-        } else if let batch {
+        } else if let batch = query.batch {
             VStack(spacing: 0) {
                 if batch.results.count > 1 {
                     ScrollView(.vertical) {
@@ -507,9 +691,10 @@ private struct DatabaseQueryPage: View {
                     }
                 } else if let result = batch.results.first {
                     single(result)
-                } else {
+                } else if batch.messages.isEmpty {
                     Spacer()
                 }
+                if !batch.messages.isEmpty { messages(batch) }
                 Text(summary(batch))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -526,6 +711,36 @@ private struct DatabaseQueryPage: View {
                 .padding()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
+    }
+
+    /// What the server said beside its results.
+    private func messages(_ batch: DatabaseBatch) -> some View {
+        let lines = VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(batch.messages.enumerated()), id: \.offset) { _, text in
+                Text(verbatim: text)
+            }
+        }
+        .font(.footnote)
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+        return VStack(spacing: 0) {
+            if batch.results.isEmpty {
+                ScrollView { lines }
+            } else {
+                Divider()
+                // as high as they are, up to a few lines
+                ViewThatFits(in: .vertical) {
+                    lines
+                    ScrollView { lines }
+                }
+                .frame(maxHeight: 110)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("queryMessages")
     }
 
     @ViewBuilder
@@ -548,38 +763,17 @@ private struct DatabaseQueryPage: View {
         } else if let first = batch.results.first, !first.columns.isEmpty {
             parts.append(String(localized: "\(first.rows.count) rows"))
         }
-        if batch.results.contains(where: \.truncated) {
+        if batch.truncated || batch.results.contains(where: \.truncated) {
             parts.append(String(localized: "shortened"))
         }
         if let affected = batch.affected, affected > 0 {
             parts.append(String(localized: "\(affected) rows changed"))
         }
+        if parts.isEmpty { parts.append(String(localized: "Done")) }
         if let elapsed = batch.elapsedMs {
             parts.append("\(elapsed) ms")
         }
         return parts.joined(separator: " · ")
-    }
-
-    private func run() async {
-        editing = false
-        let id = UUID().uuidString.lowercased()
-        running = id
-        defer { running = nil }
-        do {
-            guard let answer = try await model.run({ try await $0.query(model.sql, database: database, queryId: id, login: $1) }) else { return }
-            batch = answer
-            problem = nil
-        } catch is CancellationError {
-            return
-        } catch {
-            batch = nil
-            problem = error.localizedDescription
-        }
-    }
-
-    private func cancel() {
-        guard let id = running else { return }
-        Task { await model.source.cancel(queryId: id, login: model.login) }
     }
 }
 
