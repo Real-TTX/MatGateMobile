@@ -808,6 +808,8 @@ final class BarPasteView: UIView {
         let control = UIPasteControl(configuration: configuration)
         control.target = receiver ?? self
         control.accessibilityIdentifier = identifier
+        // its place does not grow with the letters: a larger symbol had no room in it, and iOS drew an empty square (28.12.2026)
+        control.traitOverrides.preferredContentSizeCategory = .large
         addSubview(control)
         self.control = control
         setNeedsLayout()
