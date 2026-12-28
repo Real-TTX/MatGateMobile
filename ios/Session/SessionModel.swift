@@ -172,7 +172,8 @@ final class SessionModel: Identifiable, ScreenHost {
             mode = connection.pointerMode.flatMap(PointerMode.init(rawValue:))
         } else if target.kind == .matgate || target.kind == .desk {
             mode = context.defaults.string(forKey: "pointerMode." + target.id).flatMap(PointerMode.init(rawValue:))
-            if context.networkIsExpensive() { quality = .low }
+            // A session on Matgate comes as H.264, which finds its own pace on mobile data, as in the browser; tiles (a desk session) are many times that.
+            if target.kind == .desk, context.networkIsExpensive() { quality = .low }
         }
         if mode == nil {
             switch context.defaults.string(forKey: Preferences.pointerMode) {
