@@ -176,7 +176,7 @@ public final class RdpBackend: ScreenBackend, @unchecked Sendable {
         let size = desktopSize
         // Colours and looks are asked for once, here: the fastest response wants 16 bits and no wallpaper, animations or smoothed fonts – less
         // for the server to draw and to send.
-        let fewer = target.quality == .fast
+        let fewer = target.quality.isFast
         var refused = false
         if password.isEmpty {
             // Nothing stored: ask before connecting, so the session signs in by itself – instead of the server's own sign-in screen, or a server
