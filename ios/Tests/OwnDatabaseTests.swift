@@ -572,10 +572,15 @@ final class OwnDatabaseTests: XCTestCase {
         XCTAssertEqual(last(), "ort asc 0+100")
 
         // while the first page comes in another order, no next one of the old order is asked for
+        server.holds = true
         let sorting = Task { await rows.sort(by: "name", browser) }
-        await Task.yield()
-        await rows.more(browser)
+        try await wait("asked for the first page") { last() == "name asc 0+100" }
+        let more = Task { await rows.more(browser) }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(last(), "name asc 0+100")
+        server.holds = false
         await sorting.value
+        await more.value
         XCTAssertEqual(rows.order, .init(column: "name"))
         XCTAssertEqual(rows.result.rows.count, 100)
 
@@ -638,6 +643,8 @@ private final class FakeServer: @unchecked Sendable {
     /// As many rows as asked for, nil: one.
     var pageSize: Int?
     var unsortable: String?
+    /// Rows are asked for but do not come yet.
+    var holds = false
     var statements = 0
 
     init(password: String) { self.password = password }
@@ -719,6 +726,7 @@ private final class FakeEngine: DatabaseEngine, @unchecked Sendable {
     func rows(of object: DbObject, database: String, order: DbOrder?, offset: Int, limit: Int) async throws -> DbResult {
         try await signIn()
         lastRows = "\(object.id) \(object.kind.rawValue) \(database) \(order?.column ?? "-") \(order?.descending == true ? "desc" : "asc") \(offset)+\(limit)"
+        while server.holds { try await Task.sleep(nanoseconds: 5_000_000) }
         if let column = order?.column, column == server.unsortable { throw DatabaseError(.statement, "no order", serverMessage: "could not identify an ordering operator") }
         if let size = server.pageSize { return DbResult(columns: ["ort"], rows: Array(repeating: ["Kiel"], count: size), elapsedMs: 1) }
         return DbResult(columns: ["a", "b"], rows: [["1", nil]], truncated: true, elapsedMs: 1)

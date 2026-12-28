@@ -926,7 +926,7 @@ in its own packets – its lane needs a framer of its own (or a small sans-I/O T
   fewer rows without touching the other statements does (PostgreSQL: `Execute` with a row limit).
 
 **The order of a page** (`Shared/RowOrder.swift`, 28.12.2026; not in the gateway, whose pages have the fault): a server gives equal values of the column chosen in another order for every
-page, so rows came twice and others never (PostgreSQL: 17 of 240). Behind the column stands the primary key – also when none was chosen, the pages are then in its order. Without a key:
+page, so rows came twice and others never (measured with PostgreSQL: 4222 of 5000 rows came). Behind the column stands the primary key – also when none was chosen, the pages are then in its order. Without a key:
 PostgreSQL `tableoid, ctid`, for a view or a foreign table the whole row as text; MySQL a SHA-1 over the hashes of all columns (many long columns would be more than `sort_buffer_size` holds);
 SQL Server the columns of plain types, the narrow ones first, up to 8000 bytes: rows that differ only in the others may still be mixed up. It costs one more statement of the catalogue a
 page. Without a key and without a column chosen it stays the server's own order.
