@@ -78,7 +78,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   (`NetDate` keeps the text it came as while unchanged – seven digits of a second, the offset), enums by name (numbers read too). `RemoteFolder`,
   `RemoteConnection` with ALL of ThixGate's fields (monitors, drives, key file, URL … kept) and MatGate's own `PointerMode`/`CmdKey`/`GfxVideo`/`FtpPlain` (written
   only when set), unknown keys of every record in `others`; `LibraryData` keeps ThixGate's credentials, tombstones and sync marks as they came.
-  `RemoteProtocol`: `rdp`, `vnc` (`isScreen`), `ssh` (`isTerminal`), `sftp`, `ftp`, `smb`, `webdav` (`isFiles`), `other(name)` – ThixGate's other protocols are kept and shown dimmed ("In MatGate noch nicht"); an SSH or SFTP connection (`hasKey`) keeps `KeyFile` (the NAME of the key here, its text in the vault). `LibraryRules` =
+  `RemoteProtocol`: `rdp`, `vnc` (`isScreen`), `ssh` (`isTerminal`), `sftp`, `ftp`, `smb`, `webdav` (`isFiles`), `website` (`isWebsite`, "Web"), `other(name)` – ThixGate's other protocols (databases) are kept and shown dimmed ("In MatGate noch nicht"); an SSH or SFTP connection (`hasKey`) keeps `KeyFile` (the NAME of the key here, its text in the vault). `LibraryRules` =
   ThixGate's `Normalize` + `Validate` (name ≤ 120, its host pattern, port, resolution `auto|native|WxH`, notes ≤ 4000, folders: no twin names on a
   level, no folder in itself) with English keys (German "du"); `NextStamp`; deleting a folder moves its content up; deletes leave ThixGate's tombstones.
   `LibraryStore` is an actor writing atomically into `MatGate/` of the app group; a broken file is kept as `library.json.broken-<time>`. A connection
@@ -92,7 +92,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   from Matgate 0.102.0 on (`MatgateAccount.hasFiles` → item `opensFiles` → `ConnectionEntry.opensFiles`); what an older Matgate has not for the app
   (terminal, database, website, files: `needsNewerMatgate`) says "Dieser MatGate-Server braucht ein Update". The kinds: `ProtocolPicker` (a menu in the
   two groups of Matgate's form, signs as pictures of `ProtocolSign`), Home's row `WrappingRow` in the order of Matgate's page (`QuickAddress.kinds`);
-  `QuickAddress` reads sftp://, ftp://, smb://, dav(s)://, "smb nas", `\\server\share` with the path as the start folder. DEBUG: "Netzlaufwerk" (SMB) and
+  `QuickAddress` reads sftp://, ftp://, smb://, dav(s)://, "smb nas", `\\server\share` with the path as the start folder, and http(s):// as a website. DEBUG: "Netzlaufwerk" (SMB) and
   "Webserver" (SFTP) of the demo, "Zentrale Ablage" (WebDAV) of its Matgate; `MATGATE_LIVE_FILES=host` (+ `_PASSWORD`, user demo) adds "Live SFTP/FTP/SMB/
   WebDAV" (ports 14861, 14862, 14864, 14866; `DebugHooks.liveIDs` go to their server also in the demo). Tests `FileConnectionTests`, `QuickAddressTests`,
   UI `FileFormTests`.
@@ -129,7 +129,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   (`LibraryHome`: Favoriten, Auf diesem Gerät, one section per Matgate, a search over all; `ScopeView` = a level; the session full screen), wide
   (`@WideLayout`): `LibrarySplitView` – sidebar Home, Offene Sitzungen, Favoriten, Auf diesem Gerät (folder tree, `OutlineGroup`), one section per Matgate, the
   settings as a sheet; detail = a `ScopeView` or the session. `ConnectionRow` (tap = connect; context menu Verbinden, In neuem Fenster öffnen (iPad),
-  Bearbeiten, Favorit, Löschen; swipes; badges Unverschlüsselt (VNC, FTP without TLS, WebDAV over http), Zertifikat nicht geprüft, Nur ansehen, In MatGate noch nicht). `LibraryEditor` +
+  Bearbeiten, Favorit, Löschen; swipes; badges Unverschlüsselt (VNC, FTP without TLS, WebDAV and websites over http), Zertifikat nicht geprüft, Nur ansehen, In MatGate noch nicht). `LibraryEditor` +
   `libraryEditing()` (the form, folder names, the questions before deleting – presented at the root of the window). `ConnectionForms` shows `ConnectionForm` (this device) or
   `MatgateConnectionForm` (a server); a new one may change between them with "Speichern auf", what was typed goes along (`NewConnection`: a draft per place, `leave` hands over what was changed – a new field of either form belongs there). `ConnectionForm` (name, kind,
   host, port, start folder (files), user, domain (RDP, SMB), password + "Im Schlüsselbund speichern" – typing a password switches it on unless it was set by hand (11.12.2026:
@@ -180,7 +180,14 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   `/app/api/db/{id}/…`, `/app/api/website/{id}/open`) or DEBUG `DemoData` for the demo Matgate (`MatgateAccount.demoWithData`). `DatabaseBrowserView`
   (databases → objects → rows 100 a page / SQL with every result and Stopp; `ResultGrid`; a login asked on 401 `needsLogin`, sent as headers, kept
   only while open) and `WebsiteView` (a ticket per opening, `WKWebView` with a non-persistent store, a DEBUG-readable trace as the accessibility value).
-  The own library's databases and websites stay dimmed. Tests `MatgateDataTests`, `test16DataViews` (50…55), `test17LiveData`, iPad `test8DataViews`.
+  The own library's databases stay dimmed. Tests `MatgateDataTests`, `test16DataViews` (50…55), `test17LiveData`, iPad `test8DataViews`.
+- **Websites of this device** (27.12.2026; docs/MATGATE.md › 17): `Url` is the address, `Host`/`Port` follow it (`LibraryRules.webAddress`/`websiteURL`, ThixGate's rules).
+  `BrowseTarget.source` `.local` → `WebsiteView` with `OwnWebsite` (login, certificate, with the sessions' sheets and known hosts), `WebsiteWebView` (dialogs, downloads, new windows in
+  the same view), `WebsiteRules` (**the saved login only to the website's own scheme, host and port; the switch and the question of a certificate only for its own host** – a
+  change here needs a test; a refused login is never sent again by itself), `ProxmoxSignIn` (ticket cookie over our own TLS), `WebsiteData` (a `WKWebsiteDataStore` per connection, deleted with it, tried again at the next start;
+  never `WKWebsiteDataStore.remove` elsewhere: without WebKit started it ends the app). ATS: `NSAllowsArbitraryLoadsInWebContent`, the web view only. An address typed on Home keeps
+  nothing. DEBUG: `MATGATE_LIVE_WEB=host` (+ `_PASSWORD`, user demo; `scripts/test-website.mjs`) adds "Live http/TLS/ohne Prüfung/Klartext Basic/Basic/Digest/Weiter/Umleitung TLS/NTLM",
+  `MATGATE_LIVE_WEB_URL` "Live URL", `MATGATE_LIVE_PROXMOX` "Live Proxmox". Tests `WebsiteTests`, UI `WebsiteUITests`.
 - **Files** (26.12.2026, owner: "MatGate Mobile fehlt SMB, WEBDAV, FTP, SFTP"; docs/MATGATE.md › 19): a `FilesTarget` full screen, open in one window
   (`FilesWindow` with the model, given to `AppModel.open(_:in:)`; `View.browsingFiles()` once at `LibraryRoot`, never inside a layout), everything in `Session/Files/`. `FileSystems.make` → the engine of an own connection (`MatSSH.SFTPFileSystem`,
   `MatFiles.FTPFileSystem`/`WebDAVFileSystem`, `MatSMB.SMBFileSystem`), `MatgateFiles` (`/app/api/files/{id}/…`, Matgate 0.102.0) or DEBUG `DemoFiles` – all behind the

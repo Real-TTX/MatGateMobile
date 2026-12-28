@@ -49,6 +49,7 @@ enum ConnectionEntry: Identifiable, Hashable, Sendable {
         if case .matgate(_, let item) = self {
             if protocolKind.isTerminal { return item.opensTerminal }
             if protocolKind.isFiles { return item.opensFiles }
+            if protocolKind.isWebsite { return opensInApp }
         }
         return protocolKind.isSupported || opensInApp
     }
@@ -62,11 +63,11 @@ enum ConnectionEntry: Identifiable, Hashable, Sendable {
         return protocolKind.isTerminal || protocolKind.isFiles || protocolKind.isDatabase || protocolKind.isWebsite
     }
 
-    /// A database or website of a Matgate from Matgate 0.80.0 on: it opens in the app's database browser or web view – not as a session
-    /// (`AppModel.browsing`; docs/MATGATE.md › 17). The own library's stay dimmed: their login would have to be here.
+    /// A website, or a database of a Matgate: it opens in the app's web view or database browser – not as a session (`AppModel.browsing`; docs/MATGATE.md › 17).
+    /// A Matgate's from Matgate 0.80.0 on; the own library's databases stay dimmed.
     var opensInApp: Bool {
-        if case .matgate(_, let item) = self, protocolKind.isDatabase || protocolKind.isWebsite { return item.opensData }
-        return false
+        if case .matgate(_, let item) = self { return (protocolKind.isDatabase || protocolKind.isWebsite) && item.opensData }
+        return protocolKind.isWebsite
     }
 
     /// What a row says under the name: the address (a Matgate's connection: the host Matgate goes to).
@@ -97,7 +98,7 @@ enum ConnectionEntry: Identifiable, Hashable, Sendable {
     func matches(_ term: String) -> Bool {
         switch self {
         case .local(let c):
-            return [c.name, c.host, c.userName, c.notes, c.tags].contains { $0.localizedCaseInsensitiveContains(term) }
+            return [c.name, c.host, c.url, c.userName, c.notes, c.tags].contains { $0.localizedCaseInsensitiveContains(term) }
         case .matgate(_, let item):
             return [item.name, item.host, item.userName, item.notes].contains { $0.localizedCaseInsensitiveContains(term) }
         }

@@ -19,6 +19,30 @@ struct CredentialSheet: View {
 
     private var request: CredentialRequest { prompt.request }
 
+    private var unencrypted: some View {
+        Text("The connection is not encrypted: others in the network can read the password.")
+            .foregroundStyle(.orange)
+            .accessibilityIdentifier("credentialUnencrypted")
+    }
+
+    /// Who asks is never the app itself, and another server than the one opened is said.
+    private func asks(_ website: SessionModel.CredentialPrompt.Website) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if request.failed {
+                Text("The sign-in was refused. Check the user name and password.")
+                    .foregroundStyle(.red)
+            }
+            if let opened = website.opened {
+                Text("“\(website.name)” asks for this sign-in, not “\(opened)”.")
+                    .foregroundStyle(.orange)
+                    .accessibilityIdentifier("credentialOtherWebsite")
+            } else if !prompt.canRemember && !request.failed {
+                Text("“\(website.name)” asks for this sign-in. This device does not keep it.")
+            }
+            if prompt.isUnencrypted { unencrypted }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -56,6 +80,8 @@ struct CredentialSheet: View {
                         } else {
                             Text("The password QuickDesk or MatDesk shows at the other computer.")
                         }
+                    } else if let website = prompt.website {
+                        asks(website)
                     } else if request.failed {
                         Text("The sign-in was refused. Check the user name and password.")
                             .foregroundStyle(.red)

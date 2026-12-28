@@ -277,7 +277,7 @@ struct HomeHit: Identifiable {
         guard QuickAddress.looksLikeAddress(term) || found.isEmpty, let address = QuickAddress(term) else { return hits }
 
         var ways = address.ways.map { kind in
-            HomeHit(what: .address(address, kind), title: String(localized: "Connect with \(kind.label)"), note: term)
+            HomeHit(what: .address(address, kind), title: kind.isWebsite ? String(localized: "Open website") : String(localized: "Connect with \(kind.label)"), note: term)
         }
         let known = found.contains { entry in
             entry.name.lowercased() == term.lowercased() || entry.address.lowercased() == address.host.lowercased() || entry.address.lowercased() == term.lowercased()
@@ -303,7 +303,7 @@ struct QuickConnectSheet: View {
             Form {
                 Section {
                     ProtocolPicker(selection: $kind)
-                    TextField(kind == .webdav ? "Address or URL (https://…)" : "Address (computer name or IP)", text: $text)
+                    TextField(kind.isWebsite ? "Address (https://…)" : kind == .webdav ? "Address or URL (https://…)" : "Address (computer name or IP)", text: $text)
                         .keyboardType(.URL)
                         .textContentType(.URL)
                         .textInputAutocapitalization(.never)
@@ -313,7 +313,7 @@ struct QuickConnectSheet: View {
                         .onSubmit(connect)
                         // "sftp://nas" says it itself
                         .onChange(of: text) { _, typed in
-                            if let named = QuickAddress.named(typed) { kind = named }
+                            if let named = QuickAddress.named(typed, beside: kind) { kind = named }
                         }
                         .accessibilityIdentifier("quick.address")
                 }

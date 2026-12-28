@@ -85,7 +85,7 @@ final class DatabaseBrowserModel {
         do {
             return try await work(source, login)
         } catch MatgateDataError.needsLogin(let user, let message) {
-            loginRequest = LoginRequest(user: user.isEmpty ? (login?.user ?? target.item.userName) : user, message: message)
+            loginRequest = LoginRequest(user: user.isEmpty ? (login?.user ?? target.userName) : user, message: message)
             return nil
         } catch MatgateDataError.matgate(.signedOut) {
             signedOut()

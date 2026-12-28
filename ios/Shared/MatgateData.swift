@@ -90,6 +90,8 @@ struct DatabaseBatch: Decodable, Hashable, Sendable {
     var affected: Int?
     var elapsedMs: Int?
     var readOnly = false
+    /// Suggested where a database asks for its login.
+    var userName = ""
 
     init(results: [DatabaseResult] = [], affected: Int? = nil, elapsedMs: Int? = nil, readOnly: Bool = false) {
         self.results = results
@@ -280,16 +282,44 @@ struct MatgateDataAPI: Sendable {
     }
 }
 
-/// A database or website of a Matgate open in the app (`AppModel.browsing`).
+/// A website, or a database of a Matgate, open in the app (`AppModel.browsing`).
 struct BrowseTarget: Identifiable, Hashable, Sendable {
-    let account: UUID
-    let item: MatgateConnectionItem
+    enum Source: Hashable, Sendable {
+        case matgate(account: UUID, item: MatgateConnectionItem)
+        /// A website of this device (`AppModel.connection`).
+        case local(UUID)
+    }
 
-    var id: String { "matgate:" + account.uuidString.lowercased() + ":" + item.id.uuidString.lowercased() }
-    var protocolKind: RemoteProtocol { item.protocolKind ?? .other(item.protocolName) }
-    var name: String { item.name }
+    let source: Source
+    let id: String
+    let name: String
+    let protocolKind: RemoteProtocol
     /// "ReadOnly" in Matgate: the database refuses what writes (Matgate checks it, the app says it).
-    var readOnly: Bool { item.isWatchOnly }
+    var readOnly = false
+    /// Suggested where a database asks for its login.
+    var userName = ""
+
+    init(account: UUID, item: MatgateConnectionItem) {
+        source = .matgate(account: account, item: item)
+        id = ConnectionEntry.matgate(account: account, item: item).id
+        name = item.name
+        protocolKind = item.protocolKind ?? .other(item.protocolName)
+        readOnly = item.isWatchOnly
+        userName = item.userName
+    }
+
+    init(_ connection: RemoteConnection) {
+        source = .local(connection.id)
+        id = ConnectionEntry.local(connection).id
+        name = connection.name
+        protocolKind = connection.protocolKind
+    }
+
+    /// The website of this device.
+    var connectionID: UUID? {
+        if case .local(let id) = source { return id }
+        return nil
+    }
 }
 
 /// What the database browser and the web view read through: Matgate's data API, or the invented answers of the demo.
