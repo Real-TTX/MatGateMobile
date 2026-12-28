@@ -37,9 +37,15 @@ final class MatgateEditTests: XCTestCase {
         sleep(1)
     }
 
+    /// What lies lower is under the keyboard of the phone: it counts as hittable there, and a tap goes to a key.
+    private var floor: CGFloat {
+        let keys = app.keyboards.firstMatch
+        return !isPad && keys.exists ? keys.frame.minY - 50 : app.frame.maxY - 90
+    }
+
     private func reach(_ element: XCUIElement, up: Bool = false) {
         // (clear of the bars: a field under the one at the top counts as hittable, and a tap goes to the bar)
-        for _ in 0..<12 where !(element.exists && element.isHittable && element.frame.maxY < app.frame.maxY - 90 && (isPad || element.frame.minY > 115)) {
+        for _ in 0..<12 where !(element.exists && element.isHittable && element.frame.maxY < floor && (isPad || element.frame.minY > 115)) {
             if !isPad, element.exists, !element.frame.isEmpty, element.frame.minY <= 115 {
                 let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3))
                 middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 160)), withVelocity: .slow, thenHoldForDuration: 0.2)
@@ -47,10 +53,10 @@ final class MatgateEditTests: XCTestCase {
                 // (above the keyboard, which covers half of the screen; held at the end: no field is flung past)
                 let (high, low) = (app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.24)), app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.44)))
                 (up ? high : low).press(forDuration: 0.05, thenDragTo: up ? low : high, withVelocity: .slow, thenHoldForDuration: 0.3)
-            } else if up {
-                app.swipeDown(velocity: .slow)
             } else {
-                app.swipeUp(velocity: .slow)
+                // (a swipe over the app begins on the keyboard of a small iPhone, and the page stays where it is)
+                let (high, low) = (app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.2)), app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)))
+                (up ? high : low).press(forDuration: 0.05, thenDragTo: up ? low : high, withVelocity: .slow, thenHoldForDuration: 0.2)
             }
         }
         if !(element.exists && element.isHittable) { shot("not-reached") }

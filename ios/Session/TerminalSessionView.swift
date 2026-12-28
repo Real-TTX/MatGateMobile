@@ -382,9 +382,9 @@ struct SessionTabStrip: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        // the finger gets 44 points, the tab stays as high and as wide as it was
+                        // the finger gets 44 points, the tab stays as high as it was; nothing of it over the name, a tap on its last letter closed the session
                         .padding(.vertical, -12)
-                        .padding(.leading, -12)
+                        .padding(.leading, -6)
                         .padding(.trailing, -14)
                         .accessibilityLabel(Text("Disconnect"))
                         .accessibilityIdentifier("closeTab")
@@ -794,6 +794,7 @@ struct PassphraseSheet: View {
             }
             .navigationTitle("Unlock key")
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { answer(nil) }
@@ -905,6 +906,7 @@ struct HostKeySheet: View {
             }
             .navigationTitle(changed ? Text("Warning") : Text("Host key"))
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .gatePage()
         }
         .interactiveDismissDisabled(changed)

@@ -41,9 +41,9 @@ struct FileNameSheet: View {
             .gatePage()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(PageLook.ground, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .solidBar()
             .toolbar {
+                FittingTitle(title: Text(title))
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                         .accessibilityIdentifier("fileNameCancel")
@@ -184,8 +184,7 @@ struct FileConflictSheet: View {
             .gatePage()
             .navigationTitle(Text("Name is taken"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(PageLook.ground, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .solidBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { answer(.cancel, true) }
@@ -216,8 +215,7 @@ struct FileInfoSheet: View {
             .gatePage()
             .navigationTitle(Text("Info"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(PageLook.ground, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .solidBar()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -318,8 +316,7 @@ private struct ChooserPage: View {
         }
         .navigationTitle(Text(verbatim: path == "/" ? model.name : FilePath.name(path)))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(PageLook.ground, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .solidBar()
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Cancel", action: dismiss)
@@ -347,6 +344,8 @@ private struct ChooserPage: View {
                 .accessibilityIdentifier("chooserSend")
             }
         }
+        // nothing is typed here: on the iPad the bar stood in the middle of the page, over the rows, where the keyboard of the sheet before had been
+        .ignoresSafeArea(.keyboard)
         .sheet(isPresented: $naming) {
             FileNameSheet(title: "New folder", name: "", isFolder: true, action: "Create") { await model.createFolder($0, in: path) }
         }
@@ -513,9 +512,9 @@ struct FileTransfersSheet: View {
             }
             .navigationTitle(Text("Transfers"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(PageLook.ground, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .solidBar()
             .toolbar {
+                FittingTitle(title: Text("Transfers"))
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Stop all", role: .destructive) { model.cancelAll() }
                         .disabled(model.transfers.isEmpty)
