@@ -453,12 +453,13 @@ private struct DatabaseTablePage: View {
                 } more: {
                     hasMore ? AnyView(moreButton) : nil
                 }
+                .clipped()
                 Text(footer)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
-                    .background(.bar)
+                    .background { Rectangle().fill(.bar).ignoresSafeArea(edges: .bottom) }
                     .accessibilityIdentifier("rowCount")
             }
         }
@@ -466,6 +467,7 @@ private struct DatabaseTablePage: View {
         .overlay { state }
         // nothing is typed here: the keyboard of the search this was opened from must not lift the line into the rows (seen on an iPad)
         .ignoresSafeArea(.keyboard)
+        .onAppear { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
         .modifier(DatabaseHeading(model: model, title: object.name))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
