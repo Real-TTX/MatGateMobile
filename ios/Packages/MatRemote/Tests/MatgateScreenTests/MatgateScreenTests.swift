@@ -17,10 +17,10 @@ final class MatgateScreenTests: XCTestCase {
         let url = MatgateScreenBackend.screenURL(server: URL(string: "https://matgate.test/")!, connection: "0c000000-0000-4000-8000-000000000001",
                                                  quality: .auto, resolution: "auto", fitWidth: 1280, fitHeight: 720)
         XCTAssertEqual(url.absoluteString,
-                       "wss://matgate.test/app/api/screen/0c000000-0000-4000-8000-000000000001?quality=auto&resolution=auto&fitWidth=1280&fitHeight=720")
+                       "wss://matgate.test/app/api/screen/0c000000-0000-4000-8000-000000000001?quality=auto&resolution=auto&fitWidth=1280&fitHeight=720&picture=h264")
         let plain = MatgateScreenBackend.screenURL(server: URL(string: "http://10.10.238.204:14850/base")!, connection: "abc", quality: .low,
                                                    resolution: "auto", fitWidth: -5, fitHeight: 0)
-        XCTAssertEqual(plain.absoluteString, "ws://10.10.238.204:14850/base/app/api/screen/abc?quality=low&resolution=auto&fitWidth=0&fitHeight=0")
+        XCTAssertEqual(plain.absoluteString, "ws://10.10.238.204:14850/base/app/api/screen/abc?quality=low&resolution=auto&fitWidth=0&fitHeight=0&picture=h264")
     }
 
     // MARK: - The wire
