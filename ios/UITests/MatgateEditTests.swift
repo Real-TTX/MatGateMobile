@@ -109,6 +109,8 @@ final class MatgateEditTests: XCTestCase {
         shot("4-login")
         choose("connectionFolder", "Neuer Ordner")
         type("Labor/Linux", into: "connectionNewFolder")
+        // (below the new folder's name, which may stand at the end of the sheet)
+        if !item("connectionShared").waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(item("connectionShared").exists)
         shot("5-folder")
         item("saveConnection").tap()

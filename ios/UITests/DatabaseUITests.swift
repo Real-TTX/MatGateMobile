@@ -66,6 +66,8 @@ final class DatabaseUITests: XCTestCase {
     private func trust() {
         expect(item("certificateTrust"), "the certificate")
         item("certificateTrust").tap()
+        // a tap while iOS takes its own question away goes to nothing
+        if !item("certificateTrust").waitForNonExistence(timeout: 5) { item("certificateTrust").tap() }
     }
 
     private func signIn(_ password: String, remember: Bool = false) {
@@ -75,6 +77,11 @@ final class DatabaseUITests: XCTestCase {
         field.typeText(password)
         if remember { item("credentialRemember").switches.firstMatch.tap() }
         app.buttons["credentialSend"].tap()
+        // iOS offers to keep it too, sometimes, some seconds later, over everything
+        for host in [app!, XCUIApplication(bundleIdentifier: "com.apple.springboard")] {
+            let later = host.buttons["Später"].firstMatch
+            if later.waitForExistence(timeout: 4) { return later.tap() }
+        }
     }
 
     private func back() { app.navigationBars.buttons.matching(NSPredicate(format: "identifier == 'BackButton'")).firstMatch.tap() }
@@ -160,6 +167,8 @@ final class DatabaseUITests: XCTestCase {
         item("connectionUser").typeText("anna")
         item("connectionDomain").tap()
         item("connectionDomain").typeText("BUERO")
+        // (below the fields, which may reach to the end of the sheet)
+        for _ in 0..<3 where !item("windowsHint").waitForExistence(timeout: 1) { app.swipeUp(velocity: .slow) }
         expect(item("windowsHint"), "whose account it is", 5)
         let ignore = item("ignoreCertificate")
         for _ in 0..<4 where !(ignore.exists && ignore.isHittable) { app.swipeUp(velocity: .slow) }
