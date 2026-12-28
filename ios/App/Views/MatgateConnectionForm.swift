@@ -127,9 +127,9 @@ struct MatgateConnectionForm: View {
             .onChange(of: draft.kind) { _, kind in draft.ignoreCertificate = MatgateDraft.ignoresCertificate(kind) }
             .navigationTitle(item == nil ? Text("New connection") : Text("Edit"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(PageLook.ground, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .solidBar()
             .toolbar {
+                FittingTitle(title: item == nil ? Text("New connection") : Text("Edit"))
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
                         saving?.cancel()

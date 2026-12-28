@@ -130,6 +130,7 @@ struct SignInView: View {
             .gatePage()
             .navigationTitle(server == nil ? Text("Add server") : Text("Sign in"))
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .toolbar {
                 if remote == nil {
                     ToolbarItem(placement: .cancellationAction) {

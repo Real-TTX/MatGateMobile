@@ -40,8 +40,7 @@ struct FileFolderPage: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         // the buttons of iOS 26 are glass: without a ground the rows would show between them
-        .toolbarBackground(PageLook.ground, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .solidBar()
         .navigationBarBackButtonHidden(selecting)
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search in this folder"))
         .autocorrectionDisabled()

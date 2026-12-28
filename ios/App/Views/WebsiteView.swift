@@ -24,6 +24,7 @@ struct WebsiteView: View {
             content
                 .navigationTitle(Text(verbatim: page.title.isEmpty ? target.name : page.title))
                 .navigationBarTitleDisplayMode(.inline)
+                .solidBar()
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button {

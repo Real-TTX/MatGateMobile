@@ -131,6 +131,7 @@ private struct DatabaseListPage: View {
         .overlay { state }
         .navigationTitle(Text(verbatim: model.target.name))
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
         .navigationDestination(for: String.self) { DatabaseObjectsPage(model: model, database: $0) }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -215,10 +216,11 @@ private struct DatabaseObjectsPage: View {
             }
         }
         .gatePage()
-        .searchable(text: $search, prompt: Text("Tables and views"))
+        .listSearch(text: $search, prompt: "Tables and views")
         .overlay { state }
         .navigationTitle(Text(verbatim: database))
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
         .navigationDestination(for: DatabaseObject.self) { DatabaseTablePage(model: model, database: database, object: $0) }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -327,6 +329,7 @@ private struct DatabaseTablePage: View {
         }
         .navigationTitle(Text(verbatim: object.name))
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -436,11 +439,14 @@ private struct DatabaseQueryPage: View {
                     }
                 }
                 .accessibilityIdentifier("sqlEditor")
+                // apart from the bar: a field that touches it reaches up under its buttons
+                .padding(.top, 1)
             Divider()
             results
         }
         .navigationTitle(Text(verbatim: database.isEmpty ? "SQL" : database))
         .navigationBarTitleDisplayMode(.inline)
+        .solidBar()
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 if running != nil {
@@ -723,6 +729,7 @@ private struct RowDetailSheet: View {
             .gatePage()
             .navigationTitle(Text("Row \(detail.index + 1)"))
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -770,6 +777,7 @@ private struct DatabaseLoginSheet: View {
             .gatePage()
             .navigationTitle("Sign in to the database")
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: cancel)
