@@ -405,6 +405,26 @@ final class SessionModelTests: XCTestCase {
         model.close()
     }
 
+    func testUltraLowIsOnlyOfferedOnMatgateAndKeptForItsConnection() async {
+        let c = connection(.rdp)
+        let s = setup(connections: [c], matgate: (URL(string: "https://gate.example.invalid")!, "mgd_token"))
+        XCTAssertFalse(SessionModel(target: target(c), context: s.context).qualities.contains(.ultra), "nobody makes the picture smaller there")
+
+        let there = matgateTarget(account: UUID(), item: UUID())
+        let model = SessionModel(target: there, context: s.context)
+        XCTAssertEqual(model.quality, .auto)
+        XCTAssertEqual(model.qualities.last, .ultra)
+        model.setQuality(.ultra)
+
+        let again = SessionModel(target: there, context: s.context)
+        XCTAssertEqual(again.quality, .ultra, "the connection keeps its quality on this device")
+        again.viewSizeChanged(CGSize(width: 1200, height: 800))
+        await eventually("live") { again.phase == .live }
+        XCTAssertEqual(s.made.backends.last?.request.quality, .ultra)
+        again.close()
+        XCTAssertEqual(SessionModel(target: matgateTarget(account: UUID(), item: UUID()), context: s.context).quality, .auto, "and no other one")
+    }
+
     func testASignedOutMatgateEndsTheSessionAndSaysSo() async {
         let account = UUID()
         let s = setup(matgate: nil)
