@@ -305,32 +305,25 @@ private struct DatabaseHeading: ViewModifier {
             .toolbar {
                 if let own = model.own {
                     ToolbarItem(placement: .principal) {
-                        VStack(spacing: 0) {
-                            Text(verbatim: title)
-                                .font(.subheadline.weight(.semibold))
-                            HStack(spacing: 3) {
-                                if let security = own.security {
-                                    if !security.isEncrypted {
-                                        Image(systemName: "lock.slash.fill")
-                                            .foregroundStyle(.orange)
-                                            .accessibilityLabel(Text("Unencrypted"))
-                                    } else if security.certificateCheck == .notChecked {
-                                        Image(systemName: "lock.trianglebadge.exclamationmark.fill")
-                                            .foregroundStyle(.orange)
-                                            .accessibilityLabel(Text("Certificate not checked"))
-                                    }
+                        TwoLineTitle(title: title) {
+                            if let security = own.security {
+                                if !security.isEncrypted {
+                                    Image(systemName: "lock.slash.fill")
+                                        .foregroundStyle(.orange)
+                                        .accessibilityLabel(Text("Unencrypted"))
+                                } else if security.certificateCheck == .notChecked {
+                                    Image(systemName: "lock.trianglebadge.exclamationmark.fill")
+                                        .foregroundStyle(.orange)
+                                        .accessibilityLabel(Text("Certificate not checked"))
                                 }
-                                Text(verbatim: isFirst ? own.address : model.target.name)
-                                    .foregroundStyle(.secondary)
                             }
-                            .font(.caption2)
+                            Text(verbatim: isFirst ? own.address : model.target.name)
+                                .foregroundStyle(.secondary)
                         }
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("databaseHeading")
                     }
+                } else {
+                    FittingTitle(title: Text(verbatim: title))
                 }
             }
     }
@@ -551,7 +544,7 @@ private struct DatabaseTablePage: View {
                 .clipped()
                 if let problem = rows.sortProblem {
                     warning(problem)
-                        .lineLimit(6)
+                        .lineLimit(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal)
                         .padding(.top, 8)
@@ -630,6 +623,8 @@ private struct DatabaseTablePage: View {
             .accessibilityIdentifier("moreRows")
         }
         .padding()
+        // clear of the bar that shows how far it is scrolled sideways
+        .padding(.bottom, 16)
     }
 
     @ViewBuilder
@@ -652,6 +647,7 @@ private struct DatabaseTablePage: View {
 
 /// A statement typed in, run on the database (several separated by semicolons: every result); a running one can be stopped.
 private struct DatabaseQueryPage: View {
+    @ScaledMetric(relativeTo: .footnote) private var letters: CGFloat = 1
     let model: DatabaseBrowserModel
     let database: String
     private let query: DatabaseQuery
@@ -766,7 +762,7 @@ private struct DatabaseQueryPage: View {
                                         .foregroundStyle(.secondary)
                                         .padding(.horizontal)
                                     single(result)
-                                        .frame(height: min(CGFloat(result.rows.count + 1) * ResultGrid.rowHeight + 2, 320))
+                                        .frame(height: min(CGFloat(result.rows.count + 1) * ResultGrid.rowHeight * max(letters, 1) + 2, 320))
                                 }
                             }
                         }
@@ -867,6 +863,8 @@ private struct DatabaseQueryPage: View {
 struct ResultGrid: View {
     static let rowHeight: CGFloat = 30
 
+    /// The columns and rows grow with the letters.
+    @ScaledMetric(relativeTo: .footnote) private var letters: CGFloat = 1
     let result: DatabaseResult
     var order: String?
     var descending = false
@@ -885,7 +883,7 @@ struct ResultGrid: View {
     }
 
     var body: some View {
-        let widths = Self.widths(result)
+        let widths = Self.widths(result).map { $0 * max(letters, 1) }
         ScrollView([.horizontal, .vertical]) {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 Section {
@@ -898,7 +896,7 @@ struct ResultGrid: View {
                                     cell(index: column, row: row, width: width)
                                 }
                             }
-                            .frame(height: Self.rowHeight)
+                            .frame(height: Self.rowHeight * max(letters, 1))
                             .background(index.isMultiple(of: 2) ? Color.clear : Color(.secondarySystemBackground).opacity(0.6))
                             .contentShape(Rectangle())
                         }
@@ -924,9 +922,11 @@ struct ResultGrid: View {
                                 }
                                 .font(.system(.footnote, design: .monospaced).weight(.semibold))
                                 .padding(.horizontal, 8)
-                                .frame(width: widths[index], height: Self.rowHeight, alignment: .leading)
+                                .frame(width: widths[index], height: Self.rowHeight * max(letters, 1), alignment: .leading)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityIdentifier("dbColumn")
                         }
                     }
                     .background(.bar)
@@ -950,7 +950,7 @@ struct ResultGrid: View {
         .font(.system(.footnote, design: .monospaced))
         .lineLimit(1)
         .padding(.horizontal, 8)
-        .frame(width: width, height: Self.rowHeight, alignment: .leading)
+        .frame(width: width, height: Self.rowHeight * max(letters, 1), alignment: .leading)
     }
 
     /// 8.8 points a character of the monospaced footnote font (with its padding), 64…340 points a column.
@@ -1050,6 +1050,7 @@ private struct DatabaseLoginSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .solidBar()
             .toolbar {
+                FittingTitle(title: Text("Sign in to the database"))
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: cancel)
                 }

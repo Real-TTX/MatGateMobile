@@ -46,6 +46,20 @@ final class LayoutTests: XCTestCase {
     func test22FilesLargeLetters() { files("b", Self.large) }
     func test23ServerForms() { serverForms("a", Self.usual) }
     func test24ServerFormsLargeLetters() { serverForms("b", Self.large) }
+    func test25Kinds() { kinds("a", Self.usual) }
+    func test26KindsLargeLetters() { kinds("b", Self.large) }
+    func test27DatabaseKinds() { databaseKinds("a", Self.usual) }
+    func test28DatabaseKindsLargeLetters() { databaseKinds("b", Self.large) }
+    func test29DatabaseQuestions() { databaseQuestions("a", Self.usual) }
+    func test30DatabaseQuestionsLargeLetters() { databaseQuestions("b", Self.large) }
+    func test31OwnDatabase() { ownDatabase("a", Self.usual) }
+    func test32OwnDatabaseLargeLetters() { ownDatabase("b", Self.large) }
+    func test33Statements() { statements("a", Self.usual) }
+    func test34StatementsLargeLetters() { statements("b", Self.large) }
+    func test35Website() throws { try website("a", Self.usual) }
+    func test36WebsiteLargeLetters() throws { try website("b", Self.large) }
+    func test37TerminalQuestions() { terminalQuestions("a", Self.usual) }
+    func test38TerminalQuestionsLargeLetters() { terminalQuestions("b", Self.large) }
 
     private static let usual = "UICTContentSizeCategoryL", large = "UICTContentSizeCategoryAccessibilityM"
 
@@ -403,6 +417,279 @@ final class LayoutTests: XCTestCase {
         look(app, "82-server", steps: 2)
     }
 
+    // MARK: the form with each kind, the databases and websites of this device
+
+    private func newConnection(_ app: XCUIApplication, _ kinds: [(String, String)], steps: Int) {
+        item(app, "add").tap()
+        XCTAssertTrue(app.textFields["connectionName"].waitForExistence(timeout: 10))
+        for (index, (kind, name)) in kinds.enumerated() {
+            toTop(app, item(app, "connectionProtocol"))
+            item(app, "connectionProtocol").tap()
+            let choice = app.buttons[kind].firstMatch
+            let shown = app.buttons.matching(NSPredicate(format: "label IN %@", ["RDP", "VNC", "SSH", "SFTP", "FTP", "SMB", "WebDAV", "Website", "PostgreSQL", "MySQL", "SQL Server"]))
+            XCTAssertTrue(shown.firstMatch.waitForExistence(timeout: 5), kind)
+            if index == 0 { look(app, name + "-menu", steps: 1) }
+            // with large letters the menu is longer than its room
+            for step in 0..<8 where !(choice.exists && choice.isHittable) {
+                let from = shown.element(boundBy: shown.count / 2).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: step < 4 ? -200 : 200)), withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
+            choice.tap()
+            sleep(1)
+            look(app, name, steps: steps)
+        }
+    }
+
+    private func kinds(_ prefix: String, _ size: String) {
+        self.prefix = prefix
+        let app = launch(size)
+        newConnection(app, [("SSH", "100-ssh"), ("SFTP", "101-sftp"), ("FTP", "102-ftp"), ("SMB", "103-smb"), ("WebDAV", "104-webdav"), ("VNC", "105-vnc")], steps: 2)
+    }
+
+    private func databaseKinds(_ prefix: String, _ size: String) {
+        self.prefix = prefix
+        let app = launch(size)
+        newConnection(app, [("Website", "106-website"), ("PostgreSQL", "107-postgres"), ("MySQL", "108-mysql"), ("SQL Server", "109-sqlserver")], steps: 3)
+        // refused: said at the field, with the keyboard
+        item(app, "saveConnection").tap()
+        XCTAssertTrue(item(app, "formProblem").waitForExistence(timeout: 5))
+        look(app, "109-refused", steps: 1)
+    }
+
+    private func openOwn(_ app: XCUIApplication, _ name: String) {
+        connections(app)
+        let row = app.buttons.matching(identifier: "connection").matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+        reach(app, row)
+        row.tap()
+        XCTAssertTrue(item(app, "closeBrowser").waitForExistence(timeout: 15), name)
+    }
+
+    private func closeBrowser(_ app: XCUIApplication) {
+        item(app, "closeBrowser").tap()
+        XCTAssertTrue(item(app, "closeBrowser").waitForNonExistence(timeout: 10))
+        sleep(1)
+    }
+
+    /// A button at the end of a sheet, which may be drawn up first.
+    private func answer(_ app: XCUIApplication, _ id: String) {
+        let button = item(app, id)
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5))
+        reach(app, button)
+        button.tap()
+        XCTAssertTrue(button.waitForNonExistence(timeout: 10), id)
+        sleep(1)
+    }
+
+    private func signIn(_ app: XCUIApplication, _ password: String) {
+        let field = app.secureTextFields["credentialPassword"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText(password)
+        app.buttons["credentialSend"].tap()
+        // iOS offers to keep it too, sometimes
+        for host in [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")] {
+            let later = host.buttons["Später"].firstMatch
+            if later.waitForExistence(timeout: 3) { return later.tap() }
+        }
+    }
+
+    /// What a database server asks: its certificate (new, another one), the sign-in (also refused), no encryption; and the page after a "no".
+    private func databaseQuestions(_ prefix: String, _ size: String) {
+        self.prefix = prefix
+        let app = launch(size, more: ["MATGATE_DEMO_OWN": "1"])
+        openOwn(app, "Kundendatenbank")
+        XCTAssertTrue(app.staticTexts["Unbekanntes Zertifikat"].waitForExistence(timeout: 10))
+        look(app, "110-certificate")
+        answer(app, "certificateTrust")
+        XCTAssertTrue(app.secureTextFields["credentialPassword"].waitForExistence(timeout: 10))
+        look(app, "111-sign-in", steps: 2)
+        signIn(app, "falsch")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Die Anmeldung wurde abgelehnt'")).firstMatch.waitForExistence(timeout: 10))
+        look(app, "112-sign-in-refused", steps: 2)
+        app.buttons["credentialCancel"].tap()
+        XCTAssertTrue(app.buttons["Erneut versuchen"].firstMatch.waitForExistence(timeout: 10))
+        look(app, "113-not-read", steps: 1)
+        closeBrowser(app)
+
+        openOwn(app, "Lagerdaten")
+        XCTAssertTrue(item(app, "unencryptedExposure").waitForExistence(timeout: 10))
+        look(app, "114-unencrypted", steps: 2)
+        answer(app, "unencryptedAllow")
+        XCTAssertTrue(item(app, "database").waitForExistence(timeout: 10))
+        look(app, "115-unencrypted-databases", steps: 1)
+        closeBrowser(app)
+
+        openOwn(app, "Rechnungswesen")
+        XCTAssertTrue(app.staticTexts["Das Zertifikat hat sich geändert"].waitForExistence(timeout: 10))
+        look(app, "116-certificate-changed")
+        answer(app, "certificateTrustNew")
+        XCTAssertTrue(item(app, "database").waitForExistence(timeout: 10))
+        closeBrowser(app)
+    }
+
+    /// The one whose password is saved: after one that is typed iOS asks about it, some seconds later and over everything.
+    private func openAccounts(_ size: String) -> XCUIApplication {
+        let app = launch(size, more: ["MATGATE_DEMO_OWN": "1"])
+        openOwn(app, "Rechnungswesen")
+        XCTAssertTrue(app.staticTexts["Das Zertifikat hat sich geändert"].waitForExistence(timeout: 10))
+        answer(app, "certificateTrustNew")
+        XCTAssertTrue(item(app, "database").waitForExistence(timeout: 10))
+        return app
+    }
+
+    /// The pages of a database of this device: two lines in the bar, long names, a column that cannot be sorted by, the next rows that do not come.
+    private func ownDatabase(_ prefix: String, _ size: String) {
+        self.prefix = prefix
+        let app = openAccounts(size)
+        look(app, "120-databases", steps: 1)
+        item(app, "database").tap()
+        XCTAssertTrue(item(app, "dbObject").waitForExistence(timeout: 10))
+        look(app, "121-tables")
+        let search = app.searchFields.firstMatch
+        toTop(app, search)
+        search.tap()
+        search.typeText("bestellpos")
+        look(app, "122-search", steps: 1)
+        item(app, "dbObject").tap()
+        XCTAssertTrue(item(app, "dbRow").waitForExistence(timeout: 10))
+        look(app, "123-rows", steps: 2)
+        // the column is beside the screen of a phone, and wider than it with large letters
+        let column = app.buttons.matching(NSPredicate(format: "label == 'inhalt'")).firstMatch
+        let grid = item(app, "resultGrid")
+        let width = app.windows.firstMatch.frame.width
+        for _ in 0..<3 where !(column.exists && column.frame.minX < width - 60) { grid.swipeLeft(velocity: .slow) }
+        column.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: max(0, -column.frame.minX) + 30, dy: 15)).tap()
+        XCTAssertTrue(item(app, "sortProblem").waitForExistence(timeout: 10))
+        look(app, "124-sort-refused", steps: 1)
+        grid.swipeRight(velocity: .fast)
+        let more = item(app, "moreRows")
+        for wanted in ["200 von 240", ""] {
+            for _ in 0..<40 where !(more.exists && more.isHittable) { grid.swipeUp(velocity: .fast) }
+            more.tap()
+            if !wanted.isEmpty {
+                let count = expectation(for: NSPredicate(format: "label CONTAINS %@", wanted), evaluatedWith: item(app, "rowCount"))
+                wait(for: [count], timeout: 10)
+            }
+        }
+        XCTAssertTrue(item(app, "moreProblem").waitForExistence(timeout: 10))
+        for _ in 0..<3 { grid.swipeUp(velocity: .fast) }
+        look(app, "125-more-refused", steps: 1)
+        grid.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.3)).tap()
+        XCTAssertTrue(app.buttons["Fertig"].firstMatch.waitForExistence(timeout: 5))
+        look(app, "126-row", steps: 2)
+    }
+
+    /// The SQL page: empty, results with what the server says, refused, lost, running, and the question before it is left.
+    private func statements(_ prefix: String, _ size: String) {
+        self.prefix = prefix
+        let app = openAccounts(size)
+        item(app, "openQuery").tap()
+        let editor = app.textViews["sqlEditor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        func run(_ sql: String) {
+            editor.tap()
+            if let old = editor.value as? String, !old.isEmpty {
+                editor.typeKey("a", modifierFlags: .command)
+                editor.typeText(XCUIKeyboardKey.delete.rawValue)
+            }
+            editor.typeText(sql)
+            item(app, "runQuery").tap()
+        }
+        look(app, "130-sql", steps: 1)
+        run("select * from kunden")
+        XCTAssertTrue(item(app, "querySummary").waitForExistence(timeout: 10))
+        look(app, "131-result", steps: 2)
+        run("select * from kunden; select 7 as sieben")
+        XCTAssertTrue(item(app, "queryMessages").waitForExistence(timeout: 10))
+        look(app, "132-results", steps: 2)
+        run("select * from gibtsnicht")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '42P01'")).firstMatch.waitForExistence(timeout: 10))
+        look(app, "133-refused", steps: 1)
+        run("select weg")
+        XCTAssertTrue(item(app, "reconnectDatabase").waitForExistence(timeout: 10))
+        look(app, "134-lost", steps: 1)
+        run("select warten")
+        XCTAssertTrue(item(app, "stopQuery").waitForExistence(timeout: 10))
+        look(app, "135-running", steps: 1)
+        back(app)
+        item(app, "closeBrowser").tap()
+        XCTAssertTrue(app.alerts.buttons["Abbrechen"].firstMatch.waitForExistence(timeout: 5), "a question with a way back")
+        look(app, "136-stop", steps: 1)
+        app.alerts.buttons["Abbrechen"].firstMatch.tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(item(app, "database").exists, "still open")
+    }
+
+    /// A website of this device: a long title over the address, the menu, its questions, a download, one that does not come, held the other way.
+    private func website(_ prefix: String, _ size: String) throws {
+        self.prefix = prefix
+        let site = try TestWebsite()
+        let app = launch(size, more: ["MATGATE_LIVE_WEB_URL": "http://127.0.0.1:\(site.port)/"])
+        func link(_ name: String) {
+            let link = app.webViews.links[name].firstMatch
+            XCTAssertTrue(link.waitForExistence(timeout: 20), name)
+            link.tap()
+        }
+        openOwn(app, "Live URL")
+        XCTAssertTrue(app.webViews.links["Anmelden"].firstMatch.waitForExistence(timeout: 20))
+        look(app, "140-website")
+        let page = app.webViews.firstMatch.frame, buttons = item(app, "websiteBack").frame
+        XCTAssertFalse(page.intersects(buttons), "the page ends at the buttons: \(page) \(buttons)")
+        toTop(app, app.webViews.links["Anmelden"].firstMatch)
+        item(app, "websiteMenu").tap()
+        XCTAssertTrue(app.buttons["Website-Daten löschen"].firstMatch.waitForExistence(timeout: 5))
+        look(app, "141-website-menu", steps: 1)
+        app.buttons["Website-Daten löschen"].firstMatch.tap()
+        XCTAssertTrue(app.alerts.buttons["Abbrechen"].firstMatch.waitForExistence(timeout: 5), "a question with a way back")
+        look(app, "142-website-clear", steps: 1)
+        app.alerts.buttons["Abbrechen"].firstMatch.tap()
+        sleep(1)
+        app.webViews.buttons["Eingabe"].firstMatch.tap()
+        XCTAssertTrue(app.alerts.textFields.firstMatch.waitForExistence(timeout: 5))
+        look(app, "143-website-asks", steps: 1)
+        app.alerts.buttons["Abbrechen"].firstMatch.tap()
+        sleep(1)
+        link("Herunterladen")
+        XCTAssertTrue(item(app, "websiteDownload").waitForExistence(timeout: 10))
+        look(app, "144-website-download", steps: 1)
+        item(app, "websiteDownload").buttons.firstMatch.tap()
+        XCTAssertTrue(item(app, "websiteDownload").waitForNonExistence(timeout: 5))
+        for (name, picture) in [("Anmelden", "145-website-sign-in"), ("Anderer Server", "146-website-other-sign-in")] {
+            link(name)
+            XCTAssertTrue(app.secureTextFields["credentialPassword"].waitForExistence(timeout: 20))
+            look(app, picture, steps: 1)
+            app.buttons["credentialCancel"].tap()
+            XCTAssertTrue(app.webViews.staticTexts["Kein Zutritt"].waitForExistence(timeout: 10))
+            item(app, "websiteBack").tap()
+            sleep(1)
+        }
+        XCUIDevice.shared.orientation = isPad ? .portrait : .landscapeLeft
+        sleep(2)
+        look(app, "147-website-turned", steps: 1)
+        XCUIDevice.shared.orientation = isPad ? .landscapeLeft : .portrait
+        sleep(2)
+        link("Geht nicht")
+        XCTAssertTrue(item(app, "websiteRetry").waitForExistence(timeout: 20))
+        look(app, "148-website-failed", steps: 1)
+    }
+
+    /// What an SSH server asks before its shell: the host key, the passphrase of a key.
+    private func terminalQuestions(_ prefix: String, _ size: String) {
+        self.prefix = prefix
+        let app = launch(size, more: ["MATGATE_DEMO_OWN": "1"])
+        connections(app)
+        let row = app.buttons.matching(identifier: "connection").matching(NSPredicate(format: "label CONTAINS 'NAS-Konsole'")).firstMatch
+        reach(app, row)
+        row.tap()
+        XCTAssertTrue(app.staticTexts["Unbekannter Hostschlüssel"].waitForExistence(timeout: 15))
+        look(app, "150-host-key")
+        answer(app, "certificateTrust")
+        XCTAssertTrue(app.secureTextFields["passphrase"].waitForExistence(timeout: 10))
+        look(app, "151-passphrase", steps: 1)
+        app.buttons["passphraseCancel"].tap()
+        XCTAssertTrue(app.buttons["passphraseCancel"].waitForNonExistence(timeout: 10))
+    }
+
     // MARK: helpers
 
     private func item(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
@@ -488,7 +775,8 @@ final class LayoutTests: XCTestCase {
             LayoutCheck.write(app, name, to: folder)
         }
         guard let findings = try? LayoutCheck.findings(in: app) else { return XCTFail("\(name): no snapshot") }
-        // the picture of the other computer takes the keys, so it counts as a field: the panels lie over it on purpose; the x of an open session has its own corner of the card
-        wrong += findings.filter { $0.isWrong && !$0.what.contains("sessionScreen|") && !$0.what.contains("closeSession|") }.map { "\(name) – \($0)" }
+        // the picture of the other computer takes the keys, so it counts as a field: the panels lie over it on purpose; the x of an open session has its own corner of the card; the
+        // rows of a database go below the line of its columns, which has a ground
+        wrong += findings.filter { $0.isWrong && !$0.what.contains("sessionScreen|") && !$0.what.contains("closeSession|") && !($0.what.contains("dbRow|") && $0.what.contains("dbColumn|")) }.map { "\(name) – \($0)" }
     }
 }

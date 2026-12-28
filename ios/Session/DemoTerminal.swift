@@ -21,6 +21,8 @@ final class DemoTerminal: TerminalBackend, @unchecked Sendable {
         // an invented host key, asked as a real one is (trust on first use)
         let key = SSHHostKey(host: "nas.local", port: 22, openSSH: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEbW2t4m3Tq9Vv0Xc4tJ1yQn8n2mGq7oZr5sWkPpLx1D demo")
         guard await host.trust(key) != .reject else { throw ScreenError(.certificate, "The host key was not trusted.") }
+        // a key with a passphrase, whatever is typed opens it
+        if DebugHooks.flag("DEMO_OWN") { _ = await host.passphrase(failed: false) }
         print("Linux werkstatt 6.12.0-matgate #1 SMP aarch64\r\n\r\n"
             + "  System load:  0.08               Processes:    142\r\n"
             + "  Usage of /:   41.2% of 58.4GB    Users logged in: 1\r\n"

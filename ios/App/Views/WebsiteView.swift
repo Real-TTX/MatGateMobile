@@ -114,26 +114,17 @@ struct WebsiteView: View {
 
     /// The title and below it who one is talking to: the page chooses its title, not its host.
     private var heading: some View {
-        VStack(spacing: 0) {
-            Text(verbatim: title)
-                .font(.subheadline.weight(.semibold))
+        TwoLineTitle(title: title) {
             if let origin = (page.url ?? own?.address).flatMap(WebsiteOrigin.init) {
-                HStack(spacing: 3) {
-                    if !origin.isEncrypted {
-                        Image(systemName: "lock.slash.fill")
-                            .foregroundStyle(.orange)
-                            .accessibilityLabel(Text("Unencrypted"))
-                    }
-                    Text(verbatim: origin.shown)
-                        .foregroundStyle(.secondary)
+                if !origin.isEncrypted {
+                    Image(systemName: "lock.slash.fill")
+                        .foregroundStyle(.orange)
+                        .accessibilityLabel(Text("Unencrypted"))
                 }
-                .font(.caption2)
+                Text(verbatim: origin.shown)
+                    .foregroundStyle(.secondary)
             }
         }
-        .lineLimit(1)
-        .truncationMode(.middle)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("websiteAddress")
     }
 
@@ -197,27 +188,30 @@ struct WebsiteView: View {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .open(let url):
-            WebsiteWebView(url: url, page: page)
-                .id(ObjectIdentifier(page))
-                .ignoresSafeArea(.container, edges: .bottom)
-                .accessibilityIdentifier("website")
-                .accessibilityValue(Text(verbatim: page.traceText))
-                .overlay {
-                    if let failure = page.failure {
-                        failed(failure)
-                            .background(Color(.systemBackground))
-                            // while a question is asked it is not decided yet
-                            .opacity(own?.prompt == nil ? 1 : 0)
+            VStack(spacing: 0) {
+                WebsiteWebView(url: url, page: page)
+                    .id(ObjectIdentifier(page))
+                    // a phone's buttons at the bottom never lie over the page's own: it ends above them
+                    .ignoresSafeArea(.container, edges: wide ? .bottom : [])
+                    .accessibilityIdentifier("website")
+                    .accessibilityValue(Text(verbatim: page.traceText))
+                    .overlay {
+                        if let failure = page.failure {
+                            failed(failure)
+                                .background(Color(.systemBackground))
+                                // while a question is asked it is not decided yet
+                                .opacity(own?.prompt == nil ? 1 : 0)
+                        }
                     }
-                }
-                .overlay(alignment: .top) {
-                    if page.loading {
-                        ProgressView(value: min(max(page.progress, 0), 1))
-                            .progressViewStyle(.linear)
-                            .accessibilityHidden(true)
+                    .overlay(alignment: .top) {
+                        if page.loading {
+                            ProgressView(value: min(max(page.progress, 0), 1))
+                                .progressViewStyle(.linear)
+                                .accessibilityHidden(true)
+                        }
                     }
-                }
-                .overlay(alignment: .bottom) { downloads }
+                downloads
+            }
         case .unavailable(let text):
             ContentUnavailableView {
                 Label("Not in the app", systemImage: "globe")
@@ -258,12 +252,11 @@ struct WebsiteView: View {
                         .contentShape(Rectangle())
                 }
             }
-            .padding(.leading, 14)
-            .padding(.trailing, 6)
+            .padding(.leading, 20)
+            .padding(.trailing, 14)
             .padding(.vertical, 6)
-            .background(.regularMaterial, in: Capsule())
-            .padding(.horizontal, 20)
-            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity)
+            .background(PageLook.ground.ignoresSafeArea())
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("websiteDownload")
         }

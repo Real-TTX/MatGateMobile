@@ -791,10 +791,11 @@ struct PassphraseSheet: View {
                     Text("In the keychain of this device; it never leaves it.")
                 }
             }
-            .navigationTitle("Unlock key")
+            .navigationTitle("Key")
             .navigationBarTitleDisplayMode(.inline)
             .solidBar()
             .toolbar {
+                FittingTitle(title: Text("Key"))
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { answer(nil) }
                         .accessibilityIdentifier("passphraseCancel")
@@ -876,6 +877,7 @@ struct HostKeySheet: View {
                             .frame(maxWidth: .infinity)
                             .fontWeight(.semibold)
                     }
+                    .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                     .accessibilityIdentifier("certificateCancel")
                     if changed {
                         Button(role: .destructive) {
@@ -884,6 +886,7 @@ struct HostKeySheet: View {
                             Text("Trust the new host key")
                                 .frame(maxWidth: .infinity)
                         }
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                         .accessibilityIdentifier("certificateTrustNew")
                     } else {
                         Button {
@@ -892,6 +895,7 @@ struct HostKeySheet: View {
                             Text("Trust")
                                 .frame(maxWidth: .infinity)
                         }
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                         .accessibilityIdentifier("certificateTrust")
                         Button {
                             answer(.once)
@@ -899,6 +903,7 @@ struct HostKeySheet: View {
                             Text("Only this time")
                                 .frame(maxWidth: .infinity)
                         }
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                         .accessibilityIdentifier("certificateOnce")
                     }
                 }

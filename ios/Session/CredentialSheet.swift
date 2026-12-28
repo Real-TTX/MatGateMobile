@@ -104,6 +104,7 @@ struct CredentialSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .solidBar()
             .toolbar {
+                FittingTitle(title: Text("Sign in"))
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { answer(nil) }
                         .accessibilityIdentifier("credentialCancel")

@@ -347,7 +347,6 @@
 "The key %@ is protected by a passphrase." = "Der Schlüssel %@ ist mit einer Passphrase geschützt.";
 "The key is protected by a passphrase." = "Der Schlüssel ist mit einer Passphrase geschützt.";
 "Save passphrase" = "Passphrase speichern";
-"Unlock key" = "Schlüssel entsperren";
 "Unlock" = "Entsperren";
 "The host key has changed" = "Der Hostschlüssel hat sich geändert";
 "Unknown host key" = "Unbekannter Hostschlüssel";
@@ -616,7 +615,7 @@
 "This cannot be undone." = "Das lässt sich nicht rückgängig machen.";
 "Delete %lld items?" = "%lld Objekte löschen?";
 "Stop the transfer?" = "Übertragung abbrechen?";
-"Stop and close" = "Abbrechen und schließen";
+"Stop and close" = "Stoppen und schließen";
 "Files are still on their way." = "Es sind noch Dateien unterwegs.";
 "Not everything could be read on this device" = "Nicht alles ließ sich auf diesem Gerät lesen";
 "Search in this folder" = "In diesem Ordner suchen";

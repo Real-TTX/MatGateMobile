@@ -229,6 +229,11 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   at its top, scrolled and at its end, usual and large letters, iPhone and iPad (`SCREENSHOT_CLASS=LayoutTests`; `MATGATE_APPEARANCE=dark` for the dark pictures;
   `<name>.layout.txt` beside each picture says what lies over what) and fails on two controls over one another and on one off the screen; what only shows through
   under a bar is seen on the pictures. `MATGATE_DEMO_NAME` = another name for the invented Matgate (`test9LongName`).
+  28.12.2026, the databases and websites of this device: a title with a second line (who one is talking to) is `TwoLineTitle`, never a stack of its own – smaller before it is cut, in the
+  middle; *what lies at the bottom of a website stands below the page, not over it* (its own buttons may be there): on a phone the page ends above the bar, a download has a line of its own.
+  The columns and rows of `ResultGrid` grow with the letters. In a question a "Stop" is "Stoppen", beside "Abbrechen" for the way back. No server is needed for `test25`…`test38`:
+  `MATGATE_DEMO_OWN=1` = invented database servers (`App/DemoDatabase.swift`: certificate new and changed, no encryption, refused, lost, running) and a key with a passphrase;
+  the website is served by the test itself (`UITests/TestWebsite.swift`, loopback).
 - **Session bar** (21.12.2026, owner: "jetzt haben wir zwei Leisten … ich dachte man nimmt die obere", "zwei Optionen: über dem Bild … verkleinert die Leiste das
   Bild bzw. den Platz um die Notch nutzen", "halb transparent"; docs/MATGATE.md › 7): one bar at the top, folded four half transparent buttons (the number of the open sessions is always there, 24.12.2026);
   `Preferences.barPlacement` over (iPhone) / beside (iPad: `SessionScreen.padBar`, one line of tabs and actions – below 860 points it changes between the two –; iPhone: around the Dynamic Island). It holds the toolbar's actions and the desktop

@@ -384,6 +384,9 @@ extension AppModel {
                 Task { await self?.rememberLogin(userName: login.userName, password: login.password, domain: login.domain, of: id) }
             }
         }
+        #if DEBUG
+        if DebugHooks.flag("DEMO_OWN"), target.host.hasSuffix(DemoEngine.suffix) { context.makeEngine = { DemoEngine($0) } }
+        #endif
         let activity = FilesActivity(name: "MatGate database")
         context.busy = { on in activity.set(on) {} }
         let name = connection.name

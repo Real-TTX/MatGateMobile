@@ -8,6 +8,7 @@ import UIKit
 ///   MATGATE_RESET=1      a first start: nothing known, everything added kept in a folder thrown away and in memory
 ///   MATGATE_DEMO=1       an invented library (folders, RDP, VNC, SSH, SMB and SFTP connections – the SSH one opens the invented shell) and an invented Matgate
 ///                        "Matgate Büro" with its library – seeded anew every start, nothing kept (MATGATE_DEMO_NAME=…: another name for it)
+///   MATGATE_DEMO_OWN=1   with it: databases of this device on invented servers that ask everything a server can (`DemoEngine`)
 ///   MATGATE_SERVER + MATGATE_TOKEN   the test Matgate (a token of a device sign-in of a TEST Matgate with admin@example.com) as the account
 ///                        `DebugHooks.testAccountID`; with MATGATE_KEEP=1 (`build.sh run`) the token goes into the keychain and the account is kept
 ///   MATGATE_APPEARANCE=dark|light, MATGATE_NARROW=1 (a narrow window on the iPad; =upright: narrow while held upright), MATGATE_NO_BROWSER=1 (the sign-in opens no page)
@@ -65,7 +66,8 @@ enum DebugHooks {
             let seeded = DispatchSemaphore(value: 0)
             let library = model.library, accounts = model.accountStore, desks = model.deskStore
             var data = DemoLibrary.library()
-            for (connection, password) in liveConnections() {
+            if flag("DEMO_OWN") { DemoEngine.seed(model.knownHosts) }
+            for (connection, password) in liveConnections() + (flag("DEMO_OWN") ? DemoEngine.connections() : []) {
                 data.connections.append(connection)
                 if !password.isEmpty { model.vault.setPassword(password, for: connection.id) }
             }

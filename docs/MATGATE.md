@@ -876,7 +876,7 @@ or password in the address, it would stand in the file. Home takes "https://…"
 - **App Transport Security**: `NSAllowsArbitraryLoadsInWebContent` beside `NSAllowsLocalNetworking`. Only the web view may open http and untrusted certificates on full names;
   URLSession stays as strict as before (`testLiveTheAppsOwnRequestsStayStrict`: http to an IP address works, to example.com not). App Review may ask for a reason: the app
   opens the person's own servers and devices, whose web pages often have http or a certificate of their own.
-- Tests: `WebsiteTests`; UI `WebsiteUITests` against `scripts/test-website.mjs` (its head says how to start it) with `MATGATE_LIVE_WEB` + `_PASSWORD`; `MATGATE_LIVE_WEB_URL` = one address of
+- Tests: `WebsiteTests`; how it looks, without a server: `LayoutTests` `test35`, `test36` (`UITests/TestWebsite.swift` answers on the loopback); UI `WebsiteUITests` against `scripts/test-website.mjs` (its head says how to start it) with `MATGATE_LIVE_WEB` + `_PASSWORD`; `MATGATE_LIVE_WEB_URL` = one address of
   the internet (http://example.com, https://self-signed.badssl.com). NTLM and Proxmox's ticket only against that script (`MATGATE_LIVE_PROXMOX`: its port 14885 led to
   a port 8006). Not tried: a real Proxmox, the camera (the simulator has none; a page of the same kind over the website is tested).
 
@@ -903,7 +903,7 @@ stop it – no editing of rows, no designing of tables, no export (the owner's d
   "Neu verbinden" only connects: nothing is sent twice.
 - **It lives in `AppModel`** until `browsing` changes, not in the view: a page of the system over it, or another layout of the window, ends neither the connection nor the statement.
 - **Errors**: `DatabaseErrorWords.swift`, a sentence for every `Kind` and `Reason`, below it the server's own words, line and code. Shown, never logged.
-- Tests: `OwnDatabaseTests` (a fake engine that keeps the contract); UI `DatabaseUITests` with `MATGATE_LIVE_DB=<host>` + `_PASSWORD` (user and database `demo`; PostgreSQL 14840, 14841 without TLS,
+- Tests: `OwnDatabaseTests` (a fake engine that keeps the contract); how every page looks, without a server: `LayoutTests` `test27`…`test34` with `MATGATE_DEMO_OWN=1` (`DemoEngine`: only the password "demo"; a statement with "warten", "weg", "gibtsnicht"); UI `DatabaseUITests` with `MATGATE_LIVE_DB=<host>` + `_PASSWORD` (user and database `demo`; PostgreSQL 14840, 14841 without TLS,
   MariaDB 14842, 14843 without TLS; tables `kunden` with 240 rows, `zaehler` with one 0, the schema `lager`) and `MATGATE_LIVE_MSSQL=<host:port>` (user sa, the same password).
 
 ### The engines of the databases

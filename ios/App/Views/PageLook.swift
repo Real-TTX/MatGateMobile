@@ -88,6 +88,30 @@ struct FittingTitle: ToolbarContent {
     }
 }
 
+/// The title of a page and below it, small, who one is talking to: as high as the bar with any size of letters, the title smaller before it is cut off – in the
+/// middle: a table's name differs at its end. VoiceOver reads it as one heading.
+struct TwoLineTitle<Below: View>: View {
+    let title: String
+    @ViewBuilder let below: Below
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ViewThatFits(in: .horizontal) {
+                Text(verbatim: title).font(.subheadline.weight(.semibold))
+                Text(verbatim: title).font(.footnote.weight(.semibold))
+                Text(verbatim: title).font(.footnote.weight(.semibold)).minimumScaleFactor(0.8)
+            }
+            HStack(spacing: 3) { below }
+                .font(.caption2)
+        }
+        .lineLimit(1)
+        .truncationMode(.middle)
+        .dynamicTypeSize(...DynamicTypeSize.large) // as iOS does with a small title
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
 private struct SettingsPage: ViewModifier {
     @Environment(\.isSheet) private var isSheet
 
