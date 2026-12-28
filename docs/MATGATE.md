@@ -712,6 +712,14 @@ types), keyboard-interactive, an upload from the terminal (Matgate's has a paste
   wants it), Tastatur ausblenden. Hardware keyboard: SwiftTerm's; **Option is left to the layout** (`optionAsMetaKey = false`: a German Mac
   keyboard types @ | { } with it). OSC 52 → this device's clipboard (local unless Universal Clipboard is allowed), links open in Safari, the bell is
   a light haptic.
+- **Turning never hangs** (28.12.2026; seen on an iPhone 16 Plus of iOS 27.2, across → upright, 98 % CPU for good): while a phone turns with the keyboard up,
+  iOS may say for a moment that the keyboard of the way it was held before covers the page (732 of 932 points: 141 are left). The bar with its card is higher;
+  the page's frame had only a largest size, so it grew with the bar, centred, into the safe area – and there the safe area was measured that gives the bar its
+  height (`BarStrip.of`): from 59 points each answer came half as far from 53.666… as the one before, and there it went back and forth by the last bit of the number, a layout each time.
+  It was arithmetic, not the simulator: the Plus and the Pro Max had no resting point, the smaller islands' bars only stood in the wrong place (across even above the
+  screen). `SessionPage` (desktop and terminal) is exactly as large as its room (`minHeight: 0`, content from the top), so nothing in it moves what is measured. A
+  desktop had the same frame but leaves the keyboard's area out, so its page never got that small; files, databases and websites measure nothing. Tests:
+  `SessionPageTests` (the real pages in windows of three iPhones with that safe area; before the change they never came to rest) and UI `TurnTests`.
 - DEBUG: `MATGATE_DEMO` opens "NAS-Konsole" as `DemoTerminal` (an invented host key asked first, a greeting, `ls`, `uptime`, `df`, `stty size`,
   `exit`); `MATGATE_LIVE_SSH=host:port` (+ `_USER`, `_PASSWORD`) adds "Live SSH"; the terminal's `accessibilityValue` is
   `phase=… size=CxR text=<the last lines>` (`MatTerminalView.probe`).

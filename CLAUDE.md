@@ -209,6 +209,9 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   session's keys, keyboard, pointer mode and clipboard; the keys also lie on the on-screen keyboard (`KeyboardKeyRow`, the `inputAccessoryView` of `SessionInputView`, 22.12.2026, `Preferences.keysAtKeyboard` default on, `KeyRowTests`; `KeyButtonStyle` keeps the terminal's key look). `Preferences.keyBarAlways` now only concerns the terminal's `TerminalKeyBarView`. The VNC engine
   sends clipboard text unasked when the server's Extended Clipboard caps allow it (the Ctrl+V after a mere "notify" pasted the old text on Windows).
   Beside the picture it is one surface that grows when it unfolds (24.12.2026, as Matgate's page on a phone).
+  **The page of a session is as large as its room, never as what it holds** (`SessionPage`, 28.12.2026): the safe area says where the bar goes, so it is measured
+  on a frame the bar cannot push (`minWidth: 0, minHeight: 0`) – a terminal turned with the keyboard up hung for good otherwise (docs/MATGATE.md › 16).
+  Whoever measures a view (`onGeometryChange`) and lays out its content by it needs the same. Tests `SessionPageTests` (15 s), UI `TurnTests`.
   Every button is pressed by `BarButtonsTests` (a new button belongs in there: pressed once, its effect asked for, never only "hittable").
   Test `test15SessionBar` (60…67, docs/images/session-bar; turned back upright the desktop is upright again, the keyboard gone the panel is at the
   bottom and the picture full height). DEBUG `MATGATE_DEMO` resets the bar's layout. **The engine's host**: the RDP, VNC and demo engines hold their

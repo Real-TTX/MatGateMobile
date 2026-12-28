@@ -66,6 +66,20 @@ enum BarStrip: Equatable {
     }
 }
 
+/// The phone's page of a session, and its safe area, which says where the bar goes (`BarStrip`). The page is exactly as large as the room it is given, never
+/// as large as what it holds: a bar and a card higher than the room pushed the page into the safe area, the safe area measured there gave the bar another
+/// height, that one moved the page again – while a phone was turned with the keyboard up this never ended and the app hung (28.12.2026).
+struct SessionPage: ViewModifier {
+    @Binding var insets: EdgeInsets
+
+    func body(content: Content) -> some View {
+        content
+            // with a smallest size too: with the largest alone a frame grows with what it holds
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
+            .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets = $0 }
+    }
+}
+
 // MARK: - the buttons
 
 /// The place of a button in the bar: 44 points where there is room (what a finger hits), all of it touched, not only the symbol. The owner, 22.12.2026: "die

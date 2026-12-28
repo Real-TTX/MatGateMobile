@@ -111,8 +111,7 @@ struct TerminalScreen: View {
                 barCard
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets = $0 }
+        .modifier(SessionPage(insets: $insets))
         .background(SwiftUI.Color(BarStyle.surface))
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
