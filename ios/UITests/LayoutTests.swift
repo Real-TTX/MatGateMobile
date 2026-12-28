@@ -132,7 +132,8 @@ final class LayoutTests: XCTestCase {
         XCTAssertTrue(app.textFields["connectionName"].waitForNonExistence(timeout: 5))
         sleep(1)
 
-        // one that Anna may change and delete
+        // one that Anna may change and delete; the iPad shows a server folder by folder
+        if isPad { app.staticTexts.matching(NSPredicate(format: "label == 'Server'")).allElementsBoundByIndex.last { $0.isHittable }?.tap() }
         let row = app.buttons.matching(identifier: "connection").matching(NSPredicate(format: "label CONTAINS 'Dateiserver'")).firstMatch
         reach(app, row)
         row.press(forDuration: 1.2)
