@@ -17,7 +17,7 @@ final class WebsiteUITests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(isPad ? "ipad" : "iphone")-web-\(name).png"))
     }
 
-    private func launch(_ appearance: String = "light", live: Bool = true) throws {
+    private func launch(_ appearance: String = "light", live: Bool = true, url: String? = nil) throws {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
@@ -30,6 +30,7 @@ final class WebsiteUITests: XCTestCase {
             }
         }
         for name in ["MATGATE_LIVE_WEB_URL", "MATGATE_LIVE_PROXMOX"] { app.launchEnvironment[name] = environment[name] }
+        if let url { app.launchEnvironment["MATGATE_LIVE_WEB_URL"] = url }
         app.launch(for: self)
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
         XCTAssertTrue(item("add").waitForExistence(timeout: 30))
@@ -86,7 +87,7 @@ final class WebsiteUITests: XCTestCase {
             item("add").tap()
             XCTAssertTrue(app.textFields["connectionName"].waitForExistence(timeout: 10))
             app.textFields["connectionName"].tap()
-            app.textFields["connectionName"].typeText("Router")
+            app.textFields["connectionName"].typeText("Fritzbox")
             item("connectionHost").tap()
             item("connectionHost").typeText("nas.local")
             item("connectionProtocol").tap()
@@ -126,7 +127,7 @@ final class WebsiteUITests: XCTestCase {
         item("saveConnection").tap()
         XCTAssertTrue(item("connectionURL").waitForNonExistence(timeout: 10))
         if app.tabBars.buttons["Verbindungen"].exists { app.tabBars.buttons["Verbindungen"].tap() } else { item("sidebar.own").tap() }
-        let row = app.buttons.matching(identifier: "connection").matching(NSPredicate(format: "label CONTAINS 'Router,' OR label BEGINSWITH 'Router'")).firstMatch
+        let row = app.buttons.matching(identifier: "connection").matching(NSPredicate(format: "label CONTAINS 'Fritzbox'")).firstMatch
         _ = row.waitForExistence(timeout: 5)
         for _ in 0..<6 where !(row.exists && row.isHittable) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(row.label.contains("Unverschlüsselt") && row.label.contains("nas.local:8080"), row.label)
@@ -407,6 +408,30 @@ final class WebsiteUITests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts.firstMatch.waitForExistence(timeout: 30), "\(item("website").value ?? "-")\n" + app.debugDescription)
         XCTAssertFalse(item("websiteRetry").exists)
         shot("full-name")
+    }
+
+    /// A picture of a website kept in the photos from its menu: without the sentence for iOS's question the app ended there. Needs no server.
+    func test10APictureIntoThePhotos() throws {
+        let site = try TestWebsite()
+        try launch(live: false, url: "http://127.0.0.1:\(site.port)/bild")
+        open("Live URL")
+        let picture = app.webViews.images.firstMatch
+        XCTAssertTrue(picture.waitForExistence(timeout: 20), app.debugDescription)
+        picture.press(forDuration: 1.5)
+        let save = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fotos'")).firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 10), app.debugDescription)
+        shot("picture-menu")
+        save.tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        if springboard.alerts.firstMatch.waitForExistence(timeout: 8) {
+            shot("picture-question")
+            XCTAssertTrue(springboard.alerts.staticTexts["MatGate sichert ein Bild einer Website in deinen Fotos, wenn du es möchtest."].exists, springboard.alerts.firstMatch.debugDescription)
+            let buttons = springboard.alerts.buttons
+            (buttons["Erlauben"].firstMatch.exists ? buttons["Erlauben"].firstMatch : buttons.element(boundBy: buttons.count - 1)).tap()
+        }
+        sleep(3)
+        XCTAssertEqual(app.state, .runningForeground, "the app goes on")
+        XCTAssertTrue(picture.isHittable)
     }
 
     /// How many requests with a login each port of the test website got.

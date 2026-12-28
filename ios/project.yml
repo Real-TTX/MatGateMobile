@@ -75,6 +75,8 @@ targets:
         # a website's "choose a file" offers the camera, which ends the app without these two (docs/MATGATE.md › 17)
         NSCameraUsageDescription: MatGate uses the camera when you take a photo for a website.
         NSMicrophoneUsageDescription: MatGate uses the microphone when you take a video for a website.
+        # "Save to Photos" in the menu of a website's picture
+        NSPhotoLibraryAddUsageDescription: MatGate saves a picture of a website to your photos when you ask for it.
         # the sockets of the engines (Network.framework) are not under ATS; the REST calls to a Matgate on a LAN address are.
         # The second key lets only the web view open http and self-signed websites by their full name; URLSession stays as strict as before.
         NSAppTransportSecurity:

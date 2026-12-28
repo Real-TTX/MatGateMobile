@@ -699,6 +699,7 @@ struct DisplayPanel: View {
     @Binding var keyboardFit: Bool
     let done: () -> Void
     @State private var slider: Double = 100
+    @Environment(\.dynamicTypeSize) private var letters
 
     /// A phone held across is lower than the panel: there it scrolls (it was cut off at the top and the bottom, "Whole picture" out of reach).
     var body: some View {
@@ -747,6 +748,7 @@ struct DisplayPanel: View {
                         Text("Resolution of the computer: \(String(model.desktopSize.width)) × \(String(model.desktopSize.height))")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(.bottom, 8)
@@ -817,16 +819,18 @@ struct DisplayPanel: View {
     private static let line: CGFloat = 38
 
     private func row<Content: View>(_ title: LocalizedStringKey, systemImage: String, id: String, @ViewBuilder _ content: () -> Content) -> some View {
-        // one line each: a value that wrapped made the panel higher than the popover asked for, cut off above and below
-        HStack(spacing: 4) {
+        // one line each: a value that wrapped made the panel higher than the popover asked for, cut off above and below – with large letters the value below
+        // its name, beside a long value that had no room
+        let layout = letters.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 4))
+        return layout {
             Label(title, systemImage: systemImage)
                 .lineLimit(1)
-            Spacer(minLength: 0)
+            if !letters.isAccessibilitySize { Spacer(minLength: 0) }
             content()
                 .pickerStyle(.menu)
                 .lineLimit(1)
                 .fixedSize()
-                .padding(.trailing, -12)
+                .padding(letters.isAccessibilitySize ? .leading : .trailing, letters.isAccessibilitySize ? 22 : -12)
                 .accessibilityIdentifier(id)
         }
         .frame(minHeight: Self.line)

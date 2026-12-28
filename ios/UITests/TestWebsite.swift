@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import UIKit
 
 /// A website inside the test itself, on the loopback the simulator shares: for the pages and sheets of `WebsiteView` without a server (a real one:
 /// scripts/test-website.mjs). `MATGATE_LIVE_WEB_URL` leads the app here.
@@ -43,6 +44,8 @@ final class TestWebsite {
             status = "401 Unauthorized"
             more = "WWW-Authenticate: Basic realm=\"Verwaltung\"\r\n"
             body = "<h1>Kein Zutritt</h1>"
+        case "/bild":
+            body = "<!doctype html><meta name='viewport' content='width=device-width'><img alt='Lageplan' width=240 src='data:image/png;base64,\(Self.picture)'>"
         case "/bericht":
             // announced as large and never finished: the download stays on the page until it is stopped
             let head = "HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Disposition: attachment; filename=\"Sicherung des Routers im Erdgeschoss 2026-12-28.zip\"\r\nContent-Length: 90000000\r\n\r\n"
@@ -52,6 +55,11 @@ final class TestWebsite {
         let head = "HTTP/1.1 \(status)\r\nContent-Type: text/html; charset=utf-8\r\n\(more)Content-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n"
         connection.send(content: Data((head + body).utf8), completion: .contentProcessed { _ in connection.cancel() })
     }
+
+    private static let picture = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 120)).pngData { context in
+        UIColor.systemTeal.setFill()
+        context.fill(CGRect(x: 0, y: 0, width: 120, height: 120))
+    }.base64EncodedString()
 
     private static func page(_ port: UInt16) -> String {
         """

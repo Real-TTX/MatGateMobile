@@ -259,11 +259,8 @@ struct TerminalScreen: View {
     /// The terminal with what lies over it (connecting, the end).
     private var screen: some View {
         ZStack {
-            SwiftUI.Color(white: 0.06)
-            if model.owner == token {
-                TerminalCanvas(model: model)
-                    .padding(.horizontal, 4)
-            } else if model.owner != nil {
+            SwiftUI.Color.clear
+            if model.owner != token, model.owner != nil {
                 VStack(spacing: 14) {
                     Image(systemName: "macwindow.on.rectangle")
                         .font(.system(size: 44, weight: .light))
@@ -279,7 +276,17 @@ struct TerminalScreen: View {
             }
             overlay
         }
-        .clipped()
+        .background {
+            // the terminal ends at the keyboard by itself (`TerminalContainer`)
+            ZStack {
+                SwiftUI.Color(white: 0.06)
+                if model.owner == token {
+                    TerminalCanvas(model: model)
+                        .padding(.horizontal, 4)
+                }
+            }
+            .ignoresSafeArea(.keyboard, edges: .bottom)
+        }
     }
 
     @ViewBuilder
@@ -317,6 +324,7 @@ struct TerminalScreen: View {
                     Button("Close") { manager.close(model.id) }
                         .buttonStyle(.bordered)
                 }
+                .lineLimit(1)
                 .padding(14)
                 .background(SwiftUI.Color(BarStyle.surface), in: RoundedRectangle(cornerRadius: BarStyle.radius, style: .continuous))
                 .padding(12)
@@ -443,11 +451,18 @@ final class TerminalContainer: UIView {
         backgroundColor = UIColor(white: 0.06, alpha: 1)
         accessibilityIdentifier = "terminalScreen"
         isAccessibilityElement = false
+        clipsToBounds = true
         let terminal = model.terminalView
         terminal.removeFromSuperview()
-        terminal.frame = bounds
-        terminal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        terminal.translatesAutoresizingMaskIntoConstraints = false
         addSubview(terminal)
+        // Down to the keyboard or to the row of keys alone, as UIKit knows them. SwiftUI keeps the height of before when only the row is there and the device is
+        // turned: a quarter of an iPad stayed empty, on a phone the last lines were behind the keys (28.12.2026).
+        keyboardLayoutGuide.usesBottomSafeArea = false
+        NSLayoutConstraint.activate([
+            terminal.topAnchor.constraint(equalTo: topAnchor), terminal.leadingAnchor.constraint(equalTo: leadingAnchor),
+            terminal.trailingAnchor.constraint(equalTo: trailingAnchor), terminal.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
+        ])
         let bar = TerminalKeyBarView(terminal: terminal, model: model)
         terminal.inputAccessoryView = bar
         keyBar = bar
@@ -913,6 +928,7 @@ struct HostKeySheet: View {
             .solidBar()
             .gatePage()
         }
+        .questionSheet()
         .interactiveDismissDisabled(changed)
         .tint(changed ? .red : MatTheme.gateText)
     }

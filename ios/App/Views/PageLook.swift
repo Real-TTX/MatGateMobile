@@ -46,6 +46,13 @@ extension View {
             .toolbarBackground(.visible, for: .navigationBar)
     }
 
+    /// A question whose answers stand below what is asked: as high as a page on an iPad. In the form sheet of iOS the answers were below its edge, and nothing
+    /// said so (28.12.2026: "Nur diesmal" of a certificate, every button of a changed one). Before iOS 18 it is drawn up.
+    @ViewBuilder
+    func questionSheet() -> some View {
+        if #available(iOS 18, *) { presentationSizing(.page) } else { self }
+    }
+
     /// The same for a page with a large title (`PageBar`).
     func pageBar() -> some View {
         modifier(PageBar())

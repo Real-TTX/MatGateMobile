@@ -77,11 +77,7 @@ final class DatabaseUITests: XCTestCase {
         field.typeText(password)
         if remember { item("credentialRemember").switches.firstMatch.tap() }
         app.buttons["credentialSend"].tap()
-        // iOS offers to keep it too, sometimes, some seconds later, over everything
-        for host in [app!, XCUIApplication(bundleIdentifier: "com.apple.springboard")] {
-            let later = host.buttons["Später"].firstMatch
-            if later.waitForExistence(timeout: 4) { return later.tap() }
-        }
+        app.declineSavingThePassword(timeout: 8)
     }
 
     private func back() { app.navigationBars.buttons.matching(NSPredicate(format: "identifier == 'BackButton'")).firstMatch.tap() }
@@ -103,14 +99,7 @@ final class DatabaseUITests: XCTestCase {
     private func write(_ sql: String) {
         let editor = app.textViews["sqlEditor"]
         expect(editor, "the editor")
-        editor.tap()
-        if let old = editor.value as? String, !old.isEmpty {
-            // not the menu of a long press: with something on the clipboard, "select all" is on its second page
-            editor.typeKey("a", modifierFlags: .command)
-            editor.typeText(XCUIKeyboardKey.delete.rawValue)
-        }
-        editor.typeText(sql)
-        XCTAssertEqual(editor.value as? String, sql, "as it was typed: no other quotes, no other dashes")
+        editor.replaceText(with: sql)
     }
 
     private func run(_ sql: String) {

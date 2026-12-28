@@ -685,6 +685,19 @@ private struct DatabaseQueryPage: View {
                 .padding(.top, 1)
             Divider()
             results
+            // a line of its own: in the bar iOS puts on the keyboard it is glass over the results
+            if editing {
+                Divider()
+                HStack {
+                    Spacer()
+                    Button("Done") { editing = false }
+                        .fontWeight(.semibold)
+                        .frame(minHeight: 40)
+                        .padding(.horizontal)
+                        .accessibilityIdentifier("editingDone")
+                }
+                .background(PageLook.ground)
+            }
         }
         .modifier(DatabaseHeading(model: model, title: database.isEmpty ? "SQL" : database))
         .toolbar {
@@ -708,10 +721,6 @@ private struct DatabaseQueryPage: View {
                     .disabled(model.sql.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("runQuery")
                 }
-            }
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { editing = false }
             }
         }
         .sheet(item: $shownRow) { RowDetailSheet(detail: $0) }

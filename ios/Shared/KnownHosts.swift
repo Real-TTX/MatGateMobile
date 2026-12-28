@@ -123,6 +123,11 @@ final class KnownHosts: @unchecked Sendable {
         lock.withLock { entries.map { (key: $0.key, entry: $0.value) } }.sorted { $0.key < $1.key }
     }
 
+    /// The servers that were encrypted and have no trusted certificate here: the system trusted theirs, or nobody checked it.
+    func encryptedOnly() -> [String] {
+        lock.withLock { encrypted.filter { entries[$0] == nil } }.sorted()
+    }
+
     /// The fingerprint in pairs ("AB:CD:…"), as the sheet and the settings show it.
     static func display(_ sha256: String) -> String {
         let hex = normalized(sha256).uppercased()

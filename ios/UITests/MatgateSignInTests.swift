@@ -26,6 +26,8 @@ final class MatgateSignInTests: XCTestCase {
         app.launchEnvironment["MATGATE_NO_BROWSER"] = "1"
         app.launchEnvironment["MATGATE_APPEARANCE"] = "light"
         app.launch(for: self)
+        // the folders of the library stand in the sidebar, which an iPad held upright keeps closed
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
 
         let signIn = app.buttons["signInMatgate"]
         expect(signIn, in: app, "40-welcome")

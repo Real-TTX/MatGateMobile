@@ -894,7 +894,7 @@ stop it – no editing of rows, no designing of tables, no export (the owner's d
   A domain cleared in the sheet is gone (SQL Server then signs in with its own login).
   Without encryption `UnencryptedSheet` says what others can read (`.data`, `.password`) before anything is sent, and in red when this server was encrypted before; a yes holds while the
   browser is open. "Before" is `KnownHosts.wasEncrypted`: every server a sign-in went to inside TLS (`encrypted-hosts.json`, host and port only), also when the system trusted its
-  certificate or it was not checked. "Alle vergessen" under the certificates empties it too.
+  certificate or it was not checked. "Alle vergessen" under the certificates empties it too. There they are listed too ("Verschlüsselte Server") and can be forgotten one by one.
 - **An instance** (`SQL01\SQLEXPRESS`) cannot be entered: the library's address is the Desktop's, which knows no such name either. The form says to give the computer name and the instance's port.
 - **The view** is Matgate's, with the server below the title (and a sign: unencrypted, certificate not checked). A table too large to count has "Weitere Zeilen laden" as long as the last page was full.
   What the server says beside its results (NOTICE, PRINT, warnings) stands below them. A column the server cannot sort by (`json`, `xml` …) is said below the rows, which stay in their order.

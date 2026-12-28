@@ -16,8 +16,12 @@ final class TurnTests: XCTestCase {
     func testATerminalWithTheKeyboard() { terminal(keyboard: true) }
     func testATerminalWithoutTheKeyboard() { terminal(keyboard: false) }
 
-    private func terminal(keyboard: Bool) {
-        open("NAS-Konsole")
+    /// Only the row of keys at the bottom, as with a hardware keyboard: held across and turned upright the terminal kept its height on an iPad, and a quarter of the
+    /// screen stayed empty (28.12.2026).
+    func testATerminalWithOnlyItsKeys() { terminal(keyboard: false, keys: true) }
+
+    private func terminal(keyboard: Bool, keys: Bool = false) {
+        open("NAS-Konsole", ["-keyboard.keyBarAlways", keys ? "YES" : "NO"])
         XCTAssertTrue(item("certificateTrust").waitForExistence(timeout: 15), "the host key")
         item("certificateTrust").tap()
         XCTAssertTrue(wait { self.probe("terminal", "phase") == "live" && self.keyboardIsUp }, "a shell with its keyboard")
@@ -25,9 +29,14 @@ final class TurnTests: XCTestCase {
             item(phone ? "bar.keyboard" : "keyboard").tap()
             XCTAssertTrue(wait { !self.keyboardIsUp }, "the keyboard is away")
         }
-        thereAndBack("terminal", keyboard: keyboard) {
+        if keys { XCTAssertTrue(wait { self.item("keyBar").exists }, "the row of keys") }
+        thereAndBack("terminal", keyboard: keyboard) { () -> String? in
+            guard self.item("terminal").frame.minY >= 0 else { return nil }
+            if keys, self.item("keyBar").exists {
+                guard abs(self.item("keyBar").frame.minY - self.item("terminal").frame.maxY) < 30 else { return nil }
+            }
             // the shell was told where it ended
-            self.probe("terminal", "size") == self.probe("terminal", "sent") ? self.probe("terminal", "size") : nil
+            return self.probe("terminal", "size") == self.probe("terminal", "sent") ? self.probe("terminal", "size") : nil
         }
     }
 
@@ -75,7 +84,7 @@ final class TurnTests: XCTestCase {
                 XCTAssertTrue(wait { size() != nil }, "\(name): the other side knows the size: \(item(id).value as? String ?? "")")
                 if let before = sizes[across] { XCTAssertTrue(wait(5) { size() == before }, "\(name): \(size() ?? "-"), before \(before)") }
                 sizes[across] = size()
-                print("TURN \(id) keyboard=\(keyboard) \(name): \(size() ?? "-") \(item(id).frame) in \(app.frame)")
+                print("TURN \(item("keyBar").exists ? item("keyBar").frame : .zero) \(id) keyboard=\(keyboard) \(name): \(size() ?? "-") \(item(id).frame) in \(app.frame)")
                 if phone {
                     for button in ["bar.menu", "bar.keyboard"] { XCTAssertTrue(item(button).isHittable, "\(name): \(button) can be pressed") }
                 }

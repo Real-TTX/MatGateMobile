@@ -97,11 +97,11 @@ final class LayoutTests: XCTestCase {
         let app = launch(size)
         connections(app)
         look(app, "15-library")
-        toTop(app, app.buttons["Als Kacheln zeigen"].firstMatch)
+        toTop(app, app.buttons["Als Kacheln zeigen"].firstMatch, inBar: true)
         app.buttons["Als Kacheln zeigen"].firstMatch.tap()
         sleep(1)
         look(app, "16-tiles", steps: 2)
-        toTop(app, app.buttons["Als Liste zeigen"].firstMatch)
+        toTop(app, app.buttons["Als Liste zeigen"].firstMatch, inBar: true)
         app.buttons["Als Liste zeigen"].firstMatch.tap()
         if isPad {
             item(app, "sidebar.matgate").tap()
@@ -187,7 +187,7 @@ final class LayoutTests: XCTestCase {
 
     private func settings(_ prefix: String, _ size: String) {
         self.prefix = prefix
-        let app = launch(size)
+        let app = launch(size, more: ["MATGATE_DEMO_OWN": "1"])
         openSettings(app)
         look(app, "40-settings")
         toTop(app, item(app, "serverRow"))
@@ -209,6 +209,13 @@ final class LayoutTests: XCTestCase {
             guard row.exists else { XCTFail("no \(page)"); continue }
             row.tap()
             look(app, "4\(index + 3)-\(page)", steps: 2)
+            if page == "knownHosts" {
+                XCTAssertTrue(item(app, "encryptedHost").exists, "a server that was only encrypted is there too")
+                app.buttons["Alle vergessen"].firstMatch.tap()
+                app.alerts.buttons["Alle vergessen"].firstMatch.tap()
+                XCTAssertTrue(item(app, "encryptedHost").waitForNonExistence(timeout: 5))
+                look(app, "43b-no-hosts", steps: 1)
+            }
             back(app)
         }
     }
@@ -266,6 +273,11 @@ final class LayoutTests: XCTestCase {
         press(app, "display")
         XCTAssertTrue(item(app, "resolution").waitForExistence(timeout: 5))
         look(app, "63-display", steps: 1)
+        for name in ["Auflösung", "Qualität", "Leiste"] {
+            let label = app.staticTexts[name].firstMatch
+            print("PANEL \(name) \(label.exists ? label.frame : .zero)")
+            if !label.exists || label.frame.width < (size == Self.large ? 80 : 45) { wrong.append("63-display – no room for “\(name)”: \(label.exists ? label.frame : .zero)") }
+        }
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
         sleep(1)
         press(app, "bar.clipboard")
@@ -486,11 +498,7 @@ final class LayoutTests: XCTestCase {
         field.tap()
         field.typeText(password)
         app.buttons["credentialSend"].tap()
-        // iOS offers to keep it too, sometimes
-        for host in [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")] {
-            let later = host.buttons["Später"].firstMatch
-            if later.waitForExistence(timeout: 3) { return later.tap() }
-        }
+        app.declineSavingThePassword(timeout: 8)
     }
 
     /// What a database server asks: its certificate (new, another one), the sign-in (also refused), no encryption; and the page after a "no".
@@ -499,6 +507,8 @@ final class LayoutTests: XCTestCase {
         let app = launch(size, more: ["MATGATE_DEMO_OWN": "1"])
         openOwn(app, "Kundendatenbank")
         XCTAssertTrue(app.staticTexts["Unbekanntes Zertifikat"].waitForExistence(timeout: 10))
+        // (with large letters the end of the sheet is drawn up)
+        if size == Self.usual { XCTAssertTrue(item(app, "certificateOnce").exists && item(app, "certificateOnce").isHittable, "every answer is seen at once") }
         look(app, "110-certificate")
         answer(app, "certificateTrust")
         XCTAssertTrue(app.secureTextFields["credentialPassword"].waitForExistence(timeout: 10))
@@ -521,6 +531,7 @@ final class LayoutTests: XCTestCase {
 
         openOwn(app, "Rechnungswesen")
         XCTAssertTrue(app.staticTexts["Das Zertifikat hat sich geändert"].waitForExistence(timeout: 10))
+        if size == Self.usual { XCTAssertTrue(item(app, "certificateTrustNew").exists && item(app, "certificateTrustNew").isHittable, "every answer is seen at once") }
         look(app, "116-certificate-changed")
         answer(app, "certificateTrustNew")
         XCTAssertTrue(item(app, "database").waitForExistence(timeout: 10))
@@ -587,18 +598,26 @@ final class LayoutTests: XCTestCase {
         let editor = app.textViews["sqlEditor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         func run(_ sql: String) {
-            editor.tap()
-            if let old = editor.value as? String, !old.isEmpty {
-                editor.typeKey("a", modifierFlags: .command)
-                editor.typeText(XCUIKeyboardKey.delete.rawValue)
-            }
-            editor.typeText(sql)
+            editor.replaceText(with: sql)
             item(app, "runQuery").tap()
         }
         look(app, "130-sql", steps: 1)
         run("select * from kunden")
         XCTAssertTrue(item(app, "querySummary").waitForExistence(timeout: 10))
         look(app, "131-result", steps: 2)
+        // typed on below the text: the cursor is at its end; and the button that ends typing has a place of its own
+        let typed = "select *\nfrom kunden\nwhere id > 0"
+        run(typed)
+        XCTAssertTrue(item(app, "querySummary").waitForExistence(timeout: 10))
+        editor.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: size == Self.usual ? 0.5 : 0.95)).tap()
+        let done = app.buttons["Fertig"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        look(app, "131b-typing", steps: 1)
+        for part in [item(app, "querySummary"), item(app, "resultGrid"), editor] where part.exists {
+            if part.frame.intersects(done.frame) { wrong.append("131b-typing – Fertig \(done.frame) lies over \(part.identifier) \(part.frame)") }
+        }
+        editor.typeText(" ")
+        XCTAssertEqual(editor.value as? String, typed + " ", "typed at the end")
         run("select * from kunden; select 7 as sieben")
         XCTAssertTrue(item(app, "queryMessages").waitForExistence(timeout: 10))
         look(app, "132-results", steps: 2)
@@ -715,9 +734,10 @@ final class LayoutTests: XCTestCase {
         sleep(1)
     }
 
-    /// Draws the page down until the element stands clear below the bar (or is in it) – not further: a sheet would close.
-    private func toTop(_ app: XCUIApplication, _ element: XCUIElement) {
-        let from = app.coordinate(withNormalizedOffset: CGVector(dx: isPad ? 0.6 : 0.5, dy: 0.35)), bar = isPad ? 75.0...165.0 : 100.0...130.0
+    /// Draws the page down until the element stands clear below the bar (or is in it) – not further: a sheet would close. A row under the bar counts as hittable,
+    /// and a tap on it goes to the bar, however far up it is.
+    private func toTop(_ app: XCUIApplication, _ element: XCUIElement, inBar: Bool = false) {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: isPad ? 0.6 : 0.5, dy: 0.35)), bar = isPad ? 75.0...165.0 : (inBar ? 100.0 : 0.0)...130.0
         for _ in 0..<12 where !(element.exists && element.isHittable && !bar.contains(element.frame.minY)) { from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 400)), withVelocity: .fast, thenHoldForDuration: 0) }
         sleep(1)
     }

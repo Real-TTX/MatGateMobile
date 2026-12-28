@@ -105,7 +105,8 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   `info.schmoldt.matgate.vault`, account `conn:<uuid>`, only with "Im Schlüsselbund speichern") and the Matgate tokens (`info.schmoldt.matgate.matgate`,
   account `<accountId>`). Never in a file, the defaults or a screenshot. `MemorySecrets` for the tests and `MATGATE_RESET`/`MATGATE_DEMO`.
 - **Certificates** (`Shared/KnownHosts.swift`): `known-hosts.json`, `host:port` (lowercase, IPv6 in brackets) → SHA-256 (+ subject, trusted at);
-  `verdict` = known / unknown / changed(previous). Thread-safe (the sessions ask while they connect). Settings › Zertifikate forgets one or all.
+  `verdict` = known / unknown / changed(previous). Thread-safe (the sessions ask while they connect). Settings › Zertifikate forgets one or all, also a server that was only
+  encrypted (`encryptedOnly`: nobody was asked about its certificate).
 - **Matgate** (`Shared/MatgateAPI.swift`, `MatgateAccount.swift`): MatKit `MatClient` on `<server>/app/api`; `health` (`GET <server>/health`, `app ==
   "matgate"`), `startSignIn` (`device/start`, client `matgate-ios`), `waitForToken`, `me`, `library(revision:)` (`If-None-Match: "<revision>"` → 304 =
   `.notModified`; its own `URLSession` without a cache), `logout`; every 401 = `MatgateError.signedOut`. `MatgateAccounts` (actor): `accounts.json`
@@ -231,7 +232,8 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   under a bar is seen on the pictures. `MATGATE_DEMO_NAME` = another name for the invented Matgate (`test9LongName`).
   28.12.2026, the databases and websites of this device: a title with a second line (who one is talking to) is `TwoLineTitle`, never a stack of its own – smaller before it is cut, in the
   middle; *what lies at the bottom of a website stands below the page, not over it* (its own buttons may be there): on a phone the page ends above the bar, a download has a line of its own.
-  The columns and rows of `ResultGrid` grow with the letters. In a question a "Stop" is "Stoppen", beside "Abbrechen" for the way back. No server is needed for `test25`…`test38`:
+  *No button in the bar of the keyboard* (`placement: .keyboard` is glass over the page): a line of its own (`editingDone`). *A question with its answers at the end of a sheet* gets
+  `.questionSheet()`: the form sheet of an iPad ended above them. The columns and rows of `ResultGrid` grow with the letters. In a question a "Stop" is "Stoppen", beside "Abbrechen" for the way back. No server is needed for `test25`…`test38`:
   `MATGATE_DEMO_OWN=1` = invented database servers (`App/DemoDatabase.swift`: certificate new and changed, no encryption, refused, lost, running) and a key with a passphrase;
   the website is served by the test itself (`UITests/TestWebsite.swift`, loopback).
 - **Session bar** (21.12.2026, owner: "jetzt haben wir zwei Leisten … ich dachte man nimmt die obere", "zwei Optionen: über dem Bild … verkleinert die Leiste das
@@ -243,7 +245,10 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   **The page of a session is as large as its room, never as what it holds** (`SessionPage`, 28.12.2026): the safe area says where the bar goes, so it is measured
   on a frame the bar cannot push (`minWidth: 0, minHeight: 0`) – a terminal turned with the keyboard up hung for good otherwise (docs/MATGATE.md › 16).
   Whoever measures a view (`onGeometryChange`) and lays out its content by it needs the same. Tests `SessionPageTests` (15 s), UI `TurnTests`.
+  **The terminal ends at UIKit's `keyboardLayoutGuide`, not at SwiftUI's keyboard** (28.12.2026): with only the row of keys (a hardware keyboard, "Tastenleiste immer
+  zeigen") SwiftUI keeps the height of before when the device is turned (`testATerminalWithOnlyItsKeys` shows it without a hardware keyboard).
   Every button is pressed by `BarButtonsTests` (a new button belongs in there: pressed once, its effect asked for, never only "hittable").
+  Text in a field is replaced with `replaceText(with:)` (`UITests/Typing.swift`: the simulator ignores the first Cmd+A now and then), iOS's late "Passwort sichern?" answered with `declineSavingThePassword`.
   Test `test15SessionBar` (60…67, docs/images/session-bar; turned back upright the desktop is upright again, the keyboard gone the panel is at the
   bottom and the picture full height). DEBUG `MATGATE_DEMO` resets the bar's layout. **The engine's host**: the RDP, VNC and demo engines hold their
   `ScreenHost` weakly, so `SessionModel.backendHost` keeps the current one – until 21.12.2026 nobody did, and everything they said after `connect`
@@ -339,7 +344,8 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   cannot type-check is split up –; MatRemote's `swift test` and MatGate's unit tests, in `ios/`; dispatch and pull requests; GitHub's macOS runners
   sometimes get no machine – dispatch again).
 - **Release** (`docs/RELEASE.md`): `scripts/mac.sh archive` = an unsigned Release archive checked (MatGate has no extension: the app – with `PrivacyInfo.xcprivacy`, one build
-  number, no `MATGATE_*` of the DEBUG hooks in the binary) – run it after a change of `project.yml` or of a DEBUG hook; `scripts/mac.sh testflight` = signed
+  number, no `MATGATE_*` of the DEBUG hooks in the binary) – run it after a change of `project.yml` or of a DEBUG hook (`DebugHooks` outside `#if DEBUG` compiles in every test and
+  not in Release: only this shows it); `scripts/mac.sh testflight` = signed
   (automatic signing with the team key of App Store Connect, `-allowProvisioningUpdates`) and uploaded (`scripts/testflight.sh`). Over SSH the login
   keychain is locked: the script uses `matmobile-build.keychain` (its own password in `~/.appstoreconnect/keychain-password`) as the default while it
   runs. The key (`~/.appstoreconnect/private_keys/AuthKey_<id>.p8`) lies only there (chmod 600) – never in the repo, a log or a chat, never print it; `matmobile.env` holds TEAM_ID and

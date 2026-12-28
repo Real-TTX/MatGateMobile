@@ -234,6 +234,8 @@
 "Trusted %@" = "Vertraut seit %@";
 "Forget" = "Vergessen";
 "Forget all" = "Alle vergessen";
+"Encrypted servers" = "Verschlüsselte Server";
+"MatGate warns you when one of them is no longer encrypted." = "MatGate warnt dich, wenn einer davon nicht mehr verschlüsselt ist.";
 "Forget every trusted certificate?" = "Alle vertrauten Zertifikate vergessen?";
 "A forgotten certificate is shown and asked for again at the next connection." = "Ein vergessenes Zertifikat wird beim nächsten Verbinden wieder gezeigt und erfragt.";
 "The engines of MatGate (RDP and VNC) are Swift ports of Mat.Remote, the engine of the MatGate server (MIT licence, same maker). VNC's DES is the MatGate server's VncDes, written from the standard (FIPS 46-3)." = "Die Engines von MatGate (RDP und VNC) sind Swift-Portierungen von Mat.Remote, der Engine des MatGate-Servers (MIT-Lizenz, vom selben Hersteller). Das DES von VNC ist das VncDes des MatGate-Servers, nach dem Standard geschrieben (FIPS 46-3).";

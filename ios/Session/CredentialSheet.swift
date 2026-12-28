@@ -300,6 +300,7 @@ struct CertificateSheet: View {
             .solidBar()
             .gatePage()
         }
+        .questionSheet()
         .interactiveDismissDisabled(changed)
         .tint(changed ? .red : MatTheme.gateText)
     }
