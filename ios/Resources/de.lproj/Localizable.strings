@@ -658,3 +658,11 @@
 "iOS does not accept this certificate for this name. Use the server’s IP address, or https with a trusted certificate." = "iOS nimmt dieses Zertifikat bei diesem Namen nicht an. Nimm die IP-Adresse des Servers oder https mit einem vertrauenswürdigen Zertifikat.";
 "The server does not show its shares. Enter the share in the connection." = "Der Server zeigt seine Freigaben nicht. Trage die Freigabe in der Verbindung ein.";
 "The file cannot be read or saved on this device." = "Die Datei lässt sich auf diesem Gerät nicht lesen oder sichern.";
+"Workplace" = "Arbeitsplatz";
+"Media centre" = "Mediacenter";
+"Web server" = "Webserver";
+"Documents" = "Dokumente";
+"Backup" = "Sicherung";
+"Workshop" = "Werkstatt";
+"Connect to %@" = "Mit %@ verbinden";
+"Add a connection in MatGate." = "Lege in MatGate eine Verbindung an.";

@@ -242,6 +242,8 @@ enum DemoLibrary {
             connection(DemoLibrary.text("Netzlaufwerk", "Shared drive"), .smb, "nas.local", folder: nil, user: "anna", root: DemoLibrary.text("Daten", "Data")),
             connection(DemoLibrary.text("Webserver", "Web server"), .sftp, "web01.example.invalid", folder: nil, user: "deploy", root: "/var/www"),
         ]
+        // a known id: the UI test of the widgets opens it by its address
+        data.connections[0].id = UUID(uuidString: "22222222-0000-4000-8000-000000000001")!
         return data
     }
 

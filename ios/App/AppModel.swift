@@ -85,6 +85,7 @@ final class AppModel {
         if !started && (!data.connections.isEmpty || accounts.contains(where: \.isSignedIn)) {
             markStarted()
         }
+        shareWithWidgets()
     }
 
     /// "Auf diesem Gerät loslegen": an empty library, no account.
@@ -532,6 +533,7 @@ final class AppModel {
 
     func wentToBackground() {
         sessions.enterBackground()
+        shareWithWidgets()
         loop?.cancel()
         loop = nil
     }

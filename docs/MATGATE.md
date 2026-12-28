@@ -965,3 +965,15 @@ connection, once a server takes one. Without a server nothing is different.
 
 **Demo and tests**: `DemoMatgate` (DEBUG) takes the changes of `MATGATE_DEMO` in memory (`MATGATE_EDIT_SLOW=1`: after eight seconds). `MatgateChangeTests` (on `MatgateStub`), UI `MatgateEditTests` (iPhone and iPad). Not run
 against a real Matgate 0.103.0 yet.
+
+## 21. Widgets
+
+The extension `MatGateWidgets` (`info.schmoldt.matgate.widgets`, in the app group) has two: **"Verbindungen"** (medium, large: the favourites, then what was used last, then
+the others by name) and **"Verbindung"** (small and on the lock screen: one connection, chosen in the widget; until then the first of the list).
+
+- They read `widget.json` in the app group (`ConnectionBoard`), which the app writes when it has read its library and when it is left (`AppModel.shareWithWidgets`). In it are ids, names,
+  kinds and the name of the server – never an address, a user or a password. They ask no server.
+- A tap is `matgate://open?id=<ConnectionEntry.id>`. `AppModel.follow` opens the connection as if it were tapped in the list; an id this device does not have opens nothing. Files on their
+  way in the window are not broken off: then the tap only brings MatGate to the front.
+- `matgate-desk` stays the scheme of the desk sign-in.
+- Tests: `WidgetTests`; `MATGATE_WIDGET_GALLERY=1` (DEBUG) shows the widgets in the app, UI `WidgetGalleryTests`.

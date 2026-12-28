@@ -20,7 +20,7 @@ fi
 
 # the sources only (what the Mac builds is its own: build/, the .xcodeproj); folders removed here go there too
 tar --exclude=./.git --exclude=./build --exclude=.build --exclude='*.xcodeproj' --exclude=.DS_Store -czf - . \
-  | ssh "$host" "mkdir -p $dir && cd $dir && rm -rf App Resources Session Shared Tests UITests Packages scripts project.yml matkit-local.yml && tar -xzf -"
+  | ssh "$host" "mkdir -p $dir && cd $dir && rm -rf App Resources Session Shared Tests UITests Packages WidgetShared Widgets scripts project.yml matkit-local.yml && tar -xzf -"
 
 # MatKit beside the app (MATKIT_LOCAL=1): ../../MatKit of the PC as ../../MatKit of the Mac
 if [ -n "${MATKIT_LOCAL:-}" ] && [ "$MATKIT_LOCAL" != false ]; then

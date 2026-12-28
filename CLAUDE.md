@@ -32,7 +32,7 @@ work; the folder "iPhone" of a phone's backup is kept) – the code keeps its on
 The remote desktop client of the gate family (Matgate on the server, ThixGate on Windows and macOS): RDP and VNC with OUR OWN engines (Swift ports of
 Matgate's `Mat.Remote` in `Packages/MatRemote`, user 11.12.2026: "rdp selbst implementieren ist die bessere wahl"), first without any server, Matgate as
 an add-on. The concept, the engines and the build steps: `docs/MATGATE.md`. Bundle `info.schmoldt.matgate`, app group `group.info.schmoldt.matgate`
-(also the keychain access group), Matgate device client `matgate-ios`, iPhone and iPad, iOS 17, `UIApplicationSupportsIndirectInputEvents`,
+(also the keychain access group), extension `info.schmoldt.matgate.widgets` (`docs/MATGATE.md` › 21: code of both in `WidgetShared`, no address and no secret in its file), Matgate device client `matgate-ios`, iPhone and iPad, iOS 17, `UIApplicationSupportsIndirectInputEvents`,
 `UIApplicationSceneManifest.UIApplicationSupportsMultipleScenes` (sessions in windows of their own: `WindowGroup(id: "session", for: String.self)`),
 `ITSAppUsesNonExemptEncryption` NO (TLS is the system's). Accent: `MatTheme.gate` #0a7d57 (Matgate's MatUi accent, `MatgatePlatform.Accent`) only as a
 FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for text, symbols and the tint; AccentColor the same, `LaunchBackground` #0a7d57.
@@ -313,7 +313,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
 - CI: `.github/workflows/ios.yml` (macos-26 with its newest Xcode – 26.6 on 13.12.2026, older than the Mac mini's 27.2: an expression its compiler
   cannot type-check is split up –; MatRemote's `swift test` and MatGate's unit tests, in `ios/`; dispatch and pull requests; GitHub's macOS runners
   sometimes get no machine – dispatch again).
-- **Release** (`docs/RELEASE.md`): `scripts/mac.sh archive` = an unsigned Release archive checked (MatGate has no extension: the app – with `PrivacyInfo.xcprivacy`, one build
+- **Release** (`docs/RELEASE.md`): `scripts/mac.sh archive` = an unsigned Release archive checked (the app and its widgets – with `PrivacyInfo.xcprivacy`, one build
   number, no `MATGATE_*` of the DEBUG hooks in the binary) – run it after a change of `project.yml` or of a DEBUG hook; `scripts/mac.sh testflight` = signed
   (automatic signing with the team key of App Store Connect, `-allowProvisioningUpdates`) and uploaded (`scripts/testflight.sh`). Over SSH the login
   keychain is locked: the script uses `matmobile-build.keychain` (its own password in `~/.appstoreconnect/keychain-password`) as the default while it

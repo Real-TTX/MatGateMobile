@@ -110,8 +110,8 @@ fi
 
 # what ships: every bundle with its privacy manifest, one build number, none of the DEBUG hooks of the tests
 main=build/$app.xcarchive/Products/Applications/$app.app
-bundles=("$main")
-hooks='MATGATE_(RESET|KEEP|HOUR|SERVER|TOKEN|NO_BROWSER|APPEARANCE|NARROW|DEMO|FILES_[A-Z_]+|RENDER|LIVE_[A-Z_]+)|gate\.example\.invalid'
+bundles=("$main" "$main/PlugIns/MatGateWidgets.appex")
+hooks='MATGATE_(WIDGET_GALLERY|RESET|KEEP|HOUR|SERVER|TOKEN|NO_BROWSER|APPEARANCE|NARROW|DEMO|FILES_[A-Z_]+|RENDER|LIVE_[A-Z_]+)|gate\.example\.invalid'
 for bundle in "${bundles[@]}"; do
   [ -f "$bundle/PrivacyInfo.xcprivacy" ] || { echo "no PrivacyInfo.xcprivacy in $bundle" >&2; exit 1; }
   plutil -lint -s "$bundle/PrivacyInfo.xcprivacy"
