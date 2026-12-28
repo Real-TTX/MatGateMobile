@@ -156,6 +156,32 @@ final class LiveMySQLTests: XCTestCase {
         XCTAssertEqual(denied?.kind, .denied)
     }
 
+    /// Equal values in the column chosen: every row comes once, also without a key and with columns nothing can be told apart by quickly.
+    func testThePagesOfAColumnWithEqualValues() async throws {
+        let engine = try await engine()
+        var wide = "", names = ""
+        for number in 1...20 { wide += ", w\(number) varchar(255) DEFAULT 'x'"; names += ", w\(number)" }
+        _ = try await engine.query("""
+            DROP TABLE IF EXISTS ties_keyed, ties_bare, ties_wide; DROP VIEW IF EXISTS ties_seen;
+            CREATE TABLE ties_keyed (id int, ort varchar(20), part int, PRIMARY KEY (part, id));
+            INSERT INTO ties_keyed SELECT seq, ELT(1 + seq % 3, 'Kiel', 'Ulm', 'Jena'), seq % 2 FROM seq_1_to_5000;
+            CREATE TABLE ties_bare (id int, ort varchar(20), form geometry, data blob, more json) AS SELECT id, ort, POINT(id, 1) AS form, NULL AS data, '{}' AS more FROM ties_keyed;
+            CREATE TABLE ties_wide (id int, ort varchar(20)\(wide)) CHARACTER SET utf8mb4 AS SELECT id, ort FROM ties_keyed;
+            CREATE VIEW ties_seen AS SELECT * FROM ties_bare
+            """, database: "", id: "setup")
+        for name in ["ties_keyed", "ties_bare", "ties_wide", "ties_seen"] {
+            for descending in [false, true] {
+                let rows = try await engine.pages(of: name, schema: "demo", kind: name == "ties_seen" ? .view : .table, order: DbOrder(column: "ort", descending: descending), limit: 1000)
+                let columns = try await engine.rows(of: DbObject(schema: "demo", name: name, kind: .table), database: "", order: nil, offset: 0, limit: 1).columns
+                let id = try XCTUnwrap(columns.firstIndex(of: "id")), ort = try XCTUnwrap(columns.firstIndex(of: "ort"))
+                XCTAssertEqual(rows.count, 5000, name)
+                XCTAssertEqual(Set(rows.map { $0[id] }).count, 5000, name)
+                XCTAssertEqual(rows.first?[ort], descending ? "Ulm" : "Jena", name)
+            }
+        }
+        _ = try await engine.query("DROP VIEW ties_seen; DROP TABLE ties_keyed, ties_bare, ties_wide", database: "", id: "away")
+    }
+
     // MARK: values
 
     func testEveryTypeReadsAsTheServerPrintsIt() async throws {

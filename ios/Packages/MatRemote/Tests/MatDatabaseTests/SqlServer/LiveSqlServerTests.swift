@@ -176,6 +176,32 @@ final class LiveSqlServerTests: XCTestCase {
         XCTAssertEqual(nowhere?.kind, .notFound)
     }
 
+    /// Equal values in the column chosen: every row comes once, also without a key and with columns that cannot be sorted by.
+    func testThePagesOfAColumnWithEqualValues() async throws {
+        let engine = try await connected()
+        _ = try await engine.query("""
+            CREATE TABLE dbo.[ties'1] (id int, ort nvarchar(20), part int, PRIMARY KEY (part, id));
+            INSERT dbo.[ties'1] SELECT TOP 2000 ROW_NUMBER() OVER (ORDER BY (SELECT 1)), NULL, 0 FROM sys.all_columns a CROSS JOIN sys.all_columns b;
+            UPDATE dbo.[ties'1] SET ort = CHOOSE(1 + id % 3, N'Kiel', N'Ulm', N'Jena'), part = id % 2;
+            CREATE TABLE dbo.ties_bare (ort nvarchar(20), a xml, b text, c geometry, d nvarchar(max), e nvarchar(400), f nvarchar(400), id int);
+            INSERT dbo.ties_bare SELECT ort, '<a/>', 'b', geometry::Point(id, 1, 0), REPLICATE(N'd', 100), REPLICATE(N'e', 30), REPLICATE(N'f', 30), id FROM dbo.[ties'1]
+            """, database: Self.database, id: "s")
+        _ = try await engine.query("CREATE VIEW dbo.ties_seen AS SELECT * FROM dbo.ties_bare", database: Self.database, id: "s")
+        for (name, id, ort) in [("ties'1", 0, 1), ("ties_bare", 7, 0), ("ties_seen", 7, 0)] {
+            for descending in [false, true] {
+                let rows = try await engine.pages(of: name, schema: "dbo", kind: name == "ties_seen" ? .view : .table, order: DbOrder(column: "ort", descending: descending), limit: 500)
+                XCTAssertEqual(rows.count, 2000, name)
+                XCTAssertEqual(Set(rows.map { $0[id] }).count, 2000, name)
+                XCTAssertEqual(rows.first?[ort], descending ? "Ulm" : "Jena", name)
+            }
+        }
+        let long = try await engine.pages(of: "ties_bare", schema: "dbo", order: DbOrder(column: "e"), limit: 500)
+        XCTAssertEqual(Set(long.map { $0[7] }).count, 2000, "another column first")
+        let refused = await error { _ = try await engine.rows(of: DbObject(schema: "dbo", name: "ties_bare", kind: .table), database: "", order: DbOrder(column: "a"), offset: 0, limit: 10) }
+        XCTAssertEqual(refused?.kind, .statement)
+        _ = try await engine.query("DROP VIEW dbo.ties_seen; DROP TABLE dbo.ties_bare, dbo.[ties'1]", database: Self.database, id: "s")
+    }
+
     // MARK: values
 
     /// Every type beside what the server itself makes of it (`CONVERT` in the style nearest to ours; what differs in form only is evened out).

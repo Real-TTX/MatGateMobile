@@ -69,6 +69,9 @@ final class OwnDatabaseTests: XCTestCase {
         XCTAssertEqual(check(connection { $0.database = "a\nb" }).1, "Database")
         XCTAssertNil(check(connection { $0.database = String(repeating: "x", count: 128) }).1)
         XCTAssertEqual(check(connection { $0.host = "" }).1, "Host")
+        let instance = LibraryRules.problem(connection(.sqlServer) { $0.host = "sql01\\SQLEXPRESS" }, in: LibraryData())
+        XCTAssertEqual(instance?.field, "Host")
+        XCTAssertEqual(instance?.message, String(localized: "Please enter the computer name and the port of the instance."))
         XCTAssertEqual(check(connection(.ssh) { $0.database = "shop" }).0.database, "", "another kind has none")
     }
 
@@ -170,17 +173,19 @@ final class OwnDatabaseTests: XCTestCase {
         XCTAssertEqual(app.vault.password(for: saved.id), secret)
         XCTAssertEqual(app.connection(saved.id)?.userName, "berta")
         XCTAssertEqual(app.connection(saved.id)?.domain, "NEU")
+        await app.rememberLogin(userName: "sa", password: secret, domain: "", of: saved.id)
+        XCTAssertEqual(app.connection(saved.id)?.domain, "", "cleared")
     }
 
     // MARK: - the adapter
 
-    private func database(_ server: FakeServer, password: String = "", known: KnownHosts? = nil, remembered: ((Credentials) -> Void)? = nil, told: @escaping (String) -> Void = { _ in },
+    private func database(_ server: FakeServer, _ connection: RemoteConnection? = nil, password: String = "", known: KnownHosts? = nil, remembered: ((Credentials) -> Void)? = nil, told: @escaping (String) -> Void = { _ in },
                           busy: @escaping (Bool) -> Void = { _ in }) -> OwnDatabase {
         var context = OwnDatabase.Context(knownHosts: known ?? knownHosts(), makeEngine: { server.engine($0) })
         if let remembered { context.remember = { remembered($0) } }
         context.tell = { told($0) }
         context.busy = { busy($0) }
-        return OwnDatabase(DatabaseTarget(connection(), password: password)!, context: context)
+        return OwnDatabase(DatabaseTarget(connection ?? self.connection(), password: password)!, context: context)
     }
 
     func testWhatTheBrowserReads() async throws {
@@ -231,6 +236,21 @@ final class OwnDatabaseTests: XCTestCase {
         _ = try await database.databases(login: nil)
         XCTAssertEqual(kept.count, 1)
         XCTAssertEqual(server.tried, ["falsch", secret])
+    }
+
+    /// SQL Server: without the domain it is another kind of sign-in. One that was cleared is not filled in again, neither here nor in the library.
+    func testTheDomainCanBeCleared() async throws {
+        let server = FakeServer(password: secret)
+        var kept: [Credentials] = []
+        let database = database(server, connection(.sqlServer) { $0.domain = "BUERO" }, password: "alt", remembered: { kept.append($0) })
+        let read = Task { try await database.databases(login: nil) }
+        try await wait("asked") { database.prompt != nil }
+        guard case .credentials(let prompt) = database.prompt else { return XCTFail() }
+        XCTAssertEqual(prompt.request.domain, "BUERO")
+        database.answer(.credentials(Credentials(userName: "sa", password: secret, domain: "", remember: true)))
+        _ = try await read.value
+        XCTAssertEqual(server.domains, ["BUERO", ""])
+        XCTAssertEqual(kept.map(\.domain), [""])
     }
 
     /// A stored password the server refuses is sent once: afterwards the person is asked first.
@@ -368,6 +388,35 @@ final class OwnDatabaseTests: XCTestCase {
         _ = try await read.value
     }
 
+    /// Encrypted before is encrypted before, also when nobody was asked about the certificate: the system trusts it, or it is not checked.
+    func testAServerThatWasEncryptedBefore() async throws {
+        let server = FakeServer(password: secret), folder = FileManager.default.temporaryDirectory.appendingPathComponent("MatGateTests-" + UUID().uuidString)
+        func asks() async throws -> Bool? {
+            let database = database(server, password: secret, known: KnownHosts(folder: folder))
+            defer { database.close() }
+            let read = Task { try await database.databases(login: nil) }
+            try await wait("asked") { database.prompt != nil }
+            guard case .unencrypted(let prompt) = database.prompt else { return nil }
+            database.answer(.unencrypted(false))
+            _ = await read.result
+            return prompt.wasEncrypted
+        }
+        server.exposure = .data
+        let first = try await asks()
+        XCTAssertEqual(first, false)
+        server.exposure = nil
+        let encrypted = database(server, password: secret, known: KnownHosts(folder: folder))
+        _ = try await encrypted.databases(login: nil)
+        XCTAssertNil(encrypted.prompt)
+        XCTAssertTrue(KnownHosts(folder: folder).all().isEmpty, "nobody trusted anything")
+        server.exposure = .data
+        let later = try await asks()
+        XCTAssertEqual(later, true)
+        KnownHosts(folder: folder).forgetAll()
+        let forgotten = try await asks()
+        XCTAssertEqual(forgotten, false)
+    }
+
     /// Several questions at once come one after the other, and leaving answers all of them.
     func testLeavingAnswersEverything() async throws {
         let server = FakeServer(password: secret)
@@ -467,6 +516,88 @@ final class OwnDatabaseTests: XCTestCase {
         XCTAssertEqual(query.problem, String(localized: "Stopped."))
     }
 
+    /// Opened before the list was there, the page has no database's name: it is the same one afterwards, with what runs in it.
+    func testTheStatementOfAPageThatHadNoNameYet() async throws {
+        let server = FakeServer(password: secret)
+        let browser = DatabaseBrowserModel(target: BrowseTarget(connection()), source: database(server, password: secret)) {}
+        let query = browser.query("")
+        browser.named("")
+        browser.sql = "lang"
+        let run = Task { await query.run(browser, database: "") }
+        try await wait("runs") { query.running != nil && server.engines.last?.isRunning(query.running!) == true }
+        browser.named("shop")
+        XCTAssertTrue(browser.query("shop") === query)
+        XCTAssertNotNil(browser.query("shop").running)
+        XCTAssertFalse(browser.query("lager") === query)
+        server.engines[0].finish(try XCTUnwrap(query.running))
+        await run.value
+        XCTAssertNotNil(browser.query("shop").batch)
+        let other = browser.query("lager")
+        browser.named("lager")
+        XCTAssertTrue(browser.query("lager") === other, "one with a page of its own keeps it")
+    }
+
+    // MARK: - the rows
+
+    /// A column the server cannot sort by: the rows and their order stay, and another column, the next page and "Neu laden" work.
+    func testAColumnThatCannotBeSortedBy() async throws {
+        let server = FakeServer(password: secret)
+        server.pageSize = 100
+        let browser = DatabaseBrowserModel(target: BrowseTarget(connection()), source: database(server, password: secret)) {}
+        let rows = DatabaseRows(database: "shop", object: DatabaseObject(schema: "public", name: "kunden", kind: "table"))
+        func last() -> String { String(server.engines.last?.lastRows.split(separator: " ").dropFirst(3).joined(separator: " ") ?? "") }
+        await rows.load(browser)
+        XCTAssertEqual(last(), "- asc 0+100")
+        await rows.sort(by: "ort", browser)
+        await rows.more(browser)
+        XCTAssertEqual(last(), "ort asc 100+100")
+        XCTAssertEqual(rows.result.rows.count, 200)
+
+        server.unsortable = "inhalt"
+        await rows.sort(by: "inhalt", browser)
+        XCTAssertEqual(last(), "inhalt asc 0+100")
+        XCTAssertNil(rows.problem)
+        XCTAssertNotNil(rows.sortProblem)
+        XCTAssertEqual(rows.order, .init(column: "ort"))
+        XCTAssertEqual(rows.result.rows.count, 200)
+        await rows.more(browser)
+        XCTAssertEqual(last(), "ort asc 200+100")
+        XCTAssertNil(rows.sortProblem)
+        await rows.load(browser)
+        XCTAssertEqual(last(), "ort asc 0+100")
+        XCTAssertEqual(rows.result.rows.count, 100)
+        await rows.sort(by: "ort", browser)
+        XCTAssertEqual(rows.order, .init(column: "ort", descending: true))
+        await rows.sort(by: "ort", browser)
+        XCTAssertEqual(last(), "ort asc 0+100")
+
+        // while the first page comes in another order, no next one of the old order is asked for
+        let sorting = Task { await rows.sort(by: "name", browser) }
+        await Task.yield()
+        await rows.more(browser)
+        await sorting.value
+        XCTAssertEqual(rows.order, .init(column: "name"))
+        XCTAssertEqual(rows.result.rows.count, 100)
+
+        server.fails = DatabaseError(.network, "weg")
+        await rows.load(browser)
+        XCTAssertNotNil(rows.problem, "nothing to show for sure any more")
+    }
+
+    /// One pass however many schemas there are: it runs for every letter typed.
+    func testSearchingManySchemas() {
+        let objects = (0..<200).flatMap { schema in (0..<100).map { DatabaseObject(schema: "kunde\(schema)", name: "tabelle\($0)", kind: "table") } }
+        let start = ContinuousClock.now
+        let all = DatabaseObjectsPage.sections(objects, search: " ")
+        XCTAssertEqual(all.count, 200)
+        XCTAssertEqual(all.flatMap(\.objects), objects)
+        let found = DatabaseObjectsPage.sections(objects, search: "BELLE42 ")
+        XCTAssertEqual(found.map(\.schema), (0..<200).map { "kunde\($0)" })
+        XCTAssertTrue(found.allSatisfy { $0.objects.map(\.name) == ["tabelle42"] })
+        XCTAssertTrue(DatabaseObjectsPage.sections(objects, search: "x").isEmpty)
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(2))
+    }
+
     // MARK: - errors
 
     /// Every kind and every reason has a sentence of its own in German, and none shows our English.
@@ -503,6 +634,10 @@ private final class FakeServer: @unchecked Sendable {
     var unconfirmed = false
     private(set) var engines: [FakeEngine] = []
     var tried: [String] = []
+    var domains: [String] = []
+    /// As many rows as asked for, nil: one.
+    var pageSize: Int?
+    var unsortable: String?
     var statements = 0
 
     init(password: String) { self.password = password }
@@ -548,10 +683,10 @@ private final class FakeEngine: DatabaseEngine, @unchecked Sendable {
                 throw DatabaseError(.unencrypted, "no")
             }
         }
-        var login = login ?? Credentials(userName: target.userName, password: target.password)
+        var login = login ?? Credentials(userName: target.userName, password: target.password, domain: target.domain)
         var asked = 0
         func ask(_ failed: Bool) async throws {
-            guard let answer = await host.credentials(CredentialRequest(need: [.username, .password], userName: login.userName, failed: failed)) else {
+            guard let answer = await host.credentials(CredentialRequest(need: [.username, .password], userName: login.userName, domain: login.domain, failed: failed)) else {
                 throw DatabaseError(.cancelled, "no")
             }
             asked += 1
@@ -560,7 +695,10 @@ private final class FakeEngine: DatabaseEngine, @unchecked Sendable {
         if login.password.isEmpty { try await ask(false) }
         if let error = server.fails { throw error }
         while true {
-            if self.login?.password != login.password || login.password != server.password { server.tried.append(login.password) }
+            if self.login?.password != login.password || login.password != server.password {
+                server.tried.append(login.password)
+                server.domains.append(login.domain)
+            }
             if login.password == server.password { break }
             guard asked < 3 else { throw DatabaseError(.signIn, "refused") }
             try await ask(true)
@@ -581,6 +719,8 @@ private final class FakeEngine: DatabaseEngine, @unchecked Sendable {
     func rows(of object: DbObject, database: String, order: DbOrder?, offset: Int, limit: Int) async throws -> DbResult {
         try await signIn()
         lastRows = "\(object.id) \(object.kind.rawValue) \(database) \(order?.column ?? "-") \(order?.descending == true ? "desc" : "asc") \(offset)+\(limit)"
+        if let column = order?.column, column == server.unsortable { throw DatabaseError(.statement, "no order", serverMessage: "could not identify an ordering operator") }
+        if let size = server.pageSize { return DbResult(columns: ["ort"], rows: Array(repeating: ["Kiel"], count: size), elapsedMs: 1) }
         return DbResult(columns: ["a", "b"], rows: [["1", nil]], truncated: true, elapsedMs: 1)
     }
 

@@ -41,7 +41,7 @@ sources (`gh api`, the web): ✔ checked, ⚠ still open.
 | Rendering | One BGRX `Framebuffer` per session, Metal `CAMetalLayer`, dirty-rect `replace(region:)`, CG fallback in DEBUG | Proven path, headless-testable | IOSurface zero-copy texture: optional later optimisation |
 | Engine/test packaging | SPM package `ios/Packages/MatRemote` (`MatRemoteCore`, `MatRDP`, `MatVNC`, `MatgateScreen`; no UIKit) | `swift test` on the Mac host (`scripts/mac-package.sh`) with Matgate's unit tests ported as vectors and live tests against the ve-docker-2 targets – no simulator needed | Everything in the app target |
 | Certificates | Verification on by default: TOFU with SHA-256 per host:port, **blocking** warning when it changes | TLS-only RDP sends the password inside TLS | Display-only fingerprint (one-engine), always-accept (ship-and-layer) |
-| Export compliance | `ITSAppUsesNonExemptEncryption = NO` | TLS is the operating system's; the app's own cryptography (NTLM's MD4/RC4/HMAC-MD5, VNC's DES challenge, ARD's Diffie-Hellman/AES) serves authentication only, which the exemptions cover | `YES` (needed with a bundled TLS library – there is none now) |
+| Export compliance | `ITSAppUsesNonExemptEncryption = NO` | TLS is the operating system's; NTLM's MD4/RC4/HMAC-MD5, VNC's DES challenge and ARD's Diffie-Hellman/AES serve authentication only, which the exemptions cover. SSH and SMB 3 encrypt data in the app, with the system's AES: D8 | `YES` (needed with a bundled TLS library – there is none now) |
 | Mac mini | Nothing new: Xcode's Swift only | – | CMake for FreeRDP |
 
 **Notes on the decisions.**
@@ -513,8 +513,8 @@ Sticky modifiers drop after the next key or text. Layout: one scrolling row on i
 
 - **Notices** (Settings → Lizenzen): the engines are ported from Matgate's `Mat.Remote` (MIT, Matthix – the same owner); VNC's DES as Matgate's
   `VncDes` (FIPS 46-3, written from the standard). The terminal bundles SwiftNIO SSH and its SwiftNIO packages (Apache 2.0) and SwiftTerm (MIT): their texts in `Resources/ThirdPartyNotices.txt`, shown under Lizenzen. A LICENSE for MatGateMobile stays the user's decision (D5).
-- **Export compliance.** `ITSAppUsesNonExemptEncryption = NO`: TLS is the system's; the app's own cryptography only authenticates (NTLM, CredSSP's
-  key binding, VNC's challenge, ARD's key agreement for the login). No questionnaire per build.
+- **Export compliance.** `ITSAppUsesNonExemptEncryption = NO`: TLS is the system's; NTLM, CredSSP's key binding, VNC's challenge and ARD's key
+  agreement only authenticate. SSH and SMB 3 encrypt data in the app itself, with the system's AES: D8, **for the owner to confirm** before App Review. No questionnaire per build.
 - **App Review 4.2.7.** A generic remote-desktop client is fine. External TestFlight and App Review need a demo path: a "Demo-Sitzung" (DemoBackend)
   is planned for round 2.
 - **Security baseline.** TOFU with a blocking warning on change; tokens and passwords in the keychain (`afterFirstUnlockThisDeviceOnly`, app group),
@@ -571,6 +571,9 @@ Lanes run in parallel, each with an adversarial review. Every check runs headles
 - **D6.** A first test against a real Windows (pc-terminal with the real account, or a test VM).
 - **D7.** SSH through Matgate: decided 11.12.2026 – built (section 16) and live: matgate.schmoldt.it runs 0.77.0 (13.12.2026); on `main` and in TestFlight as MatGate 0.1.0 (20261212.2358).
 - **D8.** Export compliance with SSH: SSH encrypts the session itself (AES-GCM, key exchange), with CryptoKit of iOS through swift-crypto – encryption of the operating system, so `ITSAppUsesNonExemptEncryption = NO` was kept; App Store Connect's questionnaire is the user's to confirm.
+  Since 27.12.2026 SMB 3 too: file data is encrypted with CryptoKit's AES-GCM, and for servers that have only that with AES-CCM (RFC 3610), whose mode is built in the app
+  (`SMBCrypto`) on the AES of the system's CommonCrypto. The answer was kept for the same reason – standard algorithms, the AES iOS's own –, but **it was never confirmed for
+  this case**: the owner has to, before the build goes to App Review.
 
 **Risks**
 1. **No real Windows target**, and our engine has no GFX/H.264: busy Windows desktops cost more bandwidth than with FreeRDP. Matgate's experience
@@ -876,10 +879,13 @@ stop it – no editing of rows, no designing of tables, no export (the owner's d
 - **The form**: another kind takes the address along, not the port. With "Zertifikat nicht prüfen" it says that such a server can ask for the readable password.
 - **`App/OwnDatabase.swift`** is the browser's `MatgateDataSource` over one `DatabaseEngine`; it connects at the first call. What the engine asks are sheets, one after the other, with the sessions'
   known hosts. The stored password is sent once; refused, the person is asked, and after "Abbrechen" the next try asks first. "Passwort speichern" is kept when the server took it, not before.
-  Without encryption `UnencryptedSheet` says what others can read (`.data`, `.password`) before anything is sent, and in red when this server had a certificate before; a yes holds while the
-  browser is open.
+  A domain cleared in the sheet is gone (SQL Server then signs in with its own login).
+  Without encryption `UnencryptedSheet` says what others can read (`.data`, `.password`) before anything is sent, and in red when this server was encrypted before; a yes holds while the
+  browser is open. "Before" is `KnownHosts.wasEncrypted`: every server a sign-in went to inside TLS (`encrypted-hosts.json`, host and port only), also when the system trusted its
+  certificate or it was not checked. "Alle vergessen" under the certificates empties it too.
+- **An instance** (`SQL01\SQLEXPRESS`) cannot be entered: the library's address is the Desktop's, which knows no such name either. The form says to give the computer name and the instance's port.
 - **The view** is Matgate's, with the server below the title (and a sign: unencrypted, certificate not checked). A table too large to count has "Weitere Zeilen laden" as long as the last page was full.
-  What the server says beside its results (NOTICE, PRINT, warnings) stands below them.
+  What the server says beside its results (NOTICE, PRINT, warnings) stands below them. A column the server cannot sort by (`json`, `xml` …) is said below the rows, which stay in their order.
 - **A statement** runs on when its page is left or the app goes to the background (iOS gives it some time), and is there with its result; closing the browser asks first and then stops it on the server.
   An unconfirmed stop (`.stopUnconfirmed`) and a connection lost behind a statement say "Die Anweisung wird vielleicht trotzdem ausgeführt" – after the browser was left as a message of the app.
   "Neu verbinden" only connects: nothing is sent twice.
@@ -918,6 +924,12 @@ in its own packets – its lane needs a framer of its own (or a small sans-I/O T
 - A phone's limits: 32 MiB of values per batch, 100 messages; NOTICE, PRINT and warnings are kept (the gateway drops them).
 - The whole batch runs also behind a cut result, as with the gateway. The rest of a cut result is read past at worst; an engine that can ask the server for
   fewer rows without touching the other statements does (PostgreSQL: `Execute` with a row limit).
+
+**The order of a page** (`Shared/RowOrder.swift`, 28.12.2026; not in the gateway, whose pages have the fault): a server gives equal values of the column chosen in another order for every
+page, so rows came twice and others never (PostgreSQL: 17 of 240). Behind the column stands the primary key – also when none was chosen, the pages are then in its order. Without a key:
+PostgreSQL `tableoid, ctid`, for a view or a foreign table the whole row as text; MySQL a SHA-1 over the hashes of all columns (many long columns would be more than `sort_buffer_size` holds);
+SQL Server the columns of plain types, the narrow ones first, up to 8000 bytes: rows that differ only in the others may still be mixed up. It costs one more statement of the catalogue a
+page. Without a key and without a column chosen it stays the server's own order.
 
 **Tests**: `scripts/mac-package.sh MatRemote test --filter MatDatabaseTests`; `Shared/FakeDatabaseHost` is the person for all engines.
 
@@ -981,7 +993,7 @@ Every call is a connection of its own; `SqlServerConnection` opens it and runs b
   container refuses it for lack of "a valid TLS certificate", to Microsoft's sqlcmd too.
 - **Sign-in**: SQL Server's own, or Windows' by **NTLMv2** (`MatRDP`'s `NtlmClient`, SPN `MSSQLSvc/host:port`) when a domain is given or the name is `DOMAIN\user`. No Kerberos, no
   Entra ID, no channel binding (a server with "Extended Protection: Required" refuses). A thinking person may outlast the server's minute for a login: then it connects once more.
-  `HOST\INSTANCE` without a port asks the SQL Server Browser (UDP 1434) – with a port the instance is only a name, as with SqlClient; Matgate always names a port. A routing token
+  `HOST\INSTANCE` without a port asks the SQL Server Browser (UDP 1434; the engine only: the app's library has no such address) – with a port the instance is only a name, as with SqlClient; Matgate always names a port. A routing token
   (Azure, listeners) is followed, five times at most, each place with its own certificate.
 - **Values** as the gateway's; beside it: `decimal` in all 38 digits (.NET ends at 28), `geometry`, `geography`, `hierarchyid` as hex. `char`/`varchar` by the collation's code page
   (`SqlServerCodePage`, held against the server: every upper byte of the one-byte pages, every pair of the East Asian ones – the system's tables lack € there), UTF-8

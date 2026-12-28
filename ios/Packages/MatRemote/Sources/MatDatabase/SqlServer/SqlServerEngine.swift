@@ -45,7 +45,10 @@ final class SqlServerEngine: DatabaseEngine, @unchecked Sendable {
         let table = try kind.table(object)
         return try await call(database) { connection in
             let columns = try await connection.run(kind.columns(of: table), seconds: DatabaseLimits.columnsSeconds).results.first?.columns ?? []
-            let page = try kind.page(of: table, order: DatabaseKind.order(order, in: columns), offset: offset, limit: limit)
+            let order = try await kind.rowOrder(of: object, by: DatabaseKind.order(order, in: columns), columns: columns) {
+                try await connection.run($0, seconds: DatabaseLimits.columnsSeconds).results.first?.rows ?? []
+            }
+            let page = kind.page(of: table, order: order, offset: offset, limit: limit)
             // The server cuts long values itself, behind what is shown of them. Not for what a person typed: there it could cut what a statement stores.
             let batch = try await connection.run("SET TEXTSIZE \(Self.pageTextSize); " + page, seconds: DatabaseLimits.statementSeconds,
                                                  rowLimit: DatabaseKind.limit(limit))

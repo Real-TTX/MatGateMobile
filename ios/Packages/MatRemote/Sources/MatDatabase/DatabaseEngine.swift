@@ -107,7 +107,8 @@ public struct DatabaseTarget: Sendable, Equatable, CustomStringConvertible, Cust
 
 /// What an engine asks of the app while it connects. Each may take as long as the person needs (a sheet). The first two are those of `FileHost`.
 public protocol DatabaseHost: AnyObject, Sendable {
-    /// The user name and/or password (`request.need`; `failed`: the ones before were refused); nil = cancelled. An empty password is an answer too.
+    /// The user name and/or password (`request.need`; `failed`: the ones before were refused); nil = cancelled. An empty password is an answer too,
+    /// and so is an empty domain (none); an empty user name stands for the one before.
     func credentials(_ request: CredentialRequest) async -> Credentials?
     /// A certificate the system does not trust (never asked with `CertificateRule.ignore`).
     func trust(_ certificate: CertificateInfo) async -> TrustDecision

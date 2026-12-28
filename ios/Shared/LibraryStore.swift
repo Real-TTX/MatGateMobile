@@ -99,6 +99,9 @@ enum LibraryRules {
             if !isWebAddress(c.host) {
                 return LibraryError(message: String(localized: "The address is not valid (https://server/path, without a user name and without “?”)."), field: "Host")
             }
+        } else if c.protocolKind == .sqlServer && c.host.contains("\\") {
+            // the Desktop's library knows no such address either
+            return LibraryError(message: String(localized: "Please enter the computer name and the port of the instance."), field: "Host")
         } else if c.host.utf16.count > 253 || !isHost(c.host) {
             return LibraryError(message: String(localized: "The address is not valid (a computer name, IPv4 or IPv6, without spaces and without a port)."), field: "Host")
         }

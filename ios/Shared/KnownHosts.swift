@@ -34,12 +34,17 @@ final class KnownHosts: @unchecked Sendable {
     }
 
     let file: URL
+    /// The servers that were encrypted once, whether anybody was asked about the certificate or not (`encrypted-hosts.json`).
+    private let encryptedFile: URL
     private let lock = NSLock()
     private var entries: [String: Entry]
+    private var encrypted: Set<String>
 
     init(folder: URL) {
         file = folder.appendingPathComponent("known-hosts.json")
         entries = (try? Self.decoder.decode([String: Entry].self, from: Data(contentsOf: file))) ?? [:]
+        encryptedFile = folder.appendingPathComponent("encrypted-hosts.json")
+        encrypted = (try? JSONDecoder().decode(Set<String>.self, from: Data(contentsOf: encryptedFile))) ?? []
     }
 
     /// `host:port` as the key: the host in lowercase, an IPv6 address in brackets; an SSH host key under `ssh://host:port` (a key is no certificate,
@@ -89,12 +94,28 @@ final class KnownHosts: @unchecked Sendable {
         return subject?.isEmpty == false ? subject : nil
     }
 
+    /// A server that spoke TLS: one that has none later is worth a warning.
+    func sawEncryption(host: String, port: Int) {
+        let key = Self.key(host: host, port: port)
+        changeEncrypted { $0.insert(key).inserted }
+    }
+
+    func wasEncrypted(host: String, port: Int) -> Bool {
+        let key = Self.key(host: host, port: port)
+        return lock.withLock { encrypted.contains(key) || entries[key] != nil }
+    }
+
     func forget(_ key: String) {
         change { _ = $0.removeValue(forKey: key) }
+        changeEncrypted { $0.remove(key) != nil }
     }
 
     func forgetAll() {
         change { $0.removeAll() }
+        changeEncrypted { hosts in
+            defer { hosts.removeAll() }
+            return !hosts.isEmpty
+        }
     }
 
     /// Every trusted certificate, by host.
@@ -153,6 +174,15 @@ final class KnownHosts: @unchecked Sendable {
             body(&entries)
             try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? Self.encoder.encode(entries).write(to: file, options: [.atomic])
+        }
+    }
+
+    /// The same for the encrypted ones; `body` says whether it changed something.
+    private func changeEncrypted(_ body: (inout Set<String>) -> Bool) {
+        lock.withLock {
+            guard body(&encrypted) else { return }
+            try? FileManager.default.createDirectory(at: encryptedFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? JSONEncoder().encode(encrypted.sorted()).write(to: encryptedFile, options: [.atomic])
         }
     }
 }

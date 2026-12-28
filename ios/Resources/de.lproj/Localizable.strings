@@ -151,6 +151,7 @@
 "Please give the connection a name." = "Bitte gib der Verbindung einen Namen.";
 "The name may be at most %lld characters long." = "Der Name darf höchstens %lld Zeichen lang sein.";
 "Please enter the address (computer name or IP)." = "Bitte gib die Adresse an (Rechnername oder IP).";
+"Please enter the computer name and the port of the instance." = "Gib den Rechnernamen und den Port der Instanz ein.";
 "The address is not valid (a computer name, IPv4 or IPv6, without spaces and without a port)." = "Die Adresse ist ungültig (Rechnername, IPv4 oder IPv6, ohne Leerzeichen und ohne Port).";
 "The port must be between 1 and 65535 (empty: the default)." = "Der Port muss zwischen 1 und 65535 liegen (leer: Standard).";
 "User name and domain may be at most 256 characters long." = "Benutzername und Domäne dürfen höchstens 256 Zeichen lang sein.";

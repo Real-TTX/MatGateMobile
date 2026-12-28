@@ -63,14 +63,13 @@ extension DatabaseKind {
     func columns(of table: String) -> String { "SELECT * FROM \(table) WHERE 1 = 0" }
     func count(of table: String) -> String { "SELECT COUNT(*) FROM \(table)" }
 
-    /// A page of a table; `table` is quoted, `order` a column it has.
-    func page(of table: String, order: DbOrder?, offset: Int, limit: Int) throws -> String {
-        let (offset, limit) = (max(0, offset), Self.limit(limit))
-        let column = try order.map { try quote($0.column) + ($0.descending ? " DESC" : "") }
+    /// A page of a table; `table` is quoted, `order` that of `rowOrder`.
+    func page(of table: String, order: [String], offset: Int, limit: Int) -> String {
+        let (offset, limit) = (max(0, offset), Self.limit(limit)), order = order.joined(separator: ", ")
         if self == .sqlServer {
-            return "SELECT * FROM \(table) ORDER BY \(column ?? "(SELECT NULL)") OFFSET \(offset) ROWS FETCH NEXT \(limit) ROWS ONLY"
+            return "SELECT * FROM \(table) ORDER BY \(order.isEmpty ? "(SELECT NULL)" : order) OFFSET \(offset) ROWS FETCH NEXT \(limit) ROWS ONLY"
         }
-        return "SELECT * FROM \(table)\(column.map { " ORDER BY " + $0 } ?? "") LIMIT \(limit) OFFSET \(offset)"
+        return "SELECT * FROM \(table)\(order.isEmpty ? "" : " ORDER BY " + order) LIMIT \(limit) OFFSET \(offset)"
     }
 
     static func limit(_ limit: Int) -> Int { min(max(limit, 1), DatabaseLimits.rows) }

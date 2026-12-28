@@ -207,6 +207,8 @@ final class DatabaseSession: @unchecked Sendable {
     /// it ran a statement. The login is kept in memory until `close` once `body` returned.
     func signIn<T: Sendable>(_ body: @escaping @Sendable (Credentials) async throws -> T) async throws -> T {
         let known = lock.withLock { login }
+        // whoever has one may want another, or none
+        let domain: Set<CredentialField> = target.domain.isEmpty ? [] : [.domain]
         var login = known ?? Credentials(userName: target.userName, password: target.password, domain: target.domain)
         var asked = 0
         if known == nil {
@@ -214,6 +216,7 @@ final class DatabaseSession: @unchecked Sendable {
             if login.userName.isEmpty { need.insert(.username) }
             if login.password.isEmpty { need.insert(.password) }
             if !need.isEmpty {
+                need.formUnion(domain)
                 login = try await ask(need, login, failed: false)
                 asked = 1
             }
@@ -224,7 +227,7 @@ final class DatabaseSession: @unchecked Sendable {
                 lock.withLock { if !closed { self.login = login } }
                 return value
             } catch let error as DatabaseError where error.kind == .signIn && error.reason == nil && asked < 3 {
-                login = try await ask([.username, .password], login, failed: true)
+                login = try await ask(domain.union([.username, .password]), login, failed: true)
                 asked += 1
             }
         }
@@ -236,10 +239,9 @@ final class DatabaseSession: @unchecked Sendable {
         guard var answer = try await databaseRace({ await host.credentials(request) }) else {
             throw DatabaseError(.cancelled, "The sign-in was cancelled.")
         }
-        // Only what was asked for is taken from the answer; the domain when it names one.
-        if !need.contains(.username) || answer.userName.isEmpty { answer.userName = login.userName }
+        // The answer counts as it is, also a domain that was cleared: it decides who signs in.
+        if answer.userName.isEmpty { answer.userName = login.userName }
         if !need.contains(.password) { answer.password = login.password }
-        if answer.domain.isEmpty { answer.domain = login.domain }
         guard !answer.userName.isEmpty else { throw DatabaseError(.cancelled, "The sign-in was cancelled.") }
         return answer
     }

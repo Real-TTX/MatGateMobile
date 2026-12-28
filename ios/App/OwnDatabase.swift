@@ -23,7 +23,7 @@ final class OwnDatabase {
     struct UnencryptedPrompt: Identifiable, Equatable {
         let id = UUID()
         let request: UnencryptedRequest
-        /// This server had a certificate before: somebody may be in between.
+        /// This server was encrypted before, whoever vouched for its certificate: somebody may be in between.
         let wasEncrypted: Bool
     }
 
@@ -147,7 +147,10 @@ final class OwnDatabase {
 
     private func accepted(_ link: Link) {
         security = link.engine.security
-        if link.engine.security.isEncrypted { wasEncrypted = true }
+        if link.engine.security.isEncrypted {
+            wasEncrypted = true
+            context.knownHosts.sawEncryption(host: target.host, port: target.effectivePort)
+        }
         refused = false
         if let login = toRemember {
             toRemember = nil
@@ -239,7 +242,6 @@ final class OwnDatabase {
             guard case .credentials(let answer) = await ask(.credentials(prompt)), !answer.userName.isEmpty || !request.userName.isEmpty else { return nil }
             var login = answer
             if login.userName.isEmpty { login.userName = request.userName }
-            if login.domain.isEmpty { login.domain = request.domain }
             typed = login
             refused = false
             toRemember = login.remember ? login : nil
@@ -279,8 +281,7 @@ final class OwnDatabase {
         await inTurn {
             guard !closed, !wasEncrypted else { return false }
             if let allowed, allowed >= request.exposure { return true }
-            var before = false
-            if case .changed = context.knownHosts.verdict(host: request.host, port: request.port, sha256: "") { before = true }
+            let before = context.knownHosts.wasEncrypted(host: request.host, port: request.port)
             guard case .unencrypted(true) = await ask(.unencrypted(UnencryptedPrompt(request: request, wasEncrypted: before))) else { return false }
             allowed = request.exposure
             return true

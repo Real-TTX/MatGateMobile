@@ -49,6 +49,18 @@ enum LiveDatabase {
     }
 }
 
+extension DatabaseEngine {
+    /// Every row of a table as the browser reads it: page after page.
+    func pages(of name: String, schema: String, kind: DbObject.Kind = .table, order: DbOrder?, limit: Int = 100) async throws -> [[String?]] {
+        var rows: [[String?]] = []
+        while true {
+            let page = try await self.rows(of: DbObject(schema: schema, name: name, kind: kind), database: "", order: order, offset: rows.count, limit: limit)
+            rows += page.rows
+            if page.rows.count < limit { return rows }
+        }
+    }
+}
+
 func databaseError(_ body: () async throws -> Void, file: StaticString = #filePath, line: UInt = #line) async -> DatabaseError? {
     do {
         try await body()

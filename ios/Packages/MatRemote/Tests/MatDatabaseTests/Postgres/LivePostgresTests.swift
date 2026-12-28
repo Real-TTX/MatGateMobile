@@ -148,6 +148,38 @@ final class LivePostgresTests: XCTestCase {
         XCTAssertEqual(denied?.kind, .denied)
     }
 
+    /// Equal values in the column chosen: every row comes once, whatever the table is.
+    func testThePagesOfAColumnWithEqualValues() async throws {
+        let engine = try await engine()
+        _ = try await engine.query(#"""
+            DROP SCHEMA IF EXISTS ties CASCADE; CREATE SCHEMA ties;
+            CREATE TABLE ties.keyed (id int, "Ort" text, part int, note json, PRIMARY KEY (part, id) INCLUDE ("Ort"));
+            INSERT INTO ties.keyed SELECT g, (ARRAY['Kiel','Ulm','Jena'])[1 + g % 3], g % 2, '{}' FROM generate_series(1, 5000) g;
+            CREATE TABLE ties.bare AS SELECT id, "Ort", note FROM ties.keyed;
+            CREATE VIEW ties.seen AS SELECT * FROM ties.bare;
+            CREATE MATERIALIZED VIEW ties.kept AS SELECT * FROM ties.bare;
+            CREATE TABLE ties.parts (id int, "Ort" text) PARTITION BY RANGE (id);
+            CREATE TABLE ties.parts1 PARTITION OF ties.parts FOR VALUES FROM (0) TO (2500); CREATE TABLE ties.parts2 PARTITION OF ties.parts FOR VALUES FROM (2500) TO (9999);
+            INSERT INTO ties.parts SELECT id, "Ort" FROM ties.bare;
+            CREATE TABLE ties.parent (id int PRIMARY KEY, "Ort" text); CREATE TABLE ties.child () INHERITS (ties.parent);
+            INSERT INTO ties.parent SELECT id, "Ort" FROM ties.bare WHERE id <= 2500; INSERT INTO ties.child SELECT id - 2500, "Ort" FROM ties.bare WHERE id > 2500;
+            """#, database: "", id: "setup")
+        for (name, kind) in [("keyed", DbObject.Kind.table), ("bare", .table), ("seen", .view), ("kept", .table), ("parts", .table), ("parent", .table)] {
+            for descending in [false, true] {
+                let rows = try await engine.pages(of: name, schema: "ties", kind: kind, order: DbOrder(column: "Ort", descending: descending), limit: 1000)
+                XCTAssertEqual(rows.count, 5000, name)
+                XCTAssertEqual(Set(rows.map { "\($0[0] ?? "") \($0[1] ?? "")" }).count, name == "parent" ? Set((1...5000).map { "\($0 > 2500 ? $0 - 2500 : $0) \($0 % 3)" }).count : 5000, name)
+                XCTAssertEqual(rows.first?[1], descending ? "Ulm" : "Jena", name)
+            }
+        }
+        let keyed = try await engine.pages(of: "keyed", schema: "ties", order: nil, limit: 1000)
+        XCTAssertEqual(Set(keyed.map { $0[0] }).count, 5000)
+        XCTAssertEqual(keyed.prefix(2).map { $0[0] }, ["2", "4"], "by the key, in its order")
+        let json = await databaseError { _ = try await engine.rows(of: DbObject(schema: "ties", name: "keyed", kind: .table), database: "", order: DbOrder(column: "note"), offset: 0, limit: 10) }
+        XCTAssertEqual(json?.kind, .statement)
+        _ = try await engine.query("DROP SCHEMA ties CASCADE", database: "", id: "away")
+    }
+
     func testATableTooBigToCountGoesWithoutItsNumber() async throws {
         let engine = try await engine()
         _ = try await engine.query("CREATE OR REPLACE VIEW slow AS SELECT g FROM generate_series(1, 2) g WHERE pg_sleep(8) IS NOT NULL", database: "", id: "a")

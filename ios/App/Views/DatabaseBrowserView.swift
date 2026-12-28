@@ -95,6 +95,11 @@ final class DatabaseBrowserModel {
         return query
     }
 
+    /// The list named the connection's own database: the page opened before, without a name, is the same one.
+    func named(_ database: String) {
+        if !database.isEmpty, queries[database] == nil { queries[database] = queries[""] }
+    }
+
     func signIn(_ login: DatabaseLogin) {
         self.login = login
         loginRequest = nil
@@ -182,6 +187,106 @@ final class DatabaseQuery {
         problem = own?.isStop == true ? String(localized: "Stopped.") : error.localizedDescription
         isStopped = own?.isStop == true
         isLost = own?.isLost == true
+    }
+}
+
+/// The rows of a table or view as far as they were loaded, and their order.
+@MainActor
+@Observable
+final class DatabaseRows {
+    struct Order: Equatable {
+        var column: String
+        var descending = false
+    }
+
+    static let pageSize = 100
+
+    let database: String
+    let object: DatabaseObject
+    private(set) var result = DatabaseResult()
+    /// Of the rows that are there.
+    private(set) var order: Order?
+    private(set) var loaded = false
+    private(set) var problem: String?
+    /// Why they could not be sorted: the ones there stay.
+    private(set) var sortProblem: String?
+    private(set) var loadingMore = false
+    /// Why the next rows did not come: the ones there stay.
+    private(set) var moreProblem: String?
+    /// The order asked for, until the server gave it or refused it.
+    @ObservationIgnored private var wanted: Order?
+    @ObservationIgnored private var reloading = false
+    /// The last page was full: with a table too large to count there may be more.
+    private var lastWasFull = false
+    /// The newest answer counts: sorting twice asks twice.
+    @ObservationIgnored private var asked = 0
+
+    init(database: String, object: DatabaseObject) {
+        self.database = database
+        self.object = object
+    }
+
+    var hasMore: Bool { result.total.map { $0 > result.rows.count } ?? lastWasFull }
+
+    /// By this column; by the one it is sorted by already, the other way round.
+    func sort(by column: String, _ model: DatabaseBrowserModel) async {
+        let now = wanted ?? order
+        wanted = Order(column: column, descending: now?.column == column && now?.descending == false)
+        await load(model)
+    }
+
+    /// The first page anew.
+    func load(_ model: DatabaseBrowserModel) async {
+        reloading = true
+        await load(model, isFirst: true, by: wanted ?? order)
+    }
+
+    /// The next page. Not while the first one comes: its order may be another.
+    func more(_ model: DatabaseBrowserModel) async {
+        guard !reloading, !loadingMore else { return }
+        loadingMore = true
+        await load(model, isFirst: false, by: order)
+    }
+
+    private func load(_ model: DatabaseBrowserModel, isFirst: Bool, by order: Order?) async {
+        moreProblem = nil
+        sortProblem = nil
+        asked += 1
+        let mine = asked, offset = isFirst ? 0 : result.rows.count
+        defer {
+            if mine == asked {
+                loadingMore = false
+                reloading = false
+            }
+        }
+        do {
+            guard let page = try await model.run({
+                try await $0.rows(database: database, object: object, offset: offset, limit: Self.pageSize, order: order?.column, descending: order?.descending ?? false, login: $1)
+            }), mine == asked else { return }
+            lastWasFull = page.rows.count >= Self.pageSize
+            if isFirst {
+                result = page
+                self.order = order
+                wanted = nil
+            } else {
+                result.rows += page.rows
+                result.total = page.total ?? result.total
+            }
+            problem = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            guard mine == asked else { return }
+            if !isFirst {
+                moreProblem = error.localizedDescription
+            } else if wanted != nil && loaded && problem == nil {
+                sortProblem = error.localizedDescription
+            } else {
+                problem = error.localizedDescription
+            }
+            if isFirst { wanted = nil }
+        }
+        loaded = true
     }
 }
 
@@ -310,6 +415,7 @@ private struct DatabaseListPage: View {
             guard let answer = try await model.run({ try await $0.databases(login: $1) }) else { return }
             databases = answer.databases
             current = answer.current
+            model.named(answer.current)
             problem = nil
         } catch is CancellationError {
             return
@@ -321,7 +427,7 @@ private struct DatabaseListPage: View {
 }
 
 /// The tables and views of a database, by schema; a search over their names.
-private struct DatabaseObjectsPage: View {
+struct DatabaseObjectsPage: View {
     let model: DatabaseBrowserModel
     let database: String
     @State private var objects: [DatabaseObject] = []
@@ -329,11 +435,27 @@ private struct DatabaseObjectsPage: View {
     @State private var loaded = false
     @State private var search = ""
 
+    /// The objects whose name has `search` in it, by schema in the order they came: in one pass, a server may have thousands of both.
+    nonisolated static func sections(_ objects: [DatabaseObject], search: String) -> [(schema: String, objects: [DatabaseObject])] {
+        let term = search.trimmingCharacters(in: .whitespaces)
+        var sections: [(schema: String, objects: [DatabaseObject])] = [], places: [String: Int] = [:]
+        for object in objects where term.isEmpty || object.name.localizedCaseInsensitiveContains(term) {
+            if let place = places[object.schema] {
+                sections[place].objects.append(object)
+            } else {
+                places[object.schema] = sections.count
+                sections.append((object.schema, [object]))
+            }
+        }
+        return sections
+    }
+
     var body: some View {
+        let sections = Self.sections(objects, search: search)
         List {
-            ForEach(schemas, id: \.self) { schema in
+            ForEach(sections, id: \.schema) { schema, objects in
                 Section {
-                    ForEach(filtered.filter { $0.schema == schema }) { object in
+                    ForEach(objects) { object in
                         NavigationLink(value: object) {
                             Label {
                                 Text(verbatim: object.name)
@@ -345,7 +467,7 @@ private struct DatabaseObjectsPage: View {
                         .accessibilityIdentifier("dbObject")
                     }
                 } header: {
-                    if schemas.count > 1 || !schema.isEmpty {
+                    if sections.count > 1 || !schema.isEmpty {
                         Text(verbatim: schema)
                     }
                 }
@@ -353,7 +475,7 @@ private struct DatabaseObjectsPage: View {
         }
         .gatePage()
         .searchable(text: $search, prompt: Text("Tables and views"))
-        .overlay { state }
+        .overlay { state(isFound: !sections.isEmpty) }
         .modifier(DatabaseHeading(model: model, title: database))
         .navigationDestination(for: DatabaseObject.self) { DatabaseTablePage(model: model, database: database, object: $0) }
         .toolbar {
@@ -370,21 +492,8 @@ private struct DatabaseObjectsPage: View {
         .task(id: model.loginGeneration) { await load() }
     }
 
-    private var filtered: [DatabaseObject] {
-        let term = search.trimmingCharacters(in: .whitespaces)
-        return term.isEmpty ? objects : objects.filter { $0.name.localizedCaseInsensitiveContains(term) }
-    }
-
-    private var schemas: [String] {
-        var seen: [String] = []
-        for object in filtered where !seen.contains(object.schema) {
-            seen.append(object.schema)
-        }
-        return seen
-    }
-
     @ViewBuilder
-    private var state: some View {
+    private func state(isFound: Bool) -> some View {
         if let problem {
             ContentUnavailableView {
                 Label("The database cannot be read", systemImage: "exclamationmark.triangle")
@@ -397,7 +506,7 @@ private struct DatabaseObjectsPage: View {
             ProgressView()
         } else if objects.isEmpty {
             ContentUnavailableView("No tables", systemImage: "tablecells")
-        } else if filtered.isEmpty {
+        } else if !isFound {
             ContentUnavailableView.search(text: search)
         }
     }
@@ -418,42 +527,35 @@ private struct DatabaseObjectsPage: View {
 
 /// The rows of a table or view, a page of 100 at a time; a tap on a column sorts by it, a tap on a row shows it as a list.
 private struct DatabaseTablePage: View {
-    static let pageSize = 100
-
     let model: DatabaseBrowserModel
-    let database: String
-    let object: DatabaseObject
-    @State private var result = DatabaseResult()
-    @State private var problem: String?
-    @State private var loaded = false
-    @State private var loadingMore = false
-    /// Why the next rows did not come: the ones there stay.
-    @State private var moreProblem: String?
-    /// The last page was full: with a table too large to count there may be more.
-    @State private var lastWasFull = false
-    /// The newest answer counts: sorting twice asks twice.
-    @State private var asked = 0
-    @State private var order: String?
-    @State private var descending = false
+    @State private var rows: DatabaseRows
     @State private var shownRow: RowDetail?
+
+    init(model: DatabaseBrowserModel, database: String, object: DatabaseObject) {
+        self.model = model
+        _rows = State(initialValue: DatabaseRows(database: database, object: object))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            if loaded && problem == nil {
-                ResultGrid(result: result, order: order, descending: descending) { column in
-                    if order == column {
-                        descending.toggle()
-                    } else {
-                        order = column
-                        descending = false
-                    }
-                    Task { await load(reset: true) }
+            if rows.loaded && rows.problem == nil {
+                ResultGrid(result: rows.result, order: rows.order?.column, descending: rows.order?.descending ?? false) { column in
+                    Task { await rows.sort(by: column, model) }
                 } select: { row in
-                    shownRow = RowDetail(columns: result.columns, values: result.rows[row], index: row)
+                    shownRow = RowDetail(columns: rows.result.columns, values: rows.result.rows[row], index: row)
                 } more: {
-                    hasMore ? AnyView(moreButton) : nil
+                    rows.hasMore ? AnyView(moreButton) : nil
                 }
                 .clipped()
+                if let problem = rows.sortProblem {
+                    warning(problem)
+                        .lineLimit(6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal)
+                        .padding(.top, 8)
+                        .background(.bar)
+                        .accessibilityIdentifier("sortProblem")
+                }
                 Text(footer)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -468,11 +570,11 @@ private struct DatabaseTablePage: View {
         // nothing is typed here: the keyboard of the search this was opened from must not lift the line into the rows (seen on an iPad)
         .ignoresSafeArea(.keyboard)
         .onAppear { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
-        .modifier(DatabaseHeading(model: model, title: object.name))
+        .modifier(DatabaseHeading(model: model, title: rows.object.name))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    Task { await load(reset: true) }
+                    Task { await rows.load(model) }
                 } label: {
                     Label("Reload", systemImage: "arrow.clockwise")
                 }
@@ -483,43 +585,46 @@ private struct DatabaseTablePage: View {
         .sheet(item: $shownRow) { RowDetailSheet(detail: $0) }
         // a question of the server's needs the place
         .onChange(of: model.own?.prompt?.id) { _, id in if id != nil { shownRow = nil } }
-        .task(id: model.loginGeneration) { await load(reset: true) }
+        .task(id: model.loginGeneration) { await rows.load(model) }
     }
 
-    private var hasMore: Bool { result.total.map { $0 > result.rows.count } ?? lastWasFull }
-
     private var footer: String {
-        if let total = result.total {
-            return String(localized: "\(result.rows.count) of \(total) rows")
+        let count = rows.result.rows.count
+        if let total = rows.result.total {
+            return String(localized: "\(count) of \(total) rows")
         }
-        return String(localized: "\(result.rows.count) rows")
+        return String(localized: "\(count) rows")
+    }
+
+    private func warning(_ text: String) -> some View {
+        Label {
+            Text(verbatim: text)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+        }
+        .font(.footnote)
     }
 
     private var moreButton: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let moreProblem {
-                Label {
-                    Text(verbatim: moreProblem)
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                }
-                .font(.footnote)
-                .frame(maxWidth: 320, alignment: .leading)
-                .accessibilityIdentifier("moreProblem")
+            if let problem = rows.moreProblem {
+                warning(problem)
+                    .frame(maxWidth: 320, alignment: .leading)
+                    .accessibilityIdentifier("moreProblem")
             }
             Button {
-                Task { await load(reset: false) }
+                Task { await rows.more(model) }
             } label: {
-                if loadingMore {
+                if rows.loadingMore {
                     ProgressView()
-                } else if let total = result.total {
-                    Text("Load \(min(Self.pageSize, total - result.rows.count)) more rows")
+                } else if let total = rows.result.total {
+                    Text("Load \(min(DatabaseRows.pageSize, total - rows.result.rows.count)) more rows")
                 } else {
                     Text("Load more rows")
                 }
             }
-            .disabled(loadingMore)
+            .disabled(rows.loadingMore)
             .accessibilityIdentifier("moreRows")
         }
         .padding()
@@ -527,47 +632,19 @@ private struct DatabaseTablePage: View {
 
     @ViewBuilder
     private var state: some View {
-        if let problem {
+        if let problem = rows.problem {
             ContentUnavailableView {
                 Label("The table cannot be read", systemImage: "exclamationmark.triangle")
             } description: {
                 Text(verbatim: problem)
             } actions: {
-                Button("Try again") { Task { await load(reset: true) } }
+                Button("Try again") { Task { await rows.load(model) } }
             }
-        } else if !loaded {
+        } else if !rows.loaded {
             ProgressView()
-        } else if result.rows.isEmpty {
+        } else if rows.result.rows.isEmpty {
             ContentUnavailableView("No rows", systemImage: "tablecells")
         }
-    }
-
-    private func load(reset: Bool) async {
-        if !reset { loadingMore = true }
-        moreProblem = nil
-        asked += 1
-        let mine = asked
-        defer { if mine == asked { loadingMore = false } }
-        let offset = reset ? 0 : result.rows.count
-        do {
-            guard let page = try await model.run({
-                try await $0.rows(database: database, object: object, offset: offset, limit: Self.pageSize, order: order, descending: descending, login: $1)
-            }), mine == asked else { return }
-            lastWasFull = page.rows.count >= Self.pageSize
-            if reset {
-                result = page
-            } else {
-                result.rows += page.rows
-                result.total = page.total ?? result.total
-            }
-            problem = nil
-        } catch is CancellationError {
-            return
-        } catch {
-            guard mine == asked else { return }
-            if reset { problem = error.localizedDescription } else { moreProblem = error.localizedDescription }
-        }
-        loaded = true
     }
 }
 

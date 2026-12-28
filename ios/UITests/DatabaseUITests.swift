@@ -50,6 +50,8 @@ final class DatabaseUITests: XCTestCase {
 
     /// A connection of the library over the search of Home.
     private func open(_ name: String) {
+        // the browser before is still leaving: a tap would go to nothing
+        XCTAssertTrue(item("closeBrowser").waitForNonExistence(timeout: 10))
         let search = app.searchFields.firstMatch
         if !search.waitForExistence(timeout: 3) { app.swipeDown() }
         expect(search, "the search")
@@ -208,6 +210,7 @@ final class DatabaseUITests: XCTestCase {
         shot("tables")
         browse()
         back()
+        unsortable("drop table if exists belege; create table belege as select 1151 - g as nummer, '{}'::json as inhalt from generate_series(1, 150) g")
         back()
         item("openQuery").tap()
         run("select ort, count(*) as anzahl from kunden where name <> 'x' group by ort order by 1 -- je Ort")
@@ -227,6 +230,25 @@ final class DatabaseUITests: XCTestCase {
         // known now
         open("Live PostgreSQL")
         expect(item("database"), "the databases")
+    }
+
+    /// A column the server cannot sort by: said beside the rows, which stay; the next column sorts.
+    private func unsortable(_ setUp: String) {
+        item("openQuery").tap()
+        run(setUp)
+        expect(item("querySummary"), "the table for it")
+        back()
+        app.swipeDown() // reads the tables anew
+        openTable("belege")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'inhalt'")).firstMatch.tap()
+        expect(item("sortProblem"), "why not")
+        XCTAssertTrue(item("dbRow").exists)
+        label(item("rowCount"), contains: "150")
+        shot("unsortable")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'nummer'")).firstMatch.tap()
+        label(item("dbRow"), contains: "1001")
+        XCTAssertFalse(item("sortProblem").exists)
+        back()
     }
 
     /// From the tables of "demo": sorted both ways, the next rows, a row as a list.

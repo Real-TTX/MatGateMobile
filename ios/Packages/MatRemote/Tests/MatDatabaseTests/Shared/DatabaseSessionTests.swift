@@ -32,13 +32,31 @@ final class DatabaseSessionTests: XCTestCase {
     }
 
     func testAMissingPasswordIsAskedAndKept() async throws {
-        let session = DatabaseSession(target(password: ""))
-        let host = FakeDatabaseHost(logins: [Credentials(userName: "somebody", password: "typed")])
-        try await session.connect(host: host) { _ = try await session.signIn { $0 } }
-        let again = try await session.run { try await session.signIn { $0 } }
-        XCTAssertEqual(again.userName, "demo", "only the password was asked for")
-        XCTAssertEqual(again.password, "typed")
-        XCTAssertEqual(host.loginRequests, [CredentialRequest(need: [.password], userName: "demo")])
+        for (typed, name) in [("", "demo"), ("somebody", "somebody")] {
+            let session = DatabaseSession(target(password: ""))
+            let host = FakeDatabaseHost(logins: [Credentials(userName: typed, password: "typed")])
+            try await session.connect(host: host) { _ = try await session.signIn { $0 } }
+            let again = try await session.run { try await session.signIn { $0 } }
+            XCTAssertEqual(again.userName, name, "a name corrected with the password counts")
+            XCTAssertEqual(again.password, "typed")
+            XCTAssertEqual(host.loginRequests, [CredentialRequest(need: [.password], userName: "demo")])
+        }
+    }
+
+    /// The domain decides who signs in: one the person cleared is gone, and can be typed again.
+    func testAClearedDomainIsGone() async throws {
+        let target = DatabaseTarget(kind: .sqlServer, host: "db.test", userName: "anna", password: "test-pw", domain: "BUERO")
+        let session = DatabaseSession(target), refused = refused
+        let host = FakeDatabaseHost(logins: [Credentials(userName: "sa", password: "x"), Credentials(userName: "sa", password: "y")])
+        try await session.connect(host: host) {
+            let login = try await session.signIn { login in
+                if login.password != "y" { throw refused }
+                return login
+            }
+            XCTAssertEqual(login, Credentials(userName: "sa", password: "y"))
+        }
+        XCTAssertEqual(host.loginRequests.map(\.domain), ["BUERO", ""])
+        XCTAssertTrue(host.loginRequests.allSatisfy { $0.need.contains(.domain) }, "the field stays")
     }
 
     func testARefusedLoginIsAskedThreeTimes() async {

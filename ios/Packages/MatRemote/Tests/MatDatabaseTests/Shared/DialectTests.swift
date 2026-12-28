@@ -25,16 +25,52 @@ final class DialectTests: XCTestCase {
         }
     }
 
-    func testAPage() throws {
-        let order = DbOrder(column: "id", descending: true)
-        XCTAssertEqual(try DatabaseKind.postgres.page(of: "\"s\".\"t\"", order: nil, offset: 0, limit: 100), "SELECT * FROM \"s\".\"t\" LIMIT 100 OFFSET 0")
-        XCTAssertEqual(try DatabaseKind.mysql.page(of: "`s`.`t`", order: order, offset: 200, limit: 100),
-                       "SELECT * FROM `s`.`t` ORDER BY `id` DESC LIMIT 100 OFFSET 200")
-        XCTAssertEqual(try DatabaseKind.sqlServer.page(of: "[s].[t]", order: nil, offset: 5, limit: 10),
+    func testAPage() {
+        XCTAssertEqual(DatabaseKind.postgres.page(of: "\"s\".\"t\"", order: [], offset: 0, limit: 100), "SELECT * FROM \"s\".\"t\" LIMIT 100 OFFSET 0")
+        XCTAssertEqual(DatabaseKind.mysql.page(of: "`s`.`t`", order: ["`ort` DESC", "`id`"], offset: 200, limit: 100),
+                       "SELECT * FROM `s`.`t` ORDER BY `ort` DESC, `id` LIMIT 100 OFFSET 200")
+        XCTAssertEqual(DatabaseKind.sqlServer.page(of: "[s].[t]", order: [], offset: 5, limit: 10),
                        "SELECT * FROM [s].[t] ORDER BY (SELECT NULL) OFFSET 5 ROWS FETCH NEXT 10 ROWS ONLY")
-        XCTAssertEqual(try DatabaseKind.sqlServer.page(of: "[s].[t]", order: DbOrder(column: "id"), offset: -5, limit: 0),
+        XCTAssertEqual(DatabaseKind.sqlServer.page(of: "[s].[t]", order: ["[id]"], offset: -5, limit: 0),
                        "SELECT * FROM [s].[t] ORDER BY [id] OFFSET 0 ROWS FETCH NEXT 1 ROWS ONLY")
-        XCTAssertTrue(try DatabaseKind.postgres.page(of: "t", order: nil, offset: 0, limit: .max).contains("LIMIT 1000 "))
+        XCTAssertTrue(DatabaseKind.postgres.page(of: "t", order: [], offset: 0, limit: .max).contains("LIMIT 1000 "))
+    }
+
+    /// Behind the column chosen something that tells equal rows apart: the key, else what the server has.
+    func testTheOrderOfThePages() async throws {
+        let object = DbObject(schema: "s", name: "t'1", kind: .table), columns = ["ort", "id", "x]"]
+        func order(_ kind: DatabaseKind, _ by: String?, _ answers: [[[String?]]], _ failure: DatabaseError? = nil) async throws -> [String] {
+            var answers = answers
+            return try await kind.rowOrder(of: object, by: by.map { DbOrder(column: $0, descending: true) }, columns: columns) { sql in
+                XCTAssertFalse(sql.contains("t'1"), "quoted: \(sql)")
+                if let failure { throw failure }
+                return answers.isEmpty ? [] : answers.removeFirst()
+            }
+        }
+        for (kind, ort, id) in [(DatabaseKind.postgres, "\"ort\" DESC", "\"id\""), (.mysql, "`ort` DESC", "`id`"), (.sqlServer, "[ort] DESC", "[id]")] {
+            var terms = try await order(kind, "ort", [[["id", "stored"]]])
+            XCTAssertEqual(terms, [ort, id])
+            terms = try await order(kind, "id", [[["id", "stored"]]])
+            XCTAssertEqual(terms, [id + " DESC"], "never twice")
+            terms = try await order(kind, nil, [[["id", "stored"]]])
+            XCTAssertEqual(terms, [id])
+            terms = try await order(kind, nil, [])
+            XCTAssertEqual(terms, [])
+        }
+        let place = try await order(.postgres, "ort", [[[nil, "stored"]]])
+        XCTAssertEqual(place, ["\"ort\" DESC", "\"s\".\"t'1\".tableoid", "\"s\".\"t'1\".ctid"])
+        let whole = try await order(.postgres, "ort", [[[nil, ""]]])
+        XCTAssertEqual(whole, ["\"ort\" DESC", "(\"s\".\"t'1\".*)::text"])
+        let hash = try await order(.mysql, "ort", [[["id2"]]])
+        XCTAssertEqual(hash, ["`ort` DESC", "SHA1(CONCAT(IFNULL(SHA1(`ort`), '-'), IFNULL(SHA1(`id`), '-'), IFNULL(SHA1(`x]`), '-')))"], "a key of another table is none")
+        let narrow = try await order(.sqlServer, "ort", [[], [["id", "4"], ["ort", "80"], ["x]", "7996"], ["y", "7997"]]])
+        XCTAssertEqual(narrow, ["[ort] DESC", "[id]", "[x]]]"], "not every long column")
+        let refused = try await order(.sqlServer, "ort", [], DatabaseError(.denied, "no"))
+        XCTAssertEqual(refused, ["[ort] DESC"])
+        do {
+            _ = try await order(.mysql, "ort", [], DatabaseError(.cancelled, "stopped"))
+            XCTFail("a stop is a stop")
+        } catch { XCTAssertEqual((error as? DatabaseError)?.kind, .cancelled) }
     }
 
     func testOnlyAColumnOfTheTableOrders() {

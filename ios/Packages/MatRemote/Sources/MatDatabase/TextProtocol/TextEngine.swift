@@ -52,7 +52,10 @@ struct TextEngine<Connection: TextConnection>: Sendable {
             let table = try kind.table(object)
             return try await with(database) { connection in
                 let columns = try await own(connection, kind.columns(of: table), seconds: DatabaseLimits.columnsSeconds).results.first?.columns ?? []
-                let sql = try kind.page(of: table, order: DatabaseKind.order(order, in: columns), offset: offset, limit: limit)
+                let order = try await kind.rowOrder(of: object, by: DatabaseKind.order(order, in: columns), columns: columns) {
+                    try await own(connection, $0, seconds: DatabaseLimits.columnsSeconds).results.first?.rows ?? []
+                }
+                let sql = kind.page(of: table, order: order, offset: offset, limit: limit)
                 var page = try await own(connection, sql, rowLimit: DatabaseKind.limit(limit)).results.first ?? DbResult(columns: columns)
                 do {
                     let count = try await own(connection, kind.count(of: table), seconds: DatabaseLimits.countSeconds)

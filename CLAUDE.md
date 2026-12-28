@@ -34,7 +34,7 @@ Matgate's `Mat.Remote` in `Packages/MatRemote`, user 11.12.2026: "rdp selbst imp
 an add-on. The concept, the engines and the build steps: `docs/MATGATE.md`. Bundle `info.schmoldt.matgate`, app group `group.info.schmoldt.matgate`
 (also the keychain access group), Matgate device client `matgate-ios`, iPhone and iPad, iOS 17, `UIApplicationSupportsIndirectInputEvents`,
 `UIApplicationSceneManifest.UIApplicationSupportsMultipleScenes` (sessions in windows of their own: `WindowGroup(id: "session", for: String.self)`),
-`ITSAppUsesNonExemptEncryption` NO (TLS is the system's). Accent: `MatTheme.gate` #0a7d57 (Matgate's MatUi accent, `MatgatePlatform.Accent`) only as a
+`ITSAppUsesNonExemptEncryption` NO (TLS is the system's; SSH and SMB 3: docs/MATGATE.md D8, the owner's to confirm). Accent: `MatTheme.gate` #0a7d57 (Matgate's MatUi accent, `MatgatePlatform.Accent`) only as a
 FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for text, symbols and the tint; AccentColor the same, `LaunchBackground` #0a7d57.
 
 - **Scale** (11.12.2026, as Matgate's page): "An Fenster anpassen" (`auto`) takes `SessionModel.scale` (25–300 %, default 50 % phone / 100 % tablet, `screen.scale.<SessionID>` in the defaults): `fit` = view ÷ scale, `fitSize` clamps 320×200…4096×2304. The bar's display button opens `DisplayPanel` (a popover: the bar's placement, quality, resolution, scale steps + slider, the numbers in the picture and their corner, the safe area on the phone, Ganzes Bild); the bar stays while it is open; on a phone held across the panel scrolls (`ViewThatFits`). Tests: `SessionModelTests.testTheScaleOfFitToWindow…`, tour `test4DemoSession` (33, 33b, 34b).
@@ -194,7 +194,8 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   `.stopUnconfirmed` or a connection lost behind a statement is always said** – also after the browser was left (`AppModel.notice`); a change here needs a test. The browser's model lives in
   `AppModel` until `browsing` changes, not in the view: a page of the system over it ends nothing. `DatabaseErrorWords.swift` has the sentence of every `Kind` and `Reason`; the server's own words
   are shown, never logged. DEBUG: `MATGATE_LIVE_DB=host` (+ `_PASSWORD`, user demo; ports 14840–14843) adds "Live PostgreSQL/MariaDB", each also "Klartext", "ohne Passwort", "falsches Passwort";
-  `MATGATE_LIVE_MSSQL=host:port` "Live SQL Server". Tests `OwnDatabaseTests`, UI `DatabaseUITests`.
+  `MATGATE_LIVE_MSSQL=host:port` "Live SQL Server". `DatabaseRows` (sorting, pages) and `DatabaseQuery` hold what a page shows. A page of a table always needs an order
+  that tells equal rows apart (`DatabaseKind.rowOrder`), else rows come twice and others never. Tests `OwnDatabaseTests`, UI `DatabaseUITests`.
 - **Files** (26.12.2026, owner: "MatGate Mobile fehlt SMB, WEBDAV, FTP, SFTP"; docs/MATGATE.md › 19): a `FilesTarget` full screen, open in one window
   (`FilesWindow` with the model, given to `AppModel.open(_:in:)`; `View.browsingFiles()` once at `LibraryRoot`, never inside a layout), everything in `Session/Files/`. `FileSystems.make` → the engine of an own connection (`MatSSH.SFTPFileSystem`,
   `MatFiles.FTPFileSystem`/`WebDAVFileSystem`, `MatSMB.SMBFileSystem`), `MatgateFiles` (`/app/api/files/{id}/…`, Matgate 0.102.0) or DEBUG `DemoFiles` – all behind the

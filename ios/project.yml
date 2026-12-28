@@ -80,7 +80,8 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
           NSAllowsArbitraryLoadsInWebContent: true
-        # TLS is the system's; the app's own cryptography (NTLM, VNC's challenge, ARD's key agreement) only authenticates (docs/MATGATE.md › 10)
+        # TLS is the system's; NTLM, VNC's challenge and ARD's key agreement only authenticate; SSH and SMB 3 encrypt in the app with the system's AES (SMB's
+        # CCM mode is built here): the owner's answer to confirm (docs/MATGATE.md › 10 and D8)
         ITSAppUsesNonExemptEncryption: false
     entitlements:
       path: App/MatGate.entitlements
