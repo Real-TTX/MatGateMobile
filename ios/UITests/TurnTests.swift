@@ -84,11 +84,12 @@ final class TurnTests: XCTestCase {
         turn(.portrait, id)
     }
 
-    /// XCUITest waits for minutes until the app is idle, and one caught in its layout never is: it is ended then, which is the failure.
+    /// XCUITest waits without end for an app caught in its layout: it is ended then, which is the failure. Not before 75 s: now and then XCUITest misses the end of
+    /// an animation and goes on after 60 s by itself, while the app does nothing (seen on the iPad, 28.12.2026).
     private func turn(_ orientation: UIDeviceOrientation, _ id: String) {
         let pid = (app.value(forKey: "processID") as? NSNumber)?.int32Value ?? 0
         let hung = DispatchWorkItem { if pid > 0 { kill(pid, SIGKILL) } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 30, execute: hung)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 75, execute: hung)
         XCUIDevice.shared.orientation = orientation
         let alive = app.state == .runningForeground && item(id).waitForExistence(timeout: 5)
         hung.cancel()
@@ -99,7 +100,8 @@ final class TurnTests: XCTestCase {
 
     /// A connection of the demo: of this device, or of its MatGate server.
     private func open(_ name: String, _ arguments: [String] = [], server: Bool = false) {
-        XCUIDevice.shared.orientation = .portrait
+        // an iPad held across shows the sidebar by itself
+        XCUIDevice.shared.orientation = phone ? .portrait : .landscapeLeft
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"] + arguments
         app.launchEnvironment["MATGATE_DEMO"] = "1"
