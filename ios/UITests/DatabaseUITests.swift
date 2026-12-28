@@ -96,9 +96,8 @@ final class DatabaseUITests: XCTestCase {
         expect(editor, "the editor")
         editor.tap()
         if let old = editor.value as? String, !old.isEmpty {
-            editor.press(forDuration: 1.2)
-            let all = app.menuItems["Alles auswählen"].firstMatch
-            if all.waitForExistence(timeout: 3) { all.tap() } else { app.buttons["Alles auswählen"].firstMatch.tap() }
+            // not the menu of a long press: with something on the clipboard, "select all" is on its second page
+            editor.typeKey("a", modifierFlags: .command)
             editor.typeText(XCUIKeyboardKey.delete.rawValue)
         }
         editor.typeText(sql)
