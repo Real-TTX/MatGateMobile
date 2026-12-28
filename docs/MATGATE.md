@@ -238,10 +238,11 @@ Not changed: library, screen socket, `/app/api/me`.
 - Only https in Release, except LAN/`.local`/private-IP hosts, which show a "unverschlüsselt" warning.
 
 **Screen session (`MatgateScreenBackend`).**
-- Connect: `wss://{server}/app/api/screen/{id}?quality=&resolution=auto&fitWidth=W&fitHeight=H`. Quality defaults to `low` when `NWPath.isExpensive`.
+- Connect: `wss://{server}/app/api/screen/{id}?quality=&resolution=auto&fitWidth=W&fitHeight=H&picture=h264`. Quality is `auto` on mobile data too, as in the browser; only a desk session (tiles) defaults to `low` when `NWPath.isExpensive`.
 - Errors before the upgrade: 401 signed out, 404 gone or no right, 429 busy, 502 host unreachable.
 - Framing: `[UInt32 BE headerLen][UTF-8 {"kind":"evt","op":…,"data":{…}}][payload]`, encoded with MatKit `JSONValue`. Text frames are ignored.
 - Inbound:
+  - `screen.video` (Matgate 0.104.1, `picture=h264`; an older Matgate or one without OpenH264 ignores it and sends tiles): H.264 as Annex B, decoded by `VideoPicture` (VideoToolbox, BGRA) on the reading task, scaled where Matgate made the picture smaller than the desktop; ack after decoding; `screen.key {}` (at most every 400 ms) when there is no key picture to start from or the decoder was lost. Measured on 28.12.2026 with scrolling text in 880x1720 over 20 Mbit/s: 17 pictures a second and about 0.1 s of delay instead of 3 and 1.1 s.
   - `screen.tiles`: reallocate from `screenWidth/Height` even before `screen.ready`; `uncompress()` with libz (RFC 1950) into exactly w·h·4 bytes; blit; markDirty; **send `screen.ack {seq}` immediately** from the decode queue.
   - `screen.ready` (watchOnly), `screen.monitor`, `screen.cursor` (rgba or default), `screen.pointer`.
   - `screen.auth`: credential sheet, answered with `screen.auth {username,password,domain}` or `{cancel:true}`. **Never stored.**
@@ -583,7 +584,7 @@ Lanes run in parallel, each with an adversarial review. Every check runs headles
 6. **Shared infrastructure**: ve-docker-2 has about 2 GB free; the Mac mini is shared (one TestFlight at a time); production on ve-docker-1 and Docker
    Desktop on pc-terminal are not touched.
 7. **Device-code phishing**: the wording, time and address on the page, full sign-in with TOTP, single use, 10 minutes, devices revocable.
-8. **Matgate's tiles on cellular**: `quality=low` on expensive paths; H.264 for apps is a later Matgate stage.
+8. **Matgate's tiles on cellular**: solved by H.264 (section 5). Desk sessions still get tiles, with `quality=low` on expensive paths.
 
 ---
 
