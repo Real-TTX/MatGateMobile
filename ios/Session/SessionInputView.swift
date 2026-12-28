@@ -132,7 +132,7 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
         let style = RightClickStyle(rawValue: defaults.string(forKey: Preferences.rightClick) ?? "both") ?? .both
         // 0 (never set) = the default; TouchSettings clamps the rest to 300–1500
         let holdMs = Double(defaults.integer(forKey: Preferences.holdMs))
-        return TouchSettings(mode: model.pointerMode, rightClick: style, holdMs: holdMs, fastResponse: model.quality == .fast)
+        return TouchSettings(mode: model.pointerMode, rightClick: style, holdMs: holdMs, fastResponse: model.quality.isFast)
     }
 
     private var showsHoldRing: Bool {
@@ -184,7 +184,7 @@ final class SessionInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate, U
     }
 
     private func updateFrameRate() {
-        let fast = model.quality == .fast
+        let fast = model.quality.isFast
         link?.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: fast ? 120 : 60, preferred: fast ? 120 : 60)
     }
 
