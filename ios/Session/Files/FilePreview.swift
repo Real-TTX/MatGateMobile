@@ -149,8 +149,7 @@ struct FilePreview: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle(Text(verbatim: preview.file.name))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(PageLook.ground, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .solidBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }

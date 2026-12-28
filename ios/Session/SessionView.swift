@@ -184,8 +184,7 @@ struct SessionScreen: View {
                 .modifier(KeyboardLift(top: model.keyboardTop))
                 .ignoresSafeArea(.container, edges: safeArea ? [] : [.horizontal])
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets = $0 }
+        .modifier(SessionPage(insets: $insets))
         // beside the picture the page is the bar's surface: the edge below (or across at the other side) belongs to it, not to the picture
         .background(placement == .beside ? Color(BarStyle.surface) : Color.black)
         // SwiftUI's keyboard area is left out on the whole page: after the keyboard went it kept its height, the bar stayed half way up and

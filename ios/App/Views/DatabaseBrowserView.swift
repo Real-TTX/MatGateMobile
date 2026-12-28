@@ -28,11 +28,12 @@ struct DatabaseBrowserView: View {
                         Label("Close", systemImage: "xmark")
                     }
                     .accessibilityIdentifier("closeBrowser")
-                    .confirmationDialog(Text("A statement is still running."), isPresented: $asksToStop, titleVisibility: .visible) {
-                        Button("Stop and close", role: .destructive) { app.browsing = nil }
-                    }
                 }
             }
+        }
+        .alert(Text("A statement is still running."), isPresented: $asksToStop) {
+            Button("Stop and close", role: .destructive) { app.browsing = nil }
+            Button("Cancel", role: .cancel) {}
         }
         // opened once, whatever makes the view go and come back: the model stays in `AppModel` until the browser is left
         .task {
@@ -300,6 +301,7 @@ private struct DatabaseHeading: ViewModifier {
         content
             .navigationTitle(Text(verbatim: title))
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .toolbar {
                 if let own = model.own {
                     ToolbarItem(placement: .principal) {
@@ -474,7 +476,7 @@ struct DatabaseObjectsPage: View {
             }
         }
         .gatePage()
-        .searchable(text: $search, prompt: Text("Tables and views"))
+        .listSearch(text: $search, prompt: "Tables and views")
         .overlay { state(isFound: !sections.isEmpty) }
         .modifier(DatabaseHeading(model: model, title: database))
         .navigationDestination(for: DatabaseObject.self) { DatabaseTablePage(model: model, database: database, object: $0) }
@@ -683,6 +685,8 @@ private struct DatabaseQueryPage: View {
                     }
                 }
                 .accessibilityIdentifier("sqlEditor")
+                // apart from the bar: a field that touches it reaches up under its buttons
+                .padding(.top, 1)
             Divider()
             results
         }
@@ -996,6 +1000,7 @@ private struct RowDetailSheet: View {
             .gatePage()
             .navigationTitle(Text("Row \(detail.index + 1)"))
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -1043,6 +1048,7 @@ private struct DatabaseLoginSheet: View {
             .gatePage()
             .navigationTitle("Sign in to the database")
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: cancel)

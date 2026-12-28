@@ -325,6 +325,7 @@ transparent"). It took over the phone's toolbar and the small bar of 20.12.2026 
   a clipboard gets the text typed (`SessionModel.pasteOrType`). A copied picture goes the same way since 27.12.2026 (`SessionModel.paste`, also ⌘V; until then only
   the card took one, and a picture from another app did nothing here): text first, else the picture, as Matgate's page (`pasteNow`); as a file where only files go,
   grey where neither does (VNC). It has to stay opaque: iOS ignores a paste button that is hard to see.
+  Its symbol keeps the usual size with large letters, as the bar's others do: a larger one had no room, and iOS drew an empty square (`testThePasteButtonWithLargeLetters`).
 - **Unfolded** (`SessionModel.controlsShown`; a tap on the arrow or three fingers; `SessionScreen.card`, the same in both placements): the session – back to
   the library, its name with the state and the numbers below it (`SessionNameLine`), the other sessions –, below it the actions evenly over the whole width –
   keys, clipboard, pointer, whole picture, Strg+Alt+Entf (`SessionBarLayout.others`), display, and disconnect, red, last. It folds itself 8 s after the last
@@ -724,6 +725,17 @@ one's own (0.15.5, `main`), so `ios/Packages/swift-nio-ssh` is a copy of 0.15.4 
   wants it), Tastatur ausblenden. Hardware keyboard: SwiftTerm's; **Option is left to the layout** (`optionAsMetaKey = false`: a German Mac
   keyboard types @ | { } with it). OSC 52 → this device's clipboard (local unless Universal Clipboard is allowed), links open in Safari, the bell is
   a light haptic.
+- **Turning never hangs** (28.12.2026; seen on an iPhone 16 Plus of iOS 27.2, across → upright, 98 % CPU for good): while a phone turns with the keyboard up,
+  iOS may say for a moment that the keyboard of the way it was held before covers the page (732 of 932 points on a 16 Plus: 141 are left). The bar with its card is higher;
+  the page's frame had only a largest size, so it grew with the bar, centred, into the safe area – and there the safe area was measured that gives the bar its
+  height (`BarStrip.of`): from 59 points each answer came half as far from 53.666… as the one before, and there it went back and forth by the last bit of the number, a layout each time.
+  It was arithmetic, not the simulator, and **not only the Plus and the Pro Max**: whether the page came to rest depended on the points left. Measured with the
+  old frame and the bar unfolded, in steps of 3 points: top inset 47 (iPhone 14, 14 Plus) hung with 137 to 143 points free, 50 (13 mini) between 131 and 146, 59
+  (16 Plus) between 113 and 155, 62 (18 Pro Max) between 107 and 158; 44 and 48 not once. With other room the bar stood in the wrong place (across even above the screen).
+  `SessionPage` (desktop and terminal) is exactly as large as its room (`minHeight: 0`, content from the top), so nothing in it moves what is measured. A
+  desktop had the same frame but leaves the keyboard's area out, so its page never got that small; files, databases and websites measure nothing. Tests:
+  `SessionPageTests` (the real pages in windows of five iPhones, notch and island, with that safe area; before the change none of the five came to rest) and
+  UI `TurnTests`.
 - DEBUG: `MATGATE_DEMO` opens "NAS-Konsole" as `DemoTerminal` (an invented host key asked first, a greeting, `ls`, `uptime`, `df`, `stty size`,
   `exit`); `MATGATE_LIVE_SSH=host:port` (+ `_USER`, `_PASSWORD`) adds "Live SSH"; the terminal's `accessibilityValue` is
   `phase=… size=CxR text=<the last lines>` (`MatTerminalView.probe`).

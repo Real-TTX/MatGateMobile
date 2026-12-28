@@ -32,9 +32,11 @@ struct WebsiteView: View {
             content
                 .navigationTitle(Text(verbatim: title))
                 .navigationBarTitleDisplayMode(.inline)
+                .solidBar()
                 .toolbar { bar }
-                .confirmationDialog(Text("Delete the data of this website?"), isPresented: $asksToClear, titleVisibility: .visible) {
+                .alert(Text("Delete the data of this website?"), isPresented: $asksToClear) {
                     Button("Delete website data", role: .destructive) { Task { await clear() } }
+                    Button("Cancel", role: .cancel) {}
                 } message: {
                     Text("You are signed out there on this device.")
                 }

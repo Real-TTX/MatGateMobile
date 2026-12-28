@@ -102,6 +102,7 @@ struct CredentialSheet: View {
             }
             .navigationTitle("Sign in")
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { answer(nil) }
@@ -193,6 +194,7 @@ struct UnencryptedSheet: View {
             }
             .navigationTitle(Text("Warning"))
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .gatePage()
         }
         .interactiveDismissDisabled(prompt.wasEncrypted)
@@ -294,6 +296,7 @@ struct CertificateSheet: View {
             }
             .navigationTitle(changed ? Text("Warning") : Text("Certificate"))
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .gatePage()
         }
         .interactiveDismissDisabled(changed)
