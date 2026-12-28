@@ -36,6 +36,15 @@ final class SessionModel: Identifiable, ScreenHost {
         var isDesk = false
         /// What is typed goes over the line for everybody to read (a website over http).
         var isUnencrypted = false
+        /// A website of this device asks.
+        var website: Website?
+
+        struct Website: Equatable {
+            /// Who asks.
+            let name: String
+            /// The website that was opened, when another one asks.
+            let opened: String?
+        }
     }
 
     struct CertificatePrompt: Identifiable, Equatable {

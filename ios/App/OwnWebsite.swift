@@ -39,10 +39,21 @@ final class OwnWebsite {
 
     @ObservationIgnored private let context: Context
     @ObservationIgnored private var logins: [WebsiteOrigin: Credentials] = [:]
+    /// The login in the keychain, also one saved while this is open.
+    @ObservationIgnored private var saved: Credentials?
+    /// The login each part said no to: not sent there again, it could lock the account.
+    @ObservationIgnored private var refused: [Area: Credentials] = [:]
     @ObservationIgnored private var trustedOnce: Set<String> = []
     /// Said no to: not asked again until the person opens the page anew.
     @ObservationIgnored private var declinedCertificates: Set<String> = []
     @ObservationIgnored private var declinedLogins: Set<WebsiteOrigin> = []
+
+    /// A server may have parts with a sign-in of their own ("realm").
+    private struct Area: Hashable {
+        let origin: WebsiteOrigin
+        let realm: String
+    }
+
     @ObservationIgnored private var certificateWaiter: CheckedContinuation<SessionModel.CertificateAnswer, Never>?
     @ObservationIgnored private var loginWaiters: [CheckedContinuation<Credentials?, Never>] = []
 
@@ -54,7 +65,8 @@ final class OwnWebsite {
         rules = WebsiteRules(site: origin, ignoreCertificate: connection.ignoreCertificate)
         self.store = store
         self.context = context
-        if !context.password.isEmpty { logins[origin] = Credentials(userName: context.userName, password: context.password) }
+        if !context.password.isEmpty { saved = Credentials(userName: context.userName, password: context.password) }
+        logins[origin] = saved
     }
 
     /// Before the page: Proxmox gets its ticket. Again at every opening – a ticket is good for two hours.
@@ -64,7 +76,7 @@ final class OwnWebsite {
         if let cookie { await store.httpCookieStore.setCookie(cookie) }
     }
 
-    /// The person opens the page anew: what was said no to is asked again.
+    /// The person opens or reloads the page: what was said no to is asked again.
     func askAgain() {
         declinedCertificates = []
         declinedLogins = []
@@ -72,7 +84,8 @@ final class OwnWebsite {
 
     /// "Website-Daten löschen": what was typed goes too, the saved login stays.
     func clear() async {
-        logins = logins.filter { $0.key == rules.site && $0.value.password == context.password }
+        logins = [:]
+        logins[rules.site] = saved
         askAgain()
         await WebsiteData.clear(store)
     }
@@ -147,11 +160,14 @@ final class OwnWebsite {
     // MARK: - the sign-in
 
     /// HTTP Basic, Digest or NTLM. `tried`: the login that was refused just now, nil: none yet. nil: go on without one.
-    func login(for origin: WebsiteOrigin, failures: Int, tried: Credentials?, page: WebsiteOrigin?) async -> Credentials? {
+    func login(for origin: WebsiteOrigin, realm: String = "", failures: Int, tried: Credentials?, page: WebsiteOrigin?) async -> Credentials? {
         let known = logins[origin]
+        let area = Area(origin: origin, realm: realm)
+        if failures > 0, let tried { refused[area] = tried }
+        let wasRefused = known.map { Self.isSame($0, refused[area]) } ?? false
         // several parts of a page were refused with the old one while the person typed the new one
-        let isNewer = failures > 0 && tried != nil && known != nil && (tried?.userName != known?.userName || tried?.password != known?.password)
-        switch rules.signIn(for: origin, failures: isNewer ? 0 : failures, hasLogin: known != nil, page: page) {
+        let isNewer = failures > 0 && tried != nil && known != nil && !wasRefused
+        switch rules.signIn(for: origin, failures: isNewer ? 0 : failures, hasLogin: known != nil && !wasRefused, page: page) {
         case .none: return nil
         case .known: return known
         case .ask(let failed):
@@ -163,19 +179,28 @@ final class OwnWebsite {
             let isSite = origin == rules.site
             var request = CredentialRequest(need: [.username, .password], failed: failed)
             request.userName = known?.userName ?? (isSite ? context.userName : "")
+            let website = SessionModel.CredentialPrompt.Website(name: origin.shown(beside: rules.site), opened: isSite ? nil : rules.site.shown(beside: origin))
             return await withCheckedContinuation { continuation in
                 loginWaiters.append(continuation)
-                prompt = .credentials(SessionModel.CredentialPrompt(request: request, canRemember: isSite && context.remember != nil, isUnencrypted: !origin.isEncrypted), origin)
+                prompt = .credentials(SessionModel.CredentialPrompt(request: request, canRemember: isSite && context.remember != nil, isUnencrypted: !origin.isEncrypted,
+                                                                    website: website), origin)
             }
         }
     }
+
+    private static func isSame(_ a: Credentials, _ b: Credentials?) -> Bool { a.userName == b?.userName && a.password == b?.password }
 
     func answerCredentials(_ answer: Credentials?) {
         guard case .credentials(_, let origin) = prompt else { return }
         prompt = nil
         if let answer {
             logins[origin] = answer
-            if answer.remember, origin == rules.site { context.remember?(answer.userName, answer.password) }
+            // typed once more by the person: it may go once more
+            refused = refused.filter { $0.key.origin != origin }
+            if answer.remember, origin == rules.site, let remember = context.remember {
+                saved = answer
+                remember(answer.userName, answer.password)
+            }
         } else {
             declinedLogins.insert(origin)
         }

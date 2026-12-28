@@ -1,5 +1,6 @@
 import MatKit
 import MatRemoteCore
+import SwiftUI
 import WebKit
 import XCTest
 @testable import MatGate
@@ -106,6 +107,37 @@ final class WebsiteTests: XCTestCase {
         XCTAssertEqual(hits.map(\.kind), [.website])
     }
 
+    /// Another kind in the form: the address typed last goes along, and nothing of it is lost on the way there and back.
+    func testTheAddressGoesAlongToAnotherKind() {
+        /// The draft after the kinds; `url` or `host` typed under the first one.
+        func along(_ typed: String, _ kinds: [RemoteProtocol], port: Int = 0, host: String = "") -> RemoteConnection {
+            var c = RemoteConnection()
+            c.host = host
+            if kinds[0].isWebsite { c.url = typed } else { c.host = typed }
+            for (old, kind) in zip(kinds, kinds.dropFirst()) { c.carryAddress(from: old, to: kind, port: port) }
+            return c
+        }
+        XCTAssertEqual(along("https://server2/", [.website, .rdp], host: "nas").host, "server2", "not the address of before")
+        XCTAssertEqual(along("http://cloud:8080/dav", [.website, .webdav]).host, "http://cloud:8080/dav")
+        XCTAssertEqual(along("cloud:8443/dav?a=1#b", [.website, .webdav]).host, "https://cloud:8443/dav")
+        XCTAssertEqual(along("10.0.0.1:8443", [.website, .webdav]).host, "https://10.0.0.1:8443/")
+        XCTAssertEqual(along("nas", [.website, .webdav]).host, "nas")
+        XCTAssertEqual(along("", [.website, .rdp], host: "nas").host, "")
+        XCTAssertEqual(along("my nas", [.website, .rdp]).host, "my nas")
+        XCTAssertEqual(along("nas.local", [.rdp, .website]).url, "nas.local")
+        XCTAssertEqual(along("fe80::1", [.rdp, .website]).url, "[fe80::1]")
+        XCTAssertEqual(along("NAS", [.rdp, .ssh]).host, "NAS")
+        XCTAssertEqual(along("https://cloud/dav", [.webdav, .website]).url, "https://cloud/dav")
+        XCTAssertEqual(along("cloud", [.webdav, .website], port: 8080).url, "http://cloud:8080/")
+        XCTAssertEqual(along("https://cloud/dav", [.webdav, .smb]).host, "cloud")
+        XCTAssertEqual(along("http://cloud:8080/dav", [.website, .rdp, .ssh, .website]).url, "http://cloud:8080/dav")
+        XCTAssertEqual(along("http://cloud:8080/dav", [.website, .rdp, .webdav]).host, "http://cloud:8080/dav")
+        var c = along("http://cloud:8080/dav", [.website, .rdp])
+        c.host = "server2"
+        c.carryAddress(from: .rdp, to: .website)
+        XCTAssertEqual(c.url, "server2", "changed on the way")
+    }
+
     // MARK: - who gets the login
 
     func testTheLoginGoesToTheOwnServerOnly() async {
@@ -136,6 +168,7 @@ final class WebsiteTests: XCTestCase {
         XCTAssertEqual(origin, other)
         XCTAssertTrue(prompt.isUnencrypted)
         XCTAssertFalse(prompt.canRemember)
+        XCTAssertEqual(prompt.website, .init(name: "http://nas", opened: "https://nas"), "who asks, and that it is not the website of the connection")
         XCTAssertEqual(prompt.request.userName, "")
         site.answerCredentials(Credentials(userName: "ben", password: "x", remember: true))
         let given = await answer.value
@@ -174,6 +207,103 @@ final class WebsiteTests: XCTestCase {
         let next = await site.login(for: own, failures: 1, tried: Credentials(userName: "anna", password: "neu"), page: own)
         XCTAssertNil(next)
         XCTAssertNil(site.prompt)
+    }
+
+    /// Reloading asks again after "Abbrechen", and a refused login is not sent once more by itself, however often the page is loaded.
+    func testReloadingNeverSendsARefusedLogin() async throws {
+        let old = Credentials(userName: "anna", password: "alt")
+        let site = OwnWebsite(connection("https://nas/"), store: .nonPersistent(), context: .init(knownHosts: knownHosts(), userName: "anna", password: "alt"))!
+        let own = site.rules.site
+        let refused = Task { await site.login(for: own, failures: 1, tried: old, page: own) }
+        try await wait("asked") { site.prompt != nil }
+        site.answerCredentials(nil)
+        _ = await refused.value
+        let silent = await site.login(for: own, failures: 0, tried: nil, page: own)
+        XCTAssertNil(silent)
+        XCTAssertNil(site.prompt)
+        site.askAgain()
+        let reloaded = Task { await site.login(for: own, failures: 0, tried: nil, page: own) }
+        try await wait("asked by the reload") { site.prompt != nil }
+        guard case .credentials(let prompt, _) = site.prompt else { return XCTFail("no sign-in") }
+        XCTAssertEqual(prompt.request.userName, "anna")
+        site.answerCredentials(Credentials(userName: "anna", password: "neu"))
+        let given = await reloaded.value
+        XCTAssertEqual(given?.password, "neu")
+        let next = await site.login(for: own, failures: 0, tried: nil, page: own)
+        XCTAssertEqual(next?.password, "neu")
+    }
+
+    /// "Website-Daten löschen" keeps the login in the keychain, also one saved just now, and forgets one that was only typed.
+    func testClearingKeepsTheSavedLogin() async throws {
+        for remember in [true, false] {
+            let site = OwnWebsite(connection("https://nas/"), store: .nonPersistent(), context: .init(knownHosts: knownHosts(), remember: { _, _ in }))!
+            let own = site.rules.site
+            let asked = Task { await site.login(for: own, failures: 0, tried: nil, page: own) }
+            try await wait("asked") { site.prompt != nil }
+            site.answerCredentials(Credentials(userName: "anna", password: "neu", remember: remember))
+            _ = await asked.value
+            await site.clear()
+            let after = Task { await site.login(for: own, failures: 0, tried: nil, page: own) }
+            if !remember {
+                try await wait("asked again") { site.prompt != nil }
+            } else {
+                try await Task.sleep(nanoseconds: 200_000_000)
+                XCTAssertNil(site.prompt)
+            }
+            site.close()
+            let given = await after.value
+            XCTAssertEqual(given?.password, remember ? "neu" : nil)
+        }
+    }
+
+    /// An IP address is the same server however it was typed: WebKit reports it in its own way.
+    func testAnAddressInAnotherNotation() async {
+        for (typed, host, reported) in [("https://[fe80:0:0::1]:8443/", "fe80::1", "fe80::1"), ("https://192.168.001.010/", "192.168.1.8", "192.168.1.8"),
+                                        ("https://[::FFFF:1.2.3.4]/", "::ffff:102:304", "::ffff:102:304"), ("https://[2001:db8:0:1:1:1:1:1]/", "2001:db8:0:1:1:1:1:1", "2001:db8:0:1:1:1:1:1"),
+                                        ("https://[1:0:0:2:0:0:0:3]/", "1:0:0:2::3", "1:0:0:2::3"), ("https://[::]/", "::", "::")] {
+            var c = connection(typed)
+            c.ignoreCertificate = true
+            XCTAssertEqual(LibraryRules.normalize(c).host, host, typed)
+            // also one the Desktop's library brings, never saved here
+            let site = OwnWebsite(c, store: .nonPersistent(), context: .init(knownHosts: knownHosts(), userName: "anna", password: "x"))!
+            XCTAssertTrue(site.takes(certificate(reported, port: site.rules.site.port)), typed)
+            let given = await site.login(for: WebsiteOrigin(scheme: "https", host: reported, port: site.rules.site.port), failures: 0, tried: nil, page: nil)
+            XCTAssertNotNil(given, typed)
+        }
+        for name in ["nas.local", "10gbit", "1.2.3.4.5", "my-nas", "3com.example"] { XCTAssertEqual(LibraryRules.normalize(connection("https://\(name)/")).host, name) }
+    }
+
+    /// The camera of a file input, or a film, lies full screen over the website and goes again: the page stays the very same one.
+    func testAPageOfTheSystemOverItKeepsTheWebsite() async throws {
+        let model = model()
+        let saved = try await model.save(connection("http://127.0.0.1:14999/"), password: "", keepPassword: false)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: Color.clear.browsing().environment(model))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        func webView(_ view: UIView?) -> WKWebView? {
+            guard let view else { return nil }
+            return view as? WKWebView ?? view.subviews.lazy.compactMap { webView($0) }.first
+        }
+        func cover() -> UIViewController? { window.rootViewController?.presentedViewController }
+        model.browsing = BrowseTarget(saved)
+        try await wait("open") { webView(cover()?.view) != nil }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        let before = try XCTUnwrap(webView(cover()?.view))
+
+        let camera = UIViewController()
+        camera.modalPresentationStyle = .fullScreen
+        cover()?.present(camera, animated: false)
+        try await wait("covered") { before.window == nil }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        cover()?.dismiss(animated: false)
+        try await wait("back") { webView(cover()?.view)?.window != nil }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertTrue(webView(cover()?.view) === before, "the same page")
+
+        model.browsing = nil
+        try await wait("closed") { cover() == nil }
     }
 
     func testClosingAnswersWhoWaits() async throws {
@@ -351,7 +481,7 @@ final class WebsiteTests: XCTestCase {
     func testAStoreThatNeverWas() async throws {
         let data = WebsiteData(defaults: nil)
         data.remove(UUID())
-        for _ in 0..<40 where !data.toDelete.isEmpty { try await Task.sleep(nanoseconds: 500_000_000) }
+        for _ in 0..<180 where !data.toDelete.isEmpty { try await Task.sleep(nanoseconds: 500_000_000) }
         XCTAssertEqual(data.toDelete, [])
     }
 

@@ -830,7 +830,8 @@ or password in the address, it would stand in the file. Home takes "https://…"
 `WebsiteView` (one view for both), `WebsiteWebView` (`WKWebView`, dialogs, downloads), `App/OwnWebsite.swift` (what the server asks), `Shared/WebsiteRules.swift`
 (the rules, tested), `WebsiteData.swift`, `ProxmoxSignIn.swift`.
 - **The login** answers HTTP Basic, Digest and NTLM of the website's own scheme, host and port, once; refused, the person is asked. Another server is only asked about
-  when the page itself went there, never with the saved login; a part of a page from elsewhere gets nothing. Over http the sheet says that others can read it. A login
+  when the page itself went there, never with the saved login; a part of a page from elsewhere gets nothing. The sheet names who asks, and for another server
+  also the website that was opened – never the app itself. A refused login is not sent again by itself; after "Abbrechen", "Neu laden" asks once more. Over http the sheet says that others can read it. A login
   form in the page is the page's own: nothing is filled in.
 - **Proxmox** VE (8006) and Backup Server (8007): the login gets a ticket (`/api2/json/access/ticket`, the realms pam, then pve or pbs), set as its cookie before the page
   opens. Over our own TLS – URLSession would refuse Proxmox's own certificate on a full name. With a second factor the page asks.
@@ -839,12 +840,17 @@ or password in the address, it would stand in the file. Home takes "https://…"
 - **What it keeps**: a `WKWebsiteDataStore(forIdentifier:)` per connection. It goes with the connection (or when it becomes another kind) and with "Website-Daten löschen" in the
   view. The system refuses to delete a store in use, and sometimes writes one just closed once more: `WebsiteData` looks after 2 s, tries again, also at the next start.
   `WKWebsiteDataStore.remove` ends the app (SIGSEGV, iOS 27.2) while WebKit was not used yet: a store is made first.
+- An IP address is kept as browsers write it (`WebsiteOrigin.canonical`: 192.168.001.010 is 192.168.1.8), else the web view's host would never be the website's own.
+- **The form**: with another kind the address typed last goes along (`RemoteConnection.carryAddress`), whole for WebDAV, only the computer for the others.
+- A page of the system over the view (the camera of a file input, a film) makes SwiftUI's view go and come back: it opens the website once and closes it only when it is left
+  (`testAPageOfTheSystemOverItKeepsTheWebsite`).
 - New windows open in the same view. Files come through the share sheet; a file input takes photos, files and the camera. A page may not film (`getUserMedia` is denied).
 - **App Transport Security**: `NSAllowsArbitraryLoadsInWebContent` beside `NSAllowsLocalNetworking`. Only the web view may open http and untrusted certificates on full names;
   URLSession stays as strict as before (`testLiveTheAppsOwnRequestsStayStrict`: http to an IP address works, to example.com not). App Review may ask for a reason: the app
   opens the person's own servers and devices, whose web pages often have http or a certificate of their own.
 - Tests: `WebsiteTests`; UI `WebsiteUITests` against `scripts/test-website.mjs` (its head says how to start it) with `MATGATE_LIVE_WEB` + `_PASSWORD`; `MATGATE_LIVE_WEB_URL` = one address of
-  the internet (http://example.com, https://self-signed.badssl.com). Not tried: a real Proxmox, NTLM, the camera (the simulator has none).
+  the internet (http://example.com, https://self-signed.badssl.com). NTLM and Proxmox's ticket only against that script (`MATGATE_LIVE_PROXMOX`: its port 14885 led to
+  a port 8006). Not tried: a real Proxmox, the camera (the simulator has none; a page of the same kind over the website is tested).
 
 ## 18. Desk (remote support by Desk-ID)
 

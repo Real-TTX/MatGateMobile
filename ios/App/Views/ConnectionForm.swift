@@ -33,7 +33,7 @@ struct ConnectionForm: View {
     static let resolutions = ["auto", "native", "1280x800", "1366x768", "1600x900", "1920x1080", "2560x1440"]
 
     init(original: RemoteConnection) {
-        self.init(original: original, start: DeviceDraft(connection: original, port: original.port > 0 ? String(original.port) : ""), onMove: nil)
+        self.init(original: original, start: DeviceDraft(connection: original, port: original.port > 0 && !original.protocolKind.isWebsite ? String(original.port) : ""), onMove: nil)
     }
 
     /// A new one, as far as it was typed.
@@ -313,12 +313,7 @@ struct ConnectionForm: View {
     /// Another kind: what only the one before had goes when saving; the certificate is checked again unless this very kind came with the check off.
     private func changed(from old: RemoteProtocol, to kind: RemoteProtocol) {
         problem = nil
-        // the address goes along where the other kind has its own field for it
-        if kind.isWebsite && draft.url.isEmpty {
-            draft.url = draft.host
-        } else if old.isWebsite && draft.host.isEmpty {
-            draft.host = LibraryRules.websiteURL(LibraryRules.webAddress(draft.url)).flatMap(WebsiteOrigin.init)?.host ?? ""
-        }
+        draft.carryAddress(from: old, to: kind, port: typed.port)
         draft.ignoreCertificate = original.map { $0.protocolKind == kind && $0.ignoreCertificate } ?? false
     }
 

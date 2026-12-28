@@ -302,7 +302,8 @@ struct WebsiteWebView: UIViewRepresentable {
                 let tried = challenge.proposedCredential.flatMap { given in
                     given.user.flatMap { user in given.password.map { Credentials(userName: user, password: $0) } }
                 }
-                guard let login = await own.login(for: origin, failures: challenge.previousFailureCount, tried: tried, page: page.webView?.url.flatMap(WebsiteOrigin.init))
+                guard let login = await own.login(for: origin, realm: space.realm ?? "", failures: challenge.previousFailureCount, tried: tried,
+                                                  page: page.webView?.url.flatMap(WebsiteOrigin.init))
                 else { return (.rejectProtectionSpace, nil) }
                 // (kept by `OwnWebsite` only: WebKit would go on with it after the view closed)
                 return (.useCredential, URLCredential(user: login.userName, password: login.password, persistence: .none))

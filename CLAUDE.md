@@ -183,10 +183,10 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
 - **Websites of this device** (27.12.2026; docs/MATGATE.md › 17): `Url` is the address, `Host`/`Port` follow it (`LibraryRules.webAddress`/`websiteURL`, ThixGate's rules).
   `BrowseTarget.source` `.local` → `WebsiteView` with `OwnWebsite` (login, certificate, with the sessions' sheets and known hosts), `WebsiteWebView` (dialogs, downloads, new windows in
   the same view), `WebsiteRules` (**the saved login only to the website's own scheme, host and port; the switch and the question of a certificate only for its own host** – a
-  change here needs a test), `ProxmoxSignIn` (ticket cookie over our own TLS), `WebsiteData` (a `WKWebsiteDataStore` per connection, deleted with it, tried again at the next start;
+  change here needs a test; a refused login is never sent again by itself), `ProxmoxSignIn` (ticket cookie over our own TLS), `WebsiteData` (a `WKWebsiteDataStore` per connection, deleted with it, tried again at the next start;
   never `WKWebsiteDataStore.remove` elsewhere: without WebKit started it ends the app). ATS: `NSAllowsArbitraryLoadsInWebContent`, the web view only. An address typed on Home keeps
-  nothing. DEBUG: `MATGATE_LIVE_WEB=host` (+ `_PASSWORD`, user demo; `scripts/test-website.mjs`) adds "Live http/TLS/ohne Prüfung/Klartext Basic/Basic/Digest/Weiter",
-  `MATGATE_LIVE_WEB_URL` "Live URL". Tests `WebsiteTests`, UI `WebsiteUITests`.
+  nothing. DEBUG: `MATGATE_LIVE_WEB=host` (+ `_PASSWORD`, user demo; `scripts/test-website.mjs`) adds "Live http/TLS/ohne Prüfung/Klartext Basic/Basic/Digest/Weiter/Umleitung TLS/NTLM",
+  `MATGATE_LIVE_WEB_URL` "Live URL", `MATGATE_LIVE_PROXMOX` "Live Proxmox". Tests `WebsiteTests`, UI `WebsiteUITests`.
 - **Files** (26.12.2026, owner: "MatGate Mobile fehlt SMB, WEBDAV, FTP, SFTP"; docs/MATGATE.md › 19): a `FilesTarget` full screen, open in one window
   (`FilesWindow` with the model, given to `AppModel.open(_:in:)`; `View.browsingFiles()` once at `LibraryRoot`, never inside a layout), everything in `Session/Files/`. `FileSystems.make` → the engine of an own connection (`MatSSH.SFTPFileSystem`,
   `MatFiles.FTPFileSystem`/`WebDAVFileSystem`, `MatSMB.SMBFileSystem`), `MatgateFiles` (`/app/api/files/{id}/…`, Matgate 0.102.0) or DEBUG `DemoFiles` – all behind the

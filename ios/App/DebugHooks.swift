@@ -120,7 +120,7 @@ enum DebugHooks {
     /// `MATGATE_LIVE_FILES=host` (+ `MATGATE_LIVE_FILES_PASSWORD`, user demo) = "Live SFTP", "Live FTP", "Live SMB", "Live WebDAV" at the ports of the
     /// throwaway file servers (WebDAV: https with a certificate of its own).
     /// `MATGATE_LIVE_WEB=host` (+ `MATGATE_LIVE_WEB_PASSWORD`, user demo) = "Live http", "Live TLS", … at the ports of `scripts/test-website.mjs`;
-    /// `MATGATE_LIVE_WEB_URL` = "Live URL", any other address.
+    /// `MATGATE_LIVE_WEB_URL` = "Live URL", any other address; `MATGATE_LIVE_PROXMOX` = "Live Proxmox", its port 14885 led to a port 8006.
     static func liveConnections() -> [(RemoteConnection, String)] {
         func split(_ address: String) -> (String, Int)? {
             guard let colon = address.lastIndex(of: ":"), let port = Int(address[address.index(after: colon)...]) else { return nil }
@@ -179,9 +179,14 @@ enum DebugHooks {
             for (name, address, login, ignore) in [("http", "http://\(host):14880/", "", false), ("TLS", "https://\(host):14881/", "", false),
                                                    ("ohne Prüfung", "https://\(host):14881/", "", true), ("Klartext Basic", "http://\(host):14882/", password, false),
                                                    ("Basic", "https://\(host):14883/", password, true), ("Digest", "https://\(host):14884/", "", true),
-                                                   ("Weiter", "http://\(host):14880/weiter?nach=http://\(host):14882/", password, false)] {
+                                                   ("Weiter", "http://\(host):14880/weiter?nach=http://\(host):14882/", password, false),
+                                                   ("Umleitung TLS", "https://\(host):14881/weiter?nach=https://\(host):14883/", password, true),
+                                                   ("NTLM", "http://\(host):14886/", password, false)] {
                 result.append((website("Live " + name, address, ignore: ignore), login))
             }
+        }
+        if let address = environment["MATGATE_LIVE_PROXMOX"], !address.isEmpty {
+            result.append((website("Live Proxmox", address, ignore: true), environment["MATGATE_LIVE_WEB_PASSWORD"] ?? ""))
         }
         if let address = environment["MATGATE_LIVE_WEB_URL"], !address.isEmpty { result.append((website("Live URL", address, ignore: true, user: ""), "")) }
         return result

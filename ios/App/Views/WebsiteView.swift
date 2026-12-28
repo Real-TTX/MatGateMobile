@@ -63,8 +63,9 @@ struct WebsiteView: View {
             Text(verbatim: page.downloadFailure ?? "")
         }
         .background(FilesOut(outgoing: page.outgoing) { page.outgoing = nil })
-        .task { await open() }
-        .onDisappear { own?.close() }
+        // a page of the system over this one (the camera, a film) makes the view go and come back: opened once, and closed only when it is left
+        .task { if phase == .opening { await open() } }
+        .onDisappear { if app.browsing?.id != target.id { own?.close() } }
         .tint(MatTheme.gateText)
     }
 
@@ -158,7 +159,12 @@ struct WebsiteView: View {
     private var reload: some View {
         Button {
             // a Matgate's needs a new ticket, a page that did not come is opened from the start
-            if own != nil && page.failure == nil && page.url != nil { page.reload() } else { Task { await open() } }
+            if let own, page.failure == nil, page.url != nil {
+                own.askAgain()
+                page.reload()
+            } else {
+                Task { await open() }
+            }
         } label: {
             if own != nil { Label("Reload", systemImage: "arrow.clockwise") } else { Label("Open again", systemImage: "arrow.clockwise") }
         }
@@ -321,6 +327,7 @@ struct WebsiteView: View {
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled else { return }
             phase = .failed(error.localizedDescription)
         }
     }

@@ -29,7 +29,7 @@ final class WebsiteUITests: XCTestCase {
                 app.launchEnvironment[name] = value
             }
         }
-        app.launchEnvironment["MATGATE_LIVE_WEB_URL"] = environment["MATGATE_LIVE_WEB_URL"]
+        for name in ["MATGATE_LIVE_WEB_URL", "MATGATE_LIVE_PROXMOX"] { app.launchEnvironment[name] = environment[name] }
         app.launch(for: self)
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
         XCTAssertTrue(item("add").waitForExistence(timeout: 30))
@@ -99,8 +99,25 @@ final class WebsiteUITests: XCTestCase {
             XCTAssertFalse(item("connectionRootPath").exists)
             shot("form-\(appearance)")
         }
+        // the address as it stands now goes along: whole for WebDAV, its computer for the others
+        func kind(_ name: String) {
+            item("connectionProtocol").tap()
+            XCTAssertTrue(app.buttons[name].firstMatch.waitForExistence(timeout: 5))
+            app.buttons[name].firstMatch.tap()
+        }
         item("connectionURL").tap()
-        item("connectionURL").typeText(" x")
+        item("connectionURL").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30) + "http://cloud:8080/dav")
+        kind("WebDAV")
+        XCTAssertTrue(item("connectionHost").waitForExistence(timeout: 5))
+        XCTAssertEqual(item("connectionHost").value as? String, "http://cloud:8080/dav")
+        kind("RDP")
+        XCTAssertTrue(item("connectionPort").waitForExistence(timeout: 5))
+        XCTAssertEqual(item("connectionHost").value as? String, "cloud")
+        kind("Website")
+        XCTAssertTrue(item("connectionURL").waitForExistence(timeout: 5))
+        XCTAssertEqual(item("connectionURL").value as? String, "http://cloud:8080/dav")
+        item("connectionURL").tap()
+        item("connectionURL").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 30) + "nas.local x")
         item("saveConnection").tap()
         XCTAssertTrue(item("formProblem").waitForExistence(timeout: 5))
         shot("refused")
@@ -277,6 +294,15 @@ final class WebsiteUITests: XCTestCase {
         app.buttons["credentialCancel"].tap()
         expect("Kein Zutritt")
         XCTAssertEqual(seen()["14882"] ?? 0, other)
+        item("closeBrowser").tap()
+
+        // the same over https: the sheet names who asks, never the app
+        open("Live Umleitung TLS")
+        XCTAssertTrue(app.secureTextFields["credentialPassword"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(item("credentialOtherWebsite").label, "„\(host):14883“ fragt nach dieser Anmeldung, nicht „\(host):14881“.")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'MatGate fragt'")).firstMatch.exists)
+        shot("sign-in-other")
+        app.buttons["credentialCancel"].tap()
     }
 
     /// No password saved: asked, refused, asked again, signed in with Digest – after a pause longer than a request waits; the other parts of the page come too.
@@ -325,9 +351,52 @@ final class WebsiteUITests: XCTestCase {
         expect("Kein Zutritt")
         XCTAssertEqual(seen()["14882"] ?? 0, before)
         item("reloadWebsite").tap()
-        sleep(2)
+        XCTAssertTrue(app.secureTextFields["credentialPassword"].waitForExistence(timeout: 20), "reloading asks again")
+        item("credentialCancel").tap()
         item("closeBrowser").tap()
         XCTAssertTrue(item("closeBrowser").waitForNonExistence(timeout: 5))
+    }
+
+    /// A refused login is never sent again by itself: reloading asks, and a wrong password costs one try however often the page is loaded.
+    func test8RefusedIsNotSentAgain() throws {
+        try launch()
+        open("Live Digest")
+        signIn(nil, "falsch", remember: true)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Die Anmeldung wurde abgelehnt'")).firstMatch.waitForExistence(timeout: 20))
+        app.buttons["credentialCancel"].tap()
+        expect("Kein Zutritt")
+        let before = seen()["14884"] ?? 0
+        for _ in 0..<3 {
+            item("reloadWebsite").tap()
+            XCTAssertTrue(app.secureTextFields["credentialPassword"].waitForExistence(timeout: 20), "asked, not sent")
+            XCTAssertEqual(app.textFields["credentialUser"].value as? String, "demo")
+            app.buttons["credentialCancel"].tap()
+            expect("Kein Zutritt")
+        }
+        XCTAssertEqual(seen()["14884"] ?? 0, before)
+        item("reloadWebsite").tap()
+        signIn(nil, password)
+        expect("Port 14884")
+        // still open: loaded again without a question
+        item("reloadWebsite").tap()
+        sleep(3)
+        expect("Port 14884")
+        XCTAssertFalse(app.secureTextFields["credentialPassword"].exists)
+    }
+
+    func test9NTLM() throws {
+        try launch()
+        open("Live NTLM")
+        expect("Port 14886")
+        XCTAssertFalse(app.secureTextFields["credentialPassword"].exists)
+    }
+
+    /// `MATGATE_LIVE_PROXMOX=https://<host>:8006/`, led to port 14885 of the test website: the page is opened with the ticket.
+    func testAProxmoxOpensSignedIn() throws {
+        guard environment["MATGATE_LIVE_PROXMOX"] != nil else { throw XCTSkip("no address") }
+        try launch()
+        open("Live Proxmox")
+        expect("Mit Ticket")
     }
 
     /// `MATGATE_LIVE_WEB_URL`: http or a certificate of its own on a full name of the internet – only the web view may (App Transport Security).

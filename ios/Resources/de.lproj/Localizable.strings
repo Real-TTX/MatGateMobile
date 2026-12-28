@@ -284,6 +284,8 @@
 "User name" = "Benutzername";
 "Sign in" = "Anmelden";
 "The sign-in was refused. Check the user name and password." = "Die Anmeldung wurde abgelehnt. Prüfe Benutzername und Passwort.";
+"“%@” asks for this sign-in. This device does not keep it." = "„%@“ fragt nach dieser Anmeldung. Dieses Gerät merkt sie sich nicht.";
+"“%@” asks for this sign-in, not “%@”." = "„%1$@“ fragt nach dieser Anmeldung, nicht „%2$@“.";
 "MatGate asks for this sign-in. This device does not keep it." = "MatGate fragt nach dieser Anmeldung. Dieses Gerät merkt sie sich nicht.";
 "Save password" = "Passwort speichern";
 "In the keychain of this device; it never leaves it." = "Im Schlüsselbund dieses Geräts; es verlässt das Gerät nie.";

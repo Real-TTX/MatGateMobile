@@ -143,14 +143,15 @@ enum LibraryRules {
     }
 
     /// The address of a website as it is kept – ThixGate's `WebAddress`: https:// in front where it has no scheme, and written as .NET writes it (the host
-    /// in lowercase, "/" when there is no path, no port that is the scheme's own). What is no address stays as it was typed.
+    /// in lowercase, an IP address as browsers write it, "/" when there is no path, no port that is the scheme's own). What is no address stays as it was typed.
     static func webAddress(_ text: String) -> String {
         var cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if cleaned.isEmpty { return "" }
         if cleaned.range(of: "^[A-Za-z][A-Za-z0-9+.-]*://", options: .regularExpression) == nil { cleaned = "https://" + cleaned }
         guard var parts = URLComponents(string: cleaned), let scheme = parts.scheme?.lowercased(), let host = parts.encodedHost, !host.isEmpty else { return cleaned }
         parts.scheme = scheme
-        parts.encodedHost = host.lowercased()
+        let name = WebsiteOrigin.canonical(host)
+        parts.encodedHost = name.contains(":") ? "[\(name)]" : name
         if parts.port == WebsiteOrigin.defaultPort(scheme) { parts.port = nil }
         if parts.percentEncodedPath.isEmpty { parts.percentEncodedPath = "/" }
         return parts.url?.absoluteString ?? cleaned
