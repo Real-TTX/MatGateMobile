@@ -75,6 +75,17 @@ final class KnownHostsTests: XCTestCase {
         XCTAssertEqual(hosts.verdict(host: "pc.local", port: 3389, sha256: fingerprint + "zz"), .changed(previous: KnownHosts.normalized(fingerprint)))
     }
 
+    func testWhatAnEntrySaidOfItself() {
+        let hosts = KnownHosts(folder: folder())
+        XCTAssertNil(hosts.subject(host: "nas.local", port: 22, scheme: "ssh"))
+        hosts.trust(host: "NAS.local", port: 22, sha256: fingerprint, subject: "RSA", scheme: "ssh")
+        XCTAssertEqual(hosts.subject(host: "nas.local", port: 22, scheme: "ssh"), "RSA")
+        XCTAssertNil(hosts.subject(host: "nas.local", port: 22), "a host key is no certificate")
+        XCTAssertNil(hosts.subject(host: "nas.local", port: 2222, scheme: "ssh"))
+        hosts.trust(host: "nas.local", port: 22, sha256: fingerprint, scheme: "ssh")
+        XCTAssertNil(hosts.subject(host: "nas.local", port: 22, scheme: "ssh"), "nothing said")
+    }
+
     /// Sessions trust certificates at the same time: every one is in the file afterwards.
     func testTrustingFromManyThreadsKeepsEveryEntry() {
         let place = folder()

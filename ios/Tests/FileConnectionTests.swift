@@ -216,6 +216,9 @@ final class FileConnectionTests: XCTestCase {
         model.vault.setPassphrase("phrase", for: sftp.id)
         XCTAssertEqual(model.fileTarget(for: sftp), FileTarget(kind: .sftp, host: "nas.local", port: 2222, userName: "anna", password: "pw", rootPath: "/data",
                                                                privateKey: "KEY", passphrase: "phrase"))
+        model.knownHosts.trust(host: "nas.local", port: 2222, sha256: String(repeating: "ab", count: 32), subject: "ssh-rsa", scheme: TerminalModel.knownHostsScheme)
+        XCTAssertEqual(model.fileTarget(for: sftp).knownHostKey, "ssh-rsa")
+        XCTAssertNil(model.fileTarget(for: connection(.sftp)).knownHostKey, "another port")
 
         var share = connection(.smb)
         share.domain = "BUERO"

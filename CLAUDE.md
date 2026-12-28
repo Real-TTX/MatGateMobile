@@ -57,12 +57,13 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   - `MatgateScreen`: Matgate's screen socket `/app/api/screen/{id}` as ThixGate `ThixGate.Core/Business/MatgateScreen.cs` (`MatgateScreenBackend`,
     `WebSocketChannel` – `NWProtocolWebSocket` with the Bearer header –, `ScreenWire`, `TileDecoder`, `ScreenJSON`).
   - `MatSSH` (its own product – only it pulls in SwiftNIO; our own, no C# – Matgate's `EndpointMapping.Ssh.cs` is the reference of behaviour):
-    `SSHTerminal` on SwiftNIO SSH 0.15.4 (Apache 2.0) over NIO Transport Services (Network.framework): host key → `SSHHost.trust`
+    `SSHTerminal` on SwiftNIO SSH 0.15.4 (Apache 2.0; our copy with RSA, `Packages/swift-nio-ssh`, see its `MATGATE.md`) over NIO Transport Services (Network.framework): host key → `SSHHost.trust`
     (`SSHHostKey`: SHA-256 hex + OpenSSH's "SHA256:…"), sign-in key first (passphrase asked, three tries) then the stored password once then asked
     three times (cancel = `.cancelled`, out of tries = `.logonFailure`; MatGate closes the connection itself when it gives up), a PTY
     (`xterm-256color`) and a shell, `resize` = window change, `exit N`/signal = `.remoteClosed("exit N")` (never reconnected by itself).
-    `SSHPrivateKey`: OpenSSH files (bcrypt_pbkdf ported from OpenBSD – `BcryptPBKDF`, `BlowfishConstants` from π – AES CTR/CBC), PKCS#8, SEC1;
-    Ed25519 and ECDSA only – SwiftNIO SSH signs nothing else: RSA is refused with words, no keyboard-interactive (docs/MATGATE.md › 16).
+    `SSHPrivateKey`: OpenSSH files (bcrypt_pbkdf ported from OpenBSD – `BcryptPBKDF`, `BlowfishConstants` from π – AES CTR/CBC), PKCS#8, SEC1, PKCS#1;
+    Ed25519, ECDSA and RSA (`RSAKeyFile`: 2048–8192 bits, `rsa-sha2-512`/`-256` as the server's `server-sig-algs` says, never SHA-1; the host
+    key type a server is known by is asked for first – `knownHostKey` –, else RSA last), no keyboard-interactive (docs/MATGATE.md › 16).
     `SSHConnection` is what the terminal and SFTP share (TCP, host key, sign-in, one session channel). `SFTPFileSystem` (`RemoteFileSystem` of
     `MatFiles`) is our own SFTP 3 client: `SFTPWire` (packets; a server's lengths are checked, ≤ 256 KB a packet), `SFTPSession` (requests by number,
     30 s of silence = dead), 64 × 32 KB on the way, one new connection by itself without questions, an overwrite through a neighbour `.matgate-….part`

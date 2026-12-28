@@ -62,7 +62,7 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
 
     public func connect(host: FileHost) async throws {
         let login = SSHLogin(host: target.host, port: target.effectivePort, userName: target.userName, password: target.password,
-                             privateKey: target.privateKey, passphrase: target.passphrase)
+                             privateKey: target.privateKey, passphrase: target.passphrase, knownHostKey: target.knownHostKey)
         let bridge = HostBridge(host)
         try await speakingFileErrors {
             let session = try await self.open(login, bridge)
@@ -84,6 +84,7 @@ public final class SFTPFileSystem: RemoteFileSystem, @unchecked Sendable {
                     known.userName = session.connection.signedInAs
                     if !session.connection.password.isEmpty { known.password = session.connection.password }
                     known.passphrase = bridge.passphrase ?? login.passphrase
+                    known.knownHostKey = session.connection.hostKey ?? login.knownHostKey
                     self.login = known
                 }
             } catch {

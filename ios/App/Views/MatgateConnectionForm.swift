@@ -309,7 +309,7 @@ struct MatgateConnectionForm: View {
         }
     }
 
-    /// As the server checks it: it uses more kinds of keys than this app does (RSA, PuTTY's files).
+    /// As the server checks it: it uses more kinds of keys than this app does (PuTTY's files).
     private func takeKey(_ text: String, name: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.utf8.count <= 32 * 1024, text.contains("PRIVATE KEY-----") || text.hasPrefix("PuTTY-User-Key-File-") else {

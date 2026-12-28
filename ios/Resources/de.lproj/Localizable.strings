@@ -236,7 +236,7 @@
 "Forget every trusted certificate?" = "Alle vertrauten Zertifikate vergessen?";
 "A forgotten certificate is shown and asked for again at the next connection." = "Ein vergessenes Zertifikat wird beim nächsten Verbinden wieder gezeigt und erfragt.";
 "The engines of MatGate (RDP and VNC) are Swift ports of Mat.Remote, the engine of the MatGate server (MIT licence, same maker). VNC's DES is the MatGate server's VncDes, written from the standard (FIPS 46-3)." = "Die Engines von MatGate (RDP und VNC) sind Swift-Portierungen von Mat.Remote, der Engine des MatGate-Servers (MIT-Lizenz, vom selben Hersteller). Das DES von VNC ist das VncDes des MatGate-Servers, nach dem Standard geschrieben (FIPS 46-3).";
-"TLS, the network and the cryptography of the sign-ins are those of iOS. The terminal (SSH) uses SwiftNIO SSH (Apache 2.0, its cryptography is CryptoKit of iOS) and SwiftTerm (MIT)." = "TLS, das Netzwerk und die Kryptografie der Anmeldungen sind die von iOS. Das Terminal (SSH) nutzt SwiftNIO SSH (Apache 2.0, seine Kryptografie ist CryptoKit von iOS) und SwiftTerm (MIT).";
+"TLS, the network and the cryptography of the sign-ins are those of iOS. The terminal (SSH) uses SwiftNIO SSH (Apache 2.0, with RSA keys added by MatGate; its cryptography is that of iOS) and SwiftTerm (MIT)." = "TLS, das Netzwerk und die Kryptografie der Anmeldungen sind die von iOS. Das Terminal (SSH) nutzt SwiftNIO SSH (Apache 2.0, von MatGate um RSA-Schlüssel ergänzt; seine Kryptografie ist die von iOS) und SwiftTerm (MIT).";
 "Opens the session" = "Öffnet die Sitzung";
 
 /* the session */
@@ -309,10 +309,11 @@
 "Import key file" = "Schlüsseldatei importieren";
 "Import another key file" = "Andere Schlüsseldatei importieren";
 "The key is not on this device yet. Import it here." = "Der Schlüssel ist noch nicht auf diesem Gerät. Importiere ihn hier.";
-"Ed25519 or ECDSA; the key stays on this device." = "Ed25519 oder ECDSA; der Schlüssel bleibt auf diesem Gerät.";
+"Ed25519, ECDSA or RSA; the key stays on this device." = "Ed25519, ECDSA oder RSA; der Schlüssel bleibt auf diesem Gerät.";
 "The file is no private key." = "Die Datei ist kein privater Schlüssel.";
 "This is a public key. MatGate needs the private key (the file without .pub)." = "Das ist ein öffentlicher Schlüssel. MatGate braucht den privaten Schlüssel (die Datei ohne .pub).";
-"MatGate cannot use %@ keys. Take an Ed25519 or ECDSA key." = "%@-Schlüssel kann MatGate nicht. Nimm einen Ed25519- oder ECDSA-Schlüssel.";
+"MatGate cannot use %@ keys. Take an Ed25519, ECDSA or RSA key." = "%@-Schlüssel kann MatGate nicht. Nimm einen Ed25519-, ECDSA- oder RSA-Schlüssel.";
+"This RSA key has %@ bits. MatGate takes 2048 to 8192." = "Dieser RSA-Schlüssel hat %@ Bit. MatGate nimmt 2048 bis 8192.";
 "The key cannot be read." = "Der Schlüssel lässt sich nicht lesen.";
 "Checking the host key…" = "Prüfe den Hostschlüssel…";
 "Connected as %@" = "Verbunden als %@";

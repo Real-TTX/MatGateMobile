@@ -83,6 +83,12 @@ final class KnownHosts: @unchecked Sendable {
         return true
     }
 
+    /// What the entry trusted at this host and port said of itself (an SSH host key: its algorithm); nil: none, or nothing.
+    func subject(host: String, port: Int, scheme: String = "") -> String? {
+        let subject = lock.withLock { entries[Self.key(host: host, port: port, scheme: scheme)]?.subject }
+        return subject?.isEmpty == false ? subject : nil
+    }
+
     func forget(_ key: String) {
         change { _ = $0.removeValue(forKey: key) }
     }

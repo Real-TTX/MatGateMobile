@@ -108,10 +108,101 @@ final class SSHKeyTests: XCTestCase {
         XCTAssertEqual(key.key.publicKey, NIOSSHPrivateKey(ed25519Key: seed).publicKey)
     }
 
-    func testRsaAndRubbishAreRefusedWithWords() throws {
+    func testRsaOfEverySize() throws {
+        for bits in [2048, 3072, 4096, 8192] {
+            try assertParses(try keygen("rsa\(bits)", ["-t", "rsa", "-b", "\(bits)"]), kind: .rsa)
+        }
+        let locked = try keygen("rsapass", ["-t", "rsa", "-b", "2048", "-a", "4"], passphrase: "geheim")
+        XCTAssertThrowsError(try SSHPrivateKey(text: locked.key, passphrase: "falsch")) {
+            XCTAssertEqual($0 as? SSHPrivateKey.ParseError, .wrongPassphrase)
+        }
+        try assertParses(locked, kind: .rsa, passphrase: "geheim")
+        XCTAssertEqual(try SSHPrivateKey(text: locked.key, passphrase: "geheim").comment, "rsapass")
+    }
+
+    func testRsaInTheOlderFormats() throws {
+        for (format, label) in [("PEM", "BEGIN RSA PRIVATE KEY"), ("PKCS8", "BEGIN PRIVATE KEY")] {
+            let file = try keygen("rsa-\(format)", ["-t", "rsa", "-b", "2048", "-m", format])
+            XCTAssertTrue(file.key.contains(label))
+            try assertParses(file, kind: .rsa)
+            // the old encryption of these is refused by name, as for the other kinds
+            let locked = try keygen("rsa-\(format)-pass", ["-t", "rsa", "-b", "2048", "-m", format], passphrase: "geheim")
+            XCTAssertTrue(SSHPrivateKey.isEncrypted(locked.key))
+            XCTAssertThrowsError(try SSHPrivateKey(text: locked.key, passphrase: "geheim")) {
+                XCTAssertEqual($0 as? SSHPrivateKey.ParseError, .unsupportedCipher(format == "PEM" ? "PEM" : "PKCS#8"))
+            }
+        }
+    }
+
+    func testRsaKeysThatAreTooShort() throws {
+        for format in ["RFC4716", "PEM", "PKCS8"] {
+            let file = try keygen("short-\(format)", ["-t", "rsa", "-b", "1024", "-m", format])
+            XCTAssertThrowsError(try SSHPrivateKey(text: file.key), format) {
+                XCTAssertEqual($0 as? SSHPrivateKey.ParseError, .rsaSize(1024))
+                XCTAssertEqual(SSHTerminal.keyProblem($0), "The RSA key has 1024 bits; 2048 to 8192 are supported.")
+            }
+        }
+    }
+
+    func testRsaKeysWithWrongNumbers() throws {
+        let file = try keygen("pem", ["-t", "rsa", "-b", "2048", "-m", "PEM"])
+        let der = try XCTUnwrap(SSHPrivateKey.pem(file.key)).1
+        XCTAssertNoThrow(try RSAKeyFile.pkcs1(der))
+        var outer = DERReader(der)
+        var fields = DERReader(try XCTUnwrap(outer.element(0x30)))
+        let numbers = try (0..<9).map { _ in try XCTUnwrap(fields.integer()) }
+        func rewritten(_ change: (inout [[UInt8]]) -> Void) -> [UInt8] {
+            var changed = numbers
+            change(&changed)
+            return DERReader.write(0x30, changed.flatMap(DERReader.integer))
+        }
+        XCTAssertEqual(rewritten { _ in }, der)
+        func refused(_ what: String, _ body: () throws -> NIOSSHPrivateKey) {
+            XCTAssertThrowsError(try body(), what) { XCTAssertEqual($0 as? SSHPrivateKey.ParseError, .damaged, what) }
+        }
+        // (the secret itself, 3, is not used where the primes are there)
+        for index in 1..<9 where index != 3 { refused("number \(index)") { try RSAKeyFile.pkcs1(rewritten { $0[index][$0[index].count / 2] ^= 0x10 }) } }
+        refused("a version with more primes") { try RSAKeyFile.pkcs1(rewritten { $0[0] = [1] }) }
+        refused("a number missing") { try RSAKeyFile.pkcs1(rewritten { $0.removeLast() }) }
+        for count in stride(from: 0, to: der.count, by: 97) { refused("cut at \(count)") { try RSAKeyFile.pkcs1(Array(der.prefix(count))) } }
+
+        // OpenSSH's order of the numbers; the exponents of the primes are worked out
+        func openSSH(_ n: [UInt8], _ e: [UInt8], _ d: [UInt8], _ c: [UInt8], _ p: [UInt8], _ q: [UInt8]) throws -> NIOSSHPrivateKey {
+            try RSAKeyFile.openSSH(modulus: n, exponent: e, secret: d, coefficient: c, p: p, q: q)
+        }
+        let (n, e, d, p, q, c) = (numbers[1], numbers[2], numbers[3], numbers[4], numbers[5], numbers[8])
+        XCTAssertEqual(try openSSH([0] + n, e, d, c, [0] + p, [0] + q).publicKey, try RSAKeyFile.pkcs1(der).publicKey)
+        XCTAssertEqual(RSAKeyFile.remainder(d, p.dropLast() + [p.last! & 0xFE]), numbers[6])
+        XCTAssertEqual(RSAKeyFile.remainder(d, q.dropLast() + [q.last! & 0xFE]), numbers[7])
+        refused("primes the wrong way round") { try openSSH(n, e, d, c, q, p) }
+        refused("another modulus") { try openSSH(Array(n.dropLast()) + [n.last! ^ 2], e, d, c, p, q) }
+        refused("no prime") { try openSSH(n, e, d, c, [], q) }
+        refused("one is no prime") { try openSSH(n, e, d, c, [1], q) }
+        refused("an even prime") { try openSSH(n, e, d, c, Array(p.dropLast()) + [2], q) }
+        refused("a secret longer than the modulus") { try openSSH(n, e, d + [0, 0], c, p, q) }
+    }
+
+    func testRemainders() {
+        XCTAssertEqual(RSAKeyFile.remainder([100], [7]), [2])
+        XCTAssertEqual(RSAKeyFile.remainder([7], [7]), [])
+        XCTAssertEqual(RSAKeyFile.remainder([], [7]), [])
+        XCTAssertEqual(RSAKeyFile.remainder([5], [1, 0, 0, 0, 0]), [5])
+        // 2^64 - 1 mod 2^32 + 1 = 0, mod 2^32 - 1 = 0; 2^64 mod 2^32 + 1 = 1
+        XCTAssertEqual(RSAKeyFile.remainder([UInt8](repeating: 0xFF, count: 8), [1, 0, 0, 0, 1]), [])
+        XCTAssertEqual(RSAKeyFile.remainder([UInt8](repeating: 0xFF, count: 8), [0xFF, 0xFF, 0xFF, 0xFF]), [])
+        XCTAssertEqual(RSAKeyFile.remainder([1] + [UInt8](repeating: 0, count: 8), [1, 0, 0, 0, 1]), [1])
+        // against numbers that fit into 64 bits
+        var random = SystemRandomNumberGenerator()
+        for _ in 0..<2000 {
+            let (a, m) = (UInt64.random(in: 0 ... .max, using: &random), UInt64.random(in: 1 ... .max, using: &random) >> UInt64.random(in: 0...50, using: &random) | 1)
+            func bytes(_ value: UInt64) -> [UInt8] { withUnsafeBytes(of: value.bigEndian) { Array($0.drop { $0 == 0 }) } }
+            XCTAssertEqual(RSAKeyFile.remainder(bytes(a), bytes(m)), bytes(a % m), "\(a) mod \(m)")
+        }
+    }
+
+    func testRubbishIsRefusedWithWords() throws {
         let rsa = try keygen("rsa", ["-t", "rsa", "-b", "2048"])
-        XCTAssertThrowsError(try SSHPrivateKey(text: rsa.key)) { XCTAssertEqual($0 as? SSHPrivateKey.ParseError, .unsupportedType("RSA")) }
-        XCTAssertTrue(SSHTerminal.keyProblem(SSHPrivateKey.ParseError.unsupportedType("RSA")).contains("Ed25519"))
+        XCTAssertTrue(SSHTerminal.keyProblem(SSHPrivateKey.ParseError.unsupportedType("DSA")).contains("Ed25519"))
         XCTAssertThrowsError(try SSHPrivateKey(text: "hello")) { XCTAssertEqual($0 as? SSHPrivateKey.ParseError, .notAKey) }
         XCTAssertFalse(SSHPrivateKey.looksLikeKey(rsa.pub))
         let cut = String(rsa.key.prefix(200)) + "\n-----END OPENSSH PRIVATE KEY-----\n"

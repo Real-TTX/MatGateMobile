@@ -49,7 +49,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 == Apache License 2.0
-SwiftNIO SSH 0.15.4 (https://github.com/apple/swift-nio-ssh), SwiftNIO, SwiftNIO Transport Services, Swift Crypto, Swift Atomics, Swift Collections, Swift System, Swift ASN.1 – Copyright (c) Apple Inc. and the SwiftNIO / Swift project authors. Licensed under the Apache License, Version 2.0:
+SwiftNIO SSH 0.15.4 (https://github.com/apple/swift-nio-ssh; changed by MatGate: RSA keys and the server's list of signature algorithms were added), SwiftNIO, SwiftNIO Transport Services, Swift Crypto, Swift Atomics, Swift Collections, Swift System, Swift ASN.1 – Copyright (c) Apple Inc. and the SwiftNIO / Swift project authors. Licensed under the Apache License, Version 2.0:
 
 
                                  Apache License
