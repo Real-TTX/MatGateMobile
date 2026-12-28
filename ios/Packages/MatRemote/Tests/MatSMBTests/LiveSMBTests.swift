@@ -6,9 +6,9 @@ import XCTest
 @testable import MatSMB
 
 /// Against a real Samba (docs/MATGATE.md › 19: the shares "Data" and "Zweite Freigabe", signing mandatory): `MATGATE_LIVE_FILES` = its host,
-/// `MATGATE_LIVE_FILES_PASSWORD`. Everything happens in the folder "mat-smb" and is gone afterwards.
+/// `MATGATE_LIVE_FILES_PASSWORD`; `MATGATE_LIVE_SMB_PORT` = another of the servers of `scripts/test-samba.sh`. Everything happens in the folder "mat-smb" and is gone afterwards.
 final class LiveSMBTests: XCTestCase {
-    private static let port = 14864
+    private static let port = Int(ProcessInfo.processInfo.environment["MATGATE_LIVE_SMB_PORT"] ?? "") ?? 14864
     private var host = ""
     private var password = ""
     private var local: URL!
