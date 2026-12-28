@@ -6,7 +6,7 @@ import XCTest
 
 /// The place of the bar comes from the safe area of the session's page (`SessionPage`, `BarStrip`), and that never from the bar: turned with the keyboard up, a
 /// phone leaves the page for a moment less room than the bar with its card needs, and the app laid it out again and again without end (28.12.2026). The real
-/// pages of a terminal and a desktop, in windows as large as the iPhones – on an iPad too.
+/// pages of a terminal and a desktop, in windows as large as the iPhones, with the notch (47 points) and the islands (59 and 62) – on an iPad too.
 @MainActor
 final class SessionPageTests: XCTestCase {
     /// A shell that is there and says nothing.
@@ -46,6 +46,8 @@ final class SessionPageTests: XCTestCase {
 
     private let phones = [
         Phone(name: "13 mini", size: CGSize(width: 375, height: 812), island: 50, across: 21),
+        Phone(name: "14", size: CGSize(width: 390, height: 844), island: 47, across: 21),
+        Phone(name: "14 Plus", size: CGSize(width: 428, height: 926), island: 47, across: 21),
         Phone(name: "16 Plus", size: CGSize(width: 430, height: 932), island: 59, across: 20),
         Phone(name: "18 Pro Max", size: CGSize(width: 440, height: 956), island: 62, across: 20),
     ]
@@ -63,12 +65,12 @@ final class SessionPageTests: XCTestCase {
     func testADesktopsPageComesToRest() async throws { try await pages(.vnc) }
 
     /// Upright and across: without a keyboard, with one, and with what a turn leaves for a moment – the keyboard of the way the phone was held before, which
-    /// covers all but a strip.
+    /// covers all but a strip. (With 140 points free none of these phones came to rest; a little more or less, and those with a notch did, in the wrong place.)
     private func pages(_ kind: RemoteProtocol) async throws {
         for phone in phones {
             for unfolded in [false, true] {
                 let across = CGSize(width: phone.size.height, height: phone.size.width)
-                try await check(kind, "\(phone.name) upright", size: phone.size, unfolded: unfolded, insets: ([phone.size.height, 260, 200, 150] as [CGFloat]).map {
+                try await check(kind, "\(phone.name) upright", size: phone.size, unfolded: unfolded, insets: ([phone.size.height, 260, 200, phone.island + 140, 150] as [CGFloat]).map {
                     UIEdgeInsets(top: phone.island, left: 0, bottom: max(34, phone.size.height - $0), right: 0)
                 })
                 try await check(kind, "\(phone.name) across", size: across, unfolded: unfolded, insets: ([across.height, 200, 100] as [CGFloat]).map {
