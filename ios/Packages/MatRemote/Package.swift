@@ -12,6 +12,8 @@ import PackageDescription
 //                  OpenSSH files with bcrypt passphrases), a PTY and a shell – its own product: only it pulls in SwiftNIO; and SFTP over the same sign-in
 //   MatFiles       the files of a server (RemoteFileSystem): the contract, FTP and WebDAV
 //   MatSMB         the same for SMB 2.0.2 to 3.1.1, our own from [MS-SMB2]; the sign-in (NTLMv2) is MatRDP's
+//   MatDatabase    PostgreSQL, MySQL/MariaDB and SQL Server (DatabaseEngine): one contract, an engine per folder – our own code over the core's transport, no
+//                  further packages; MatRDP for NTLM (SQL Server with a Windows account)
 let package = Package(
     name: "MatRemote",
     platforms: [.iOS(.v17), .macOS(.v14)],
@@ -20,6 +22,7 @@ let package = Package(
         .library(name: "MatSSH", targets: ["MatSSH"]),
         .library(name: "MatFiles", targets: ["MatFiles"]),
         .library(name: "MatSMB", targets: ["MatSMB"]),
+        .library(name: "MatDatabase", targets: ["MatDatabase"]),
     ],
     dependencies: [
         // SwiftNIO SSH 0.15.4 with RSA added by MatGate (its MATGATE.md)
@@ -37,6 +40,7 @@ let package = Package(
         .target(name: "MatgateScreen", dependencies: ["MatRemoteCore"]),
         .target(name: "MatFiles", dependencies: ["MatRemoteCore"]),
         .target(name: "MatSMB", dependencies: ["MatFiles", "MatRemoteCore", "MatRDP"]),
+        .target(name: "MatDatabase", dependencies: ["MatRemoteCore", "MatRDP"]),
         .target(name: "MatSSH", dependencies: [
             "MatRemoteCore",
             "MatFiles",
@@ -51,5 +55,6 @@ let package = Package(
         .testTarget(name: "MatSSHTests", dependencies: ["MatSSH"]),
         .testTarget(name: "MatFilesTests", dependencies: ["MatFiles"]),
         .testTarget(name: "MatSMBTests", dependencies: ["MatSMB", "MatRDP"]),
+        .testTarget(name: "MatDatabaseTests", dependencies: ["MatDatabase", "MatRemoteCore"]),
     ]
 )

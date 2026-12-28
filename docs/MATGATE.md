@@ -865,6 +865,116 @@ or password in the address, it would stand in the file. Home takes "https://…"
   the internet (http://example.com, https://self-signed.badssl.com). NTLM and Proxmox's ticket only against that script (`MATGATE_LIVE_PROXMOX`: its port 14885 led to
   a port 8006). Not tried: a real Proxmox, the camera (the simulator has none; a page of the same kind over the website is tested).
 
+### Databases of the device itself (engines)
+
+27.12.2026, the owner wants databases as connections of the device too, as MatGate Desktop has them. This part is the ENGINES only: the package product
+**`MatDatabase`** (`ios/Packages/MatRemote/Sources/MatDatabase`). The library, the form and the view follow; until then the app does not link it. Scope:
+today's browser – look at everything, run SQL, stop it; no editing of rows, no designing of tables. State: the three engines
+stand and are tested against real servers (PostgreSQL 18, MariaDB 11.8, SQL Server 2022).
+
+**The contract** (`DatabaseEngine.swift`; its doc comments are the requirements): `DatabaseEngine` (`connect(host:)`, `security`, `databases`, `objects`,
+`rows`, `query(_:database:id:)`, `cancel(id:)`, `close`), `DatabaseEngines.make(DatabaseTarget)`, `DatabaseHost` (login, certificate, unencrypted – the
+first two are `FileHost`'s), the values `DbDatabases/DbObject/DbResult/DbBatch/DbMessage` (the gateway's names: the app has its own `DatabaseResult` …),
+`DatabaseLimits`, `DatabaseError`. The server's own words are only in `serverMessage`: shown, never logged (they may name values); `message` and
+`description` are ours. A printed `DatabaseTarget` has no password.
+
+**Shared by the engines** (`Shared/`): `DatabaseSession` (the calls and their stopping, the three tries of the sign-in, the certificate question, the
+question about an unencrypted connection – the rules of security stand here once), `Dialect` (Matgate's SQL and quoting), `DbText` (values as
+`DatabaseGateway.Text`), `ResultCollector` (splits a batch into its results and holds the limits), `databaseRace`/`databaseTimed`. An engine has a folder
+of its own (`Postgres/`, `MySQL/`, `SqlServer/`, the same below `Tests/MatDatabaseTests`) and names its types after itself, so the lanes do not meet.
+
+**Own code, no package.** PostgresNIO and MySQLNIO are MIT, but bring NIOSSL (a BoringSSL of its own in the app), swift-crypto and more; our
+certificate question would have to be built a second time on it, and for SQL Server there would still be nothing. What the scope needs of the three protocols is small, and the
+core has the transport: PostgreSQL's and MySQL's request for TLS inside the protocol is just what `StartTLSFramer` does. SQL Server wraps the handshake
+in its own packets – its lane needs a framer of its own (or a small sans-I/O TLS as in `FTPTLS.swift`); NTLM is `MatRDP`'s `NtlmClient`.
+
+**What differs from the gateway on purpose**
+- The certificate is checked for all three (the gateway: SQL Server only), and a server without TLS is asked about: `.data` when the password goes only as
+  a proof, `.password` when it could be read – cleartext, TDS Login7, and MySQL's full authentication with the server's RSA key, which an impostor could
+  have made. A server that was encrypted once is refused without TLS.
+- Dates and times are ISO everywhere. The gateway shows PostgreSQL's `date` and `time` in .NET's invariant short form and an array as its type's name –
+  accidents; here a date is `2026-12-27`, an array the server's text.
+- A phone's limits: 32 MiB of values per batch, 100 messages; NOTICE, PRINT and warnings are kept (the gateway drops them).
+- The whole batch runs also behind a cut result, as with the gateway. The rest of a cut result is read past at worst; an engine that can ask the server for
+  fewer rows without touching the other statements does (PostgreSQL: `Execute` with a row limit).
+
+**Tests**: `scripts/mac-package.sh MatRemote test --filter MatDatabaseTests`; `Shared/FakeDatabaseHost` is the person for all engines.
+
+#### PostgreSQL
+
+Built 27.12.2026, live against PostgreSQL 18.7. Protocol 3.0, a connection per call. What it shares with MySQL is in `TextProtocol/`: `TextEngine` (the calls of
+the contract), `databaseStoppable` (a stop goes to the server, again after a moment, and after eight seconds the connection is closed), `DatabaseReader`.
+
+**Stopped is only what the server says is stopped**: the statement ends with an error of the server's, or the server took the KILL. Else – no second connection for the
+word (`MAX_USER_CONNECTIONS`, `max_connections`), no key from a pooler, an answer that came all the same – the error is `.cancelled` with the reason
+**`.stopUnconfirmed`**: a closed connection alone stops nothing, the statement may be carried out. The app has to say so. The word goes to the address the first
+connection really has, not to the name again.
+
+- **Sign-in**: SCRAM-SHA-256, inside TLS bound to the certificate (`-PLUS`, `tls-server-end-point`), the server's proof demanded; MD5; the password itself (without TLS
+  only after the question `.password`). Not: GSS, SSPI, client certificates, direct TLS (`sslnegotiation=direct`). `28P01` asks for the password again; `28000` (pg_hba,
+  a role that may not log in) is `.denied`: no other password helps.
+- **One statement or several**: the text first goes to `Parse`. One statement: `Execute` for 1001 rows, and the rest runs through on the server with `MOVE` – its
+  functions have their effect and its errors come, but no rows. The price: PostgreSQL runs a statement it is asked only a part of without parallel workers, so a heavy
+  report typed alone takes longer than through the gateway (`EXPLAIN` still shows the workers; with a second statement behind it they work). The engine's own – the count,
+  the catalogue, a page – are asked for whole and run in parallel. Several: `Parse` refuses them before anything ran, and they go through the simple protocol, where all
+  rows are sent and read past. Nothing here takes SQL apart. Both are one transaction: an error takes everything back.
+- **Stop**: CancelRequest over a second connection, encrypted when the first is. The server does not answer it: the statement's own end (`57014`) says that it worked.
+- **Values** are the server's text, except: bool, float and bytea as the gateway, a timestamp at midnight only its date, the offset of a `timestamptz` in full (`+01:00`; the gateway
+  shows UTC without saying so). `interval`, `bit`, `money` and arrays are the server's text (the gateway: a .NET span that knows no months, a bool or a type's name).
+  `DateStyle` is set to ISO when a role has another, and `extra_float_digits` to 3: before PostgreSQL 12 (or by a role's setting) numbers come rounded.
+- **Errors**: message, detail and hint in `serverMessage`; the line counts in the whole text typed. COPY from or to the client is refused.
+
+#### MySQL and MariaDB
+
+Built 27.12.2026, live against MariaDB 11.8.10 only; **a real MySQL 8 or 9 was never tried** (no image on the test host). Its `caching_sha2_password` ran against MariaDB's.
+Protocol 10 with texts, a connection per call.
+
+- **Sign-in**: `mysql_native_password`, `caching_sha2_password` and `sha256_password` (inside TLS the password, without it sealed with the server's RSA key – after the question
+  `.password`, as an impostor's key would do too), `mysql_clear_password` (PAM, LDAP). Not: `client_ed25519` (the system's Ed25519 does not take its keys), `parsec`,
+  `dialog`, GSSAPI, the old passwords before 4.1 – `.signInMethod` names them.
+- The server hangs up ten seconds after the connection began (`connect_timeout`). So a question to the person is answered first, and then the sign-in begins anew.
+- **Stop**: `KILL <id>` over a second connection, not `KILL QUERY`: that one would miss a batch between two of its statements. What was not committed is taken back.
+  The number holds for one server only, and an address may lead to several (HAProxy before a Galera cluster): KILL goes out only where the server's names (`hostname`, `port`,
+  `server_uuid`/`server_uid`) and the row of the process list (number, where the connection comes from) are those of the sign-in; else the next try may find it. A proxy with
+  numbers of its own (ProxySQL): no KILL, the stop stays `.stopUnconfirmed`.
+- **All rows are sent**, also of a result that is cut: MySQL has no way to ask for fewer without changing the statement.
+- **Values** as the gateway: `tinyint(1)` true/false (another number in it stays a number), BIT as a number, TIME as a .NET span (`-34.22:59:59`), binary data and geometry as hex.
+  ZEROFILL keeps its zeros, and a zero date is shown (the gateway fails on it).
+- An UPDATE counts the rows it found, also those that had the value before (as the gateway). Warnings are the last statement's (`SHOW WARNINGS`).
+- **Line** of an error only for the first statement of a batch: the server counts each from its own beginning.
+- `LOAD DATA LOCAL` is not offered; a server that asks for a file nevertheless gets a closed connection.
+
+**Live tests of both**: `MATGATE_LIVE_DB=<host> scripts/mac-package.sh MatRemote test --filter 'LivePostgres|LiveMySQL'` against throwaway servers – PostgreSQL 14840 (TLS, self-signed) and
+14841 (`ssl=off`), MariaDB 14842, 14843 and 14844 (the last two `--skip-ssl`; a `Relay` on the loopback leads one address to both), invented logins in `LiveDatabase.swift` and the tests. The containers need the users `clear_user`, `md5_user`, `umlaut`, `few`,
+`nolog` and `sha2_user`, `locked`, `expired`, `plainless`; MariaDB the plugin `auth_mysql_sha2` with an RSA key.
+
+#### SQL Server
+
+`SqlServer/`, 27.12.2026: TDS 7.4 after MS-TDS (SQL Server 2012 and newer, Azure SQL; the wire of 2005 is still read, but the pages' `OFFSET … FETCH` needs 2012).
+Every call is a connection of its own; `SqlServerConnection` opens it and runs batches, `SqlServerResponse` reads the tokens, `SqlServerType` the values.
+
+- **Encryption**: always asked for as a whole (`ENCRYPT_ON`), never only for the login. TDS 7 packs the TLS handshake into PRELOGIN packets, so `SqlServerTLSStream` runs
+  Secure Transport on bytes we carry ourselves (as `FTPTLS.swift`): **TLS 1.2** – TDS 7 has no 1.3, and a server that has only 1.0 (unpatched 2014 and older) says `.tlsFailed`.
+  One TDS packet per TLS record: SQL Server hangs up on two in one. A server without encryption: `.password` is asked for its own logins, `.data` for Windows'.
+  A server that hangs up on the first readable byte is tried once more with **TDS 8** ("strict": TLS first, ALPN `tds/8.0`) – checked against our own fake only: the 2022
+  container refuses it for lack of "a valid TLS certificate", to Microsoft's sqlcmd too.
+- **Sign-in**: SQL Server's own, or Windows' by **NTLMv2** (`MatRDP`'s `NtlmClient`, SPN `MSSQLSvc/host:port`) when a domain is given or the name is `DOMAIN\user`. No Kerberos, no
+  Entra ID, no channel binding (a server with "Extended Protection: Required" refuses). A thinking person may outlast the server's minute for a login: then it connects once more.
+  `HOST\INSTANCE` without a port asks the SQL Server Browser (UDP 1434) – with a port the instance is only a name, as with SqlClient; Matgate always names a port. A routing token
+  (Azure, listeners) is followed, five times at most, each place with its own certificate.
+- **Values** as the gateway's; beside it: `decimal` in all 38 digits (.NET ends at 28), `geometry`, `geography`, `hierarchyid` as hex. `char`/`varchar` by the collation's code page
+  (`SqlServerCodePage`, held against the server: every upper byte of the one-byte pages, every pair of the East Asian ones – the system's tables lack € there), UTF-8
+  collations by the login's feature. What Windows maps to private use for the user's own characters shows as U+FFFD.
+- **Stopping**: ATTENTION on the same connection, then the answer is read until the server said it stopped (10 s, else the connection is closed); the connection can be used on.
+  A typed batch the server had whole and did not confirm as stopped, or finished before the stop came, is `.stopUnconfirmed`.
+  Stopped while the batch still goes out, its last packet is kept back and the connection closed: the server runs nothing it has only a part of. A connection that breaks
+  behind an error the batch may have gone on after is `.network` with the server's words beside it, not `.statement`.
+- **A batch goes as typed**: `GO` is not split, as in Matgate – the server refuses it or takes it for a column's name. An error of severity 11 and more throws, with all the errors' words; the line
+  only when it is one of what was typed, not of a procedure. Rows behind the limit are read past, not stopped: the statements after them have to run. Only the page of a table
+  sets `TEXTSIZE`, so that the server does not send megabytes for a cell.
+- **Tests**: `FakeSqlServer` (in memory: encryption, NTLM, routing, broken and changed bytes); `LiveSqlServerTests` with `MATGATE_LIVE_MSSQL=host:port` and
+  `MATGATE_LIVE_MSSQL_PASSWORD` against a throwaway server (it makes a database and logins).
+
 ## 18. Desk (remote support by Desk-ID)
 
 20.12.2026, the owner: "Mach auch dass man von Mobile Desk verwenden kann. MatGate Mobile und MatGate Desktop sollten die gleichen Funktionen abdecken."
