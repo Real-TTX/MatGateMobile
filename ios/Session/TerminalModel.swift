@@ -44,6 +44,8 @@ struct TerminalRequest: Equatable, Sendable {
     struct OnMatgate: Equatable, Sendable {
         var server: URL
         var connection: String
+        /// A terminal of an agent: which one.
+        var plugin: String?
         var token: String
         /// The shell's id on Matgate, one per terminal of this device: the same one gets a kept shell back.
         var session: String
@@ -53,14 +55,16 @@ struct TerminalRequest: Equatable, Sendable {
 
     var target: SSHTerminal.Target
     var demo = false
+    /// The demo asks for a host key, as a server of one's own.
+    var asks = true
     var matgate: OnMatgate?
 }
 
 enum TerminalBackends {
     static func make(_ request: TerminalRequest) -> TerminalBackend {
-        if request.demo { return DemoTerminal() }
+        if request.demo { return DemoTerminal(asks: request.asks) }
         if let on = request.matgate {
-            return MatgateTerminal(server: on.server, connection: on.connection, token: on.token, session: on.session, columns: on.columns,
+            return MatgateTerminal(server: on.server, connection: on.connection, plugin: on.plugin, token: on.token, session: on.session, columns: on.columns,
                                    rows: on.rows)
         }
         return SSHTerminal(target: request.target)
@@ -331,7 +335,7 @@ final class TerminalModel: Identifiable {
 
     private func makeRequest() async throws -> TerminalRequest {
         if context.isDemo(target) {
-            return TerminalRequest(target: SSHTerminal.Target(host: "demo"), demo: true)
+            return TerminalRequest(target: SSHTerminal.Target(host: "demo"), demo: true, asks: target.agent == nil)
         }
         if target.kind == .matgate {
             guard let account = target.matgateAccountID, let connection = target.matgateConnectionID else {
@@ -342,7 +346,8 @@ final class TerminalModel: Identifiable {
             }
             let size = terminalView.getTerminal()
             return TerminalRequest(target: SSHTerminal.Target(host: ""),
-                                   matgate: .init(server: signIn.server, connection: connection.uuidString.lowercased(), token: signIn.token,
+                                   matgate: .init(server: signIn.server, connection: connection.uuidString.lowercased(), plugin: target.agent?.service.service,
+                                                  token: signIn.token,
                                                   session: matgateSession, columns: size.cols, rows: size.rows))
         }
         guard target.kind == .local, let id = target.connectionID, let connection = context.connection(id) else {

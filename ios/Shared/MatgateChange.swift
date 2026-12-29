@@ -82,8 +82,11 @@ extension RemoteProtocol {
     /// The name in Matgate's app API ("rdp", "website", "mssql", …), as `init(matgateName:)` reads it.
     var matgateName: String { isWebsite ? "website" : name.lowercased() }
 
-    /// VNC signs in with a password alone.
-    var hasUser: Bool { self != .vnc }
+    /// VNC signs in with a password alone, an agent with what its Matgate knows.
+    var hasUser: Bool { self != .vnc && !isAgent }
+
+    /// There is a sign-in to change.
+    var hasLogin: Bool { !isAgent }
 
     /// Matgate signs in to SQL Server with the server's own logins only.
     var hasDomainOnMatgate: Bool { hasDomain && !isDatabase }

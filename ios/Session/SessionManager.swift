@@ -51,7 +51,7 @@ final class SessionManager {
     /// window it was opened from.
     @discardableResult
     func open(_ target: SessionTarget, present: Bool = true) -> String {
-        if target.protocolKind.isTerminal {
+        if target.isTerminal {
             openTerminal(target)
         } else if models[target.id] == nil, let context {
             let model = SessionModel(target: target, context: context)
@@ -74,6 +74,11 @@ final class SessionManager {
 
     func session(_ id: String) -> Session? {
         sessions.first { $0.id == id }
+    }
+
+    /// The session of a connection that is open: the one with its id, else a terminal of that agent.
+    func running(_ entry: String) -> Session? {
+        session(entry) ?? sessions.last { $0.target.entryID == entry }
     }
 
     /// The model of a session (its picture, state and input).

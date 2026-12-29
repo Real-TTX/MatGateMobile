@@ -104,6 +104,24 @@ public struct BackendCapabilities: OptionSet, Sendable, Hashable {
     public static let clipboardPictures = BackendCapabilities(rawValue: 128)
 }
 
+/// The monitors of a computer that shows one of them at a time (the agent of MatGate), and the one shown now.
+public struct ScreenMonitors: Sendable, Equatable {
+    public struct Monitor: Sendable, Equatable, Identifiable {
+        public var index: Int, width: Int, height: Int
+        public var id: Int { index }
+        public init(index: Int, width: Int, height: Int) { self.index = index; self.width = width; self.height = height }
+    }
+
+    /// `shown` and `ScreenBackend.showMonitor`: all of them in one picture (Matgate `ScreenFrames.AllMonitors`).
+    public static let all = -2
+
+    public var list: [Monitor]
+    public var shown: Int
+    /// The computer can show all of them in one picture.
+    public var offersAll: Bool
+    public init(list: [Monitor] = [], shown: Int = 0, offersAll: Bool = false) { self.list = list; self.shown = shown; self.offersAll = offersAll }
+}
+
 public struct SessionStats: Sendable, Equatable {
     public var fps: Double
     public var kbps: Double
@@ -141,6 +159,8 @@ public enum BackendEvent: Sendable, Equatable {
     /// A state worth a line in the view ("clipfailed", "nosound", …) with an optional message.
     case status(String, message: String?)
     case stats(SessionStats)
+    /// The computer's monitors, or another one of them is shown.
+    case monitors(ScreenMonitors)
     /// Sound: interleaved 16-bit little-endian samples.
     case audio(pcm: [UInt8], rate: Int, channels: Int)
     case log(String)
@@ -231,6 +251,8 @@ public protocol ScreenBackend: AnyObject, Sendable {
     /// Asks for the whole picture again (after the app comes back).
     func requestFullUpdate()
     func setQuality(_ quality: Quality)
+    /// Shows another monitor of the computer (`ScreenMonitors`), or all of them.
+    func showMonitor(_ index: Int)
     /// The bytes and the round trip of the connection, for the numbers in the picture.
     func traffic() async -> Traffic?
     /// Ends the session; `run` returns `.userClosed`.
@@ -240,6 +262,7 @@ public protocol ScreenBackend: AnyObject, Sendable {
 public extension ScreenBackend {
     func requestFullUpdate() {}
     func setQuality(_ quality: Quality) {}
+    func showMonitor(_ index: Int) {}
     func setClipboard(files: [ClipboardFile], paste: Bool) {}
     func setClipboard(picture: ClipboardPicture, paste: Bool) {}
     func fetchFile(_ file: RemoteClipFile, to url: URL) async throws { throw ScreenError.fileGone }

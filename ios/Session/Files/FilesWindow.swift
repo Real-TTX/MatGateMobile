@@ -62,6 +62,7 @@ private struct FilesCover: ViewModifier {
             .fullScreenCover(item: Binding(get: { files.model }, set: { if $0 == nil { files.close() } })) { model in
                 FileBrowserView(model: model) { files.close() }
                     .environment(app)
+                    .environment(files)
             }
             #if DEBUG
             .task { DemoFiles.openAtStart(app, files) }

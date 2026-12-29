@@ -30,6 +30,8 @@ struct BackendRequest: Sendable, Equatable {
     var server: URL?
     var connection = ""
     var token = ""
+    /// The screen of a computer with an agent.
+    var agent: AgentOptions?
     /// A desk session: the computer's nine digits, the mode wished for and whether the server knows modes ("viewmode").
     var deskId = ""
     var deskMode = "control"
@@ -57,6 +59,10 @@ enum SessionBackends {
             return VncBackend(target: VncBackend.Target(host: request.host, port: request.port > 0 ? request.port : 5900,
                                                         userName: request.userName, password: request.password))
         case .matgate:
+            if let agent = request.agent {
+                return MatgateScreenBackend(server: request.server ?? URL(string: "https://invalid")!, agent: request.connection, token: request.token,
+                                            quality: request.quality, options: agent)
+            }
             return MatgateScreenBackend(server: request.server ?? URL(string: "https://invalid")!, connection: request.connection, token: request.token,
                                         quality: request.quality, resolution: request.resolution, fit: request.size)
         case .desk:
@@ -64,7 +70,7 @@ enum SessionBackends {
                                         options: DeskOptions(wantedMode: request.deskMode, modeAware: request.deskModeAware), fit: request.size)
         case .demo:
             #if DEBUG
-            return DemoBackend(size: request.size, copies: DebugHooks.demoCopies())
+            return DemoBackend(size: request.size, copies: DebugHooks.demoCopies(), monitors: request.agent != nil)
             #else
             return DemoBackend(size: request.size)
             #endif

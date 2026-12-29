@@ -271,7 +271,7 @@ struct SessionCard: View {
     private var place: String {
         if let id = session.target.deskId { return "Desk · " + DeskAPI.formatId(id) }
         let address = session.target.quick == true ? session.target.connectionID.flatMap(model.connection)?.address ?? ""
-            : model.tree.allConnections.first { $0.entry.id == session.id }?.entry.address ?? ""
+            : model.tree.allConnections.first { $0.entry.id == session.target.entryID }?.entry.address ?? ""
         return [session.target.protocolKind.label, address].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }

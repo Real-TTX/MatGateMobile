@@ -47,6 +47,7 @@ enum ConnectionEntry: Identifiable, Hashable, Sendable {
     /// its files from 0.102.0 on (`hasFiles`; › 19).
     var isSupported: Bool {
         if case .matgate(_, let item) = self {
+            if protocolKind.isAgent { return true }
             if protocolKind.isTerminal { return item.opensTerminal }
             if protocolKind.isFiles { return item.opensFiles }
             if protocolKind.isWebsite || protocolKind.isDatabase { return opensInApp }
@@ -76,6 +77,8 @@ enum ConnectionEntry: Identifiable, Hashable, Sendable {
         switch self {
         case .local(let connection): return connection.address
         case .matgate(_, let item):
+            // an agent that connects to its Matgate by itself has no address
+            if item.host.isEmpty { return "" }
             return RemoteConnection.address(item.host, item.port, item.protocolKind ?? .other(item.protocolName))
         }
     }
