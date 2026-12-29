@@ -19,7 +19,7 @@ packages:
   # MatKit by its tag (github.com/Real-TTX/MatKit); MATKIT_LOCAL=1 (scripts/build.sh) adds the checkout ../../MatKit as a local package, which overrides it
   MatKit:
     url: https://github.com/Real-TTX/MatKit
-    from: 0.2.0
+    from: 0.3.3
   # MatGate's engines (RDP, VNC, SSH, a session on Matgate): Swift ports of Matgate's Mat.Remote, tested on the Mac with swift test (scripts/mac-package.sh)
   MatRemote:
     path: Packages/MatRemote
