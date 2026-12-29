@@ -74,6 +74,11 @@ final class IPadScreenshotTests: IPadScreenshotCase {
             XCUIDevice.shared.orientation = .portrait
             sleep(2)
             XCTAssertNotEqual(terminal.value as? String ?? "", across, "upright: another size")
+            // with a hardware keyboard too, which leaves only the row of keys: the terminal ends where that begins
+            let keys = item(app, "keyBar")
+            let below = keys.exists ? keys.frame.minY : app.windows.firstMatch.frame.maxY
+            print("TERMINAL \(look) upright: \(terminal.frame), keys \(keys.exists ? keys.frame : .zero), keyboard \(app.keyboards.firstMatch.exists), \((terminal.value as? String ?? "").prefix(60))")
+            XCTAssertEqual(terminal.frame.maxY, below, accuracy: 30, "upright: the terminal reaches the row of keys")
             shot(app, "ipad-41-terminal-upright-\(look)")
             app.terminate()
         }

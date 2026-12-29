@@ -82,6 +82,7 @@ struct LibrarySplitView: View {
                         }
                     }
             }
+            .environment(\.isSheet, true)
             .environment(model)
             .environment(editor)
         }

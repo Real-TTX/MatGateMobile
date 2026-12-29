@@ -139,6 +139,7 @@ struct SettingsView: View {
         }
         .gatePage()
         .navigationTitle("Settings")
+        .settingsPage()
     }
 
     static var version: String {
@@ -153,11 +154,13 @@ struct SettingsView: View {
 struct KnownHostsView: View {
     @Environment(AppModel.self) private var model
     @State private var entries: [(key: String, entry: KnownHosts.Entry)] = []
+    /// Encrypted once, without a certificate trusted here (`KnownHosts.encryptedOnly`).
+    @State private var encrypted: [String] = []
     @State private var askAll = false
 
     var body: some View {
         Group {
-            if entries.isEmpty {
+            if entries.isEmpty && encrypted.isEmpty {
                 ContentUnavailableView {
                     Label("No trusted certificates yet", systemImage: "checkmark.shield")
                 } description: {
@@ -165,57 +168,78 @@ struct KnownHostsView: View {
                 }
             } else {
                 List {
-                    Section {
-                        ForEach(entries, id: \.key) { item in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: item.key)
-                                    .font(.headline)
-                                if !item.entry.subject.isEmpty {
-                                    Text(verbatim: item.entry.subject)
-                                        .font(.footnote)
+                    if !entries.isEmpty {
+                        Section {
+                            ForEach(entries, id: \.key) { item in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(verbatim: item.key)
+                                        .font(.headline)
+                                    if !item.entry.subject.isEmpty {
+                                        Text(verbatim: item.entry.subject)
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Text(verbatim: KnownHosts.display(key: item.key, sha256: item.entry.sha256))
+                                        .font(.caption2.monospaced())
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                    Text("Trusted \(item.entry.trustedAt.formatted(date: .abbreviated, time: .shortened))")
+                                        .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
-                                Text(verbatim: KnownHosts.display(key: item.key, sha256: item.entry.sha256))
-                                    .font(.caption2.monospaced())
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                                Text("Trusted \(item.entry.trustedAt.formatted(date: .abbreviated, time: .shortened))")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                .swipeActions { forget(item.key) }
                             }
-                            .swipeActions {
-                                Button {
-                                    model.knownHosts.forget(item.key)
-                                    reload()
-                                } label: {
-                                    Label("Forget", systemImage: "trash")
-                                }
-                                .tint(.red)
-                            }
+                        } footer: {
+                            Text("A forgotten certificate is shown and asked for again at the next connection.")
                         }
-                    } footer: {
-                        Text("A forgotten certificate is shown and asked for again at the next connection.")
+                    }
+                    if !encrypted.isEmpty {
+                        Section {
+                            ForEach(encrypted, id: \.self) { key in
+                                Text(verbatim: key)
+                                    .accessibilityIdentifier("encryptedHost")
+                                    .swipeActions { forget(key) }
+                            }
+                        } header: {
+                            Text("Encrypted servers")
+                        } footer: {
+                            Text("MatGate warns you when one of them is no longer encrypted.")
+                        }
                     }
                 }
             }
         }
+        .gatePage()
         .navigationTitle("Certificates")
+        .settingsPage()
         .toolbar {
-            if !entries.isEmpty {
+            if !entries.isEmpty || !encrypted.isEmpty {
                 Button("Forget all") { askAll = true }
             }
         }
-        .confirmationDialog(Text("Forget every trusted certificate?"), isPresented: $askAll, titleVisibility: .visible) {
+        .alert(Text("Forget every trusted certificate?"), isPresented: $askAll) {
             Button("Forget all", role: .destructive) {
                 model.knownHosts.forgetAll()
                 reload()
             }
+            Button("Cancel", role: .cancel) {}
         }
         .onAppear(perform: reload)
     }
 
+    private func forget(_ key: String) -> some View {
+        Button {
+            model.knownHosts.forget(key)
+            reload()
+        } label: {
+            Label("Forget", systemImage: "trash")
+        }
+        .tint(.red)
+    }
+
     private func reload() {
         entries = model.knownHosts.all()
+        encrypted = model.knownHosts.encryptedOnly()
     }
 }
 
@@ -225,7 +249,7 @@ struct LicencesView: View {
         Form {
             Section {
                 Text("The engines of MatGate (RDP and VNC) are Swift ports of Mat.Remote, the engine of the MatGate server (MIT licence, same maker). VNC's DES is the MatGate server's VncDes, written from the standard (FIPS 46-3).")
-                Text("TLS, the network and the cryptography of the sign-ins are those of iOS. The terminal (SSH) uses SwiftNIO SSH (Apache 2.0, its cryptography is CryptoKit of iOS) and SwiftTerm (MIT).")
+                Text("TLS, the network and the cryptography of the sign-ins are those of iOS. The terminal (SSH) uses SwiftNIO SSH (Apache 2.0, with RSA keys added by MatGate; its cryptography is that of iOS) and SwiftTerm (MIT).")
             } header: {
                 Text("MatGate")
             }
@@ -259,5 +283,6 @@ struct LicencesView: View {
         }
         .gatePage()
         .navigationTitle("Licences")
+        .settingsPage()
     }
 }

@@ -232,7 +232,8 @@ struct SessionCard: View {
                 }
                 .padding(.leading, 10)
                 .padding(.trailing, 42)
-                .frame(height: 52)
+                .padding(.vertical, 4)
+                .frame(minHeight: 52) // large letters need more
                 SessionPicture(manager: manager, session: session)
                     .aspectRatio(16 / 10, contentMode: .fit)
             }

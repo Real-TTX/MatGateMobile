@@ -426,7 +426,7 @@ struct ScopeView: View {
         .gatePage()
         .navigationTitle(Text(verbatim: title(tree)))
         .pageTitle()
-        .searchable(text: $search, prompt: Text("Name, address, user"))
+        .listSearch(text: $search, prompt: "Name, address, user")
         .refreshable { await model.refreshAll(force: true) }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -699,7 +699,7 @@ struct ConnectionNote: View {
                 entry.whyNot
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            } else if entry.opensInApp || entry.opensFiles && entry.local == nil {
+            } else if entry.local == nil && (entry.opensInApp || entry.opensFiles) {
                 if entry.isWatchOnly && !entry.protocolKind.isWebsite {
                     Text("Read only")
                         .font(.caption)

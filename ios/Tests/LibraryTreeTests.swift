@@ -75,8 +75,9 @@ final class LibraryTreeTests: XCTestCase {
             XCTAssertEqual(entries.map(\.address), ["h", "h", "h", "https://h/dav", "h"])
         }
         var own = RemoteConnection()
-        own.protocolKind = .other("Web")
-        XCTAssertFalse(ConnectionEntry.local(own).needsNewerMatgate, "an own website: MatGate has nothing for it yet")
+        own.protocolKind = .other("Neu")
+        XCTAssertFalse(ConnectionEntry.local(own).needsNewerMatgate, "a kind of a newer Desktop: MatGate has nothing for it yet")
+        XCTAssertFalse(ConnectionEntry.local(own).isSupported)
     }
 
     func testTheOwnLibraryFoldersFirstThenConnectionsByName() {

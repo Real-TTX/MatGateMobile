@@ -90,6 +90,8 @@ final class FileFormTests: XCTestCase {
             for _ in 0..<4 where !(encryption.exists && encryption.isHittable) { app.swipeUp(velocity: .slow) }
             encryption.tap()
             app.buttons["Aus"].firstMatch.tap()
+            // (below the switch, which may stand at the end of the sheet)
+            if !item("unencryptedHint").waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
             XCTAssertTrue(item("unencryptedHint").waitForExistence(timeout: 5))
             XCTAssertFalse(item("ignoreCertificate").exists, "no TLS, no certificate")
             shot("ftp-\(appearance)")

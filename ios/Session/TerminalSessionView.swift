@@ -111,8 +111,7 @@ struct TerminalScreen: View {
                 barCard
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets = $0 }
+        .modifier(SessionPage(insets: $insets))
         .background(SwiftUI.Color(BarStyle.surface))
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
@@ -260,11 +259,8 @@ struct TerminalScreen: View {
     /// The terminal with what lies over it (connecting, the end).
     private var screen: some View {
         ZStack {
-            SwiftUI.Color(white: 0.06)
-            if model.owner == token {
-                TerminalCanvas(model: model)
-                    .padding(.horizontal, 4)
-            } else if model.owner != nil {
+            SwiftUI.Color.clear
+            if model.owner != token, model.owner != nil {
                 VStack(spacing: 14) {
                     Image(systemName: "macwindow.on.rectangle")
                         .font(.system(size: 44, weight: .light))
@@ -280,7 +276,17 @@ struct TerminalScreen: View {
             }
             overlay
         }
-        .clipped()
+        .background {
+            // the terminal ends at the keyboard by itself (`TerminalContainer`)
+            ZStack {
+                SwiftUI.Color(white: 0.06)
+                if model.owner == token {
+                    TerminalCanvas(model: model)
+                        .padding(.horizontal, 4)
+                }
+            }
+            .ignoresSafeArea(.keyboard, edges: .bottom)
+        }
     }
 
     @ViewBuilder
@@ -318,6 +324,7 @@ struct TerminalScreen: View {
                     Button("Close") { manager.close(model.id) }
                         .buttonStyle(.bordered)
                 }
+                .lineLimit(1)
                 .padding(14)
                 .background(SwiftUI.Color(BarStyle.surface), in: RoundedRectangle(cornerRadius: BarStyle.radius, style: .continuous))
                 .padding(12)
@@ -382,9 +389,9 @@ struct SessionTabStrip: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        // the finger gets 44 points, the tab stays as high and as wide as it was
+                        // the finger gets 44 points, the tab stays as high as it was; nothing of it over the name, a tap on its last letter closed the session
                         .padding(.vertical, -12)
-                        .padding(.leading, -12)
+                        .padding(.leading, -6)
                         .padding(.trailing, -14)
                         .accessibilityLabel(Text("Disconnect"))
                         .accessibilityIdentifier("closeTab")
@@ -444,11 +451,18 @@ final class TerminalContainer: UIView {
         backgroundColor = UIColor(white: 0.06, alpha: 1)
         accessibilityIdentifier = "terminalScreen"
         isAccessibilityElement = false
+        clipsToBounds = true
         let terminal = model.terminalView
         terminal.removeFromSuperview()
-        terminal.frame = bounds
-        terminal.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        terminal.translatesAutoresizingMaskIntoConstraints = false
         addSubview(terminal)
+        // Down to the keyboard or to the row of keys alone, as UIKit knows them. SwiftUI keeps the height of before when only the row is there and the device is
+        // turned: a quarter of an iPad stayed empty, on a phone the last lines were behind the keys (28.12.2026).
+        keyboardLayoutGuide.usesBottomSafeArea = false
+        NSLayoutConstraint.activate([
+            terminal.topAnchor.constraint(equalTo: topAnchor), terminal.leadingAnchor.constraint(equalTo: leadingAnchor),
+            terminal.trailingAnchor.constraint(equalTo: trailingAnchor), terminal.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor),
+        ])
         let bar = TerminalKeyBarView(terminal: terminal, model: model)
         terminal.inputAccessoryView = bar
         keyBar = bar
@@ -792,9 +806,11 @@ struct PassphraseSheet: View {
                     Text("In the keychain of this device; it never leaves it.")
                 }
             }
-            .navigationTitle("Unlock key")
+            .navigationTitle("Key")
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .toolbar {
+                FittingTitle(title: Text("Key"))
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { answer(nil) }
                         .accessibilityIdentifier("passphraseCancel")
@@ -876,6 +892,7 @@ struct HostKeySheet: View {
                             .frame(maxWidth: .infinity)
                             .fontWeight(.semibold)
                     }
+                    .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                     .accessibilityIdentifier("certificateCancel")
                     if changed {
                         Button(role: .destructive) {
@@ -884,6 +901,7 @@ struct HostKeySheet: View {
                             Text("Trust the new host key")
                                 .frame(maxWidth: .infinity)
                         }
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                         .accessibilityIdentifier("certificateTrustNew")
                     } else {
                         Button {
@@ -892,6 +910,7 @@ struct HostKeySheet: View {
                             Text("Trust")
                                 .frame(maxWidth: .infinity)
                         }
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                         .accessibilityIdentifier("certificateTrust")
                         Button {
                             answer(.once)
@@ -899,14 +918,17 @@ struct HostKeySheet: View {
                             Text("Only this time")
                                 .frame(maxWidth: .infinity)
                         }
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                         .accessibilityIdentifier("certificateOnce")
                     }
                 }
             }
             .navigationTitle(changed ? Text("Warning") : Text("Host key"))
             .navigationBarTitleDisplayMode(.inline)
+            .solidBar()
             .gatePage()
         }
+        .questionSheet()
         .interactiveDismissDisabled(changed)
         .tint(changed ? .red : MatTheme.gateText)
     }

@@ -79,7 +79,10 @@ struct MatgateRefusal: LocalizedError, Equatable {
 }
 
 extension RemoteProtocol {
-    static let databases: [RemoteProtocol] = [.other("MsSql"), .other("MySql"), .other("Postgres")]
+    static let sqlServer = RemoteProtocol.other("MsSql")
+    static let mySQL = RemoteProtocol.other("MySql")
+    static let postgres = RemoteProtocol.other("Postgres")
+    static let databases: [RemoteProtocol] = [.sqlServer, .mySQL, .postgres]
     static let website = RemoteProtocol.other("Web")
 
     /// The name in Matgate's app API ("rdp", "website", "mssql", …), as `init(matgateName:)` reads it.
@@ -88,7 +91,10 @@ extension RemoteProtocol {
     /// VNC signs in with a password alone.
     var hasUser: Bool { self != .vnc }
 
-    /// Matgate looks at a certificate, or is told not to.
+    /// Matgate signs in to SQL Server with the server's own logins only.
+    var hasDomainOnMatgate: Bool { hasDomain && !isDatabase }
+
+    /// It has a certificate that is looked at, or not.
     var hasCertificate: Bool { self == .rdp || self == .webdav || isWebsite || isDatabase }
 }
 
@@ -202,7 +208,7 @@ struct MatgateDraft: Equatable, Sendable {
         // the sign-in, unless it comes from stored credentials
         guard item?.credentialName.isEmpty ?? true else { return change }
         change.userName = text(\.userName, where: kind.hasUser)
-        change.domain = text(\.domain, where: kind.hasDomain)
+        change.domain = text(\.domain, where: kind.hasDomainOnMatgate)
         guard login else { return change }
         if !password.isEmpty {
             change.password = password

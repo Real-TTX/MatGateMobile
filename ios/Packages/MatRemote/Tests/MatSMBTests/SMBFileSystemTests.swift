@@ -310,7 +310,7 @@ final class SMBFileSystemTests: XCTestCase {
         await assertFails(.unsupported) { _ = try await self.connected() }
     }
 
-    /// The library gets the address that answered, not the name; for "localhost" that is an IPv6 one.
+    /// The path of the share has the address that answered, not the name; for "localhost" that is an IPv6 one.
     func testANameInsteadOfAnAddress() async throws {
         let files = SMBFileSystem(target: FileTarget(kind: .smb, host: "localhost", port: port, userName: "demo", password: "x", rootPath: "Data"))
         open.append(files)
@@ -753,7 +753,7 @@ final class SMBFileSystemTests: XCTestCase {
         await reason(.isFolder) { try await files.upload(source, to: "/Data/Büro", overwrite: true) { _ in } }
         await reason(.isFolder) { try await files.download("/Data/Büro", to: self.folder.appendingPathComponent("x")) { _ in } }
         await reason(.localFile) { try await files.upload(self.folder.appendingPathComponent("fehlt"), to: "/Data/x", overwrite: true) { _ in } }
-        for (kind, expected) in [(FakeSMBServer.Kind.smb1Answer, FileError.Reason.onlySMB1), (.smb3Only, .needsSMB3), (.web, .noFileServer)] {
+        for (kind, expected) in [(FakeSMBServer.Kind.smb1Answer, FileError.Reason.onlySMB1), (.smb3Only, .noCommonSMB), (.web, .noFileServer)] {
             server.kind = kind
             await reason(expected) { _ = try await self.connected() }
         }

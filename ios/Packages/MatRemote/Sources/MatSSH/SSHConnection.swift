@@ -15,6 +15,8 @@ struct SSHLogin: Sendable, Equatable {
     /// The text of the key file, if any, and its stored passphrase.
     var privateKey: String?
     var passphrase: String?
+    /// The host key the server is known by, asked for first: its algorithm or that one's name (`SSHHostKey`).
+    var knownHostKey: String?
 }
 
 /// An SSH connection with one session channel – what the terminal (a shell) and SFTP (a subsystem) share: TCP over Network.framework, the host key
@@ -32,6 +34,7 @@ final class SSHConnection: @unchecked Sendable {
     private var _failure: String?
     private var _signedInAs = ""
     private var _password = ""
+    private var _hostKey: String?
 
     init(login: SSHLogin) {
         self.login = login
@@ -44,6 +47,8 @@ final class SSHConnection: @unchecked Sendable {
     /// The user name the server accepted, and the password tried last, once connected.
     var signedInAs: String { lock.withLock { _signedInAs } }
     var password: String { lock.withLock { _password } }
+    /// The algorithm of the host key the server showed, once connected.
+    var hostKey: String? { lock.withLock { _hostKey } }
     /// The session channel, once open.
     var session: Channel? { lock.withLock { _session } }
     var closedByUser: Bool { lock.withLock { _closedByUser } }
@@ -69,7 +74,9 @@ final class SSHConnection: @unchecked Sendable {
                     }
                     if stopped { throw ScreenError(.cancelled, "The session was closed.") }
                     auth.connection = channel
-                    let ssh = NIOSSHHandler(role: .client(.init(userAuthDelegate: auth, serverAuthDelegate: hostKeys)),
+                    var configuration = SSHClientConfiguration(userAuthDelegate: auth, serverAuthDelegate: hostKeys)
+                    configuration.knownHostKeyType = self.login.knownHostKey.map(SSHHostKey.algorithm(named:))
+                    let ssh = NIOSSHHandler(role: .client(configuration),
                                             allocator: channel.allocator, inboundChildChannelInitializer: nil)
                     try channel.pipeline.syncOperations.addHandlers([ssh, ConnectionWatch(connection: self)])
                 }
@@ -106,6 +113,7 @@ final class SSHConnection: @unchecked Sendable {
             lock.withLock {
                 _signedInAs = auth.userName
                 _password = auth.lastPassword
+                _hostKey = hostKeys.algorithm
             }
         } catch {
             channel.close(promise: nil)
@@ -219,6 +227,9 @@ final class SSHConnection: @unchecked Sendable {
             if case ChannelError.connectTimeout = error { return "\(host):\(port) did not answer." }
             return "\(host):\(port) could not be reached."
         }
+        // the host key: a key of the person was looked at before (`SSHPrivateKey`)
+        if case NIOSSHRSAKeyError.size(let bits) = error { return "The server's RSA key has \(bits) bits; 2048 to 8192 are supported." }
+        if error is NIOSSHRSAKeyError { return "The server's RSA key is damaged." }
         if let ssh = error as? NIOSSHError {
             return "SSH: \(ssh)"
         }
@@ -235,6 +246,7 @@ final class HostKeyCheck: NIOSSHClientServerAuthenticationDelegate, @unchecked S
     private let port: Int
     private let lock = NSLock()
     private var _rejected = false
+    private var _algorithm: String?
 
     init(host: SSHHost, address: String, port: Int) {
         self.host = host
@@ -243,10 +255,13 @@ final class HostKeyCheck: NIOSSHClientServerAuthenticationDelegate, @unchecked S
     }
 
     var rejected: Bool { lock.withLock { _rejected } }
+    /// The algorithm of the key shown.
+    var algorithm: String? { lock.withLock { _algorithm } }
 
     func validateHostKey(hostKey: NIOSSHPublicKey, validationCompletePromise: EventLoopPromise<Void>) {
         let info = SSHHostKey(host: address, port: port, key: hostKey)
         let host = self.host
+        lock.withLock { _algorithm = info.algorithm }
         Task {
             let decision = await host?.trust(info) ?? .reject
             if decision == .reject {
@@ -384,7 +399,7 @@ final class SignIn: NIOSSHClientUserAuthenticationDelegate, @unchecked Sendable 
             } catch SSHPrivateKey.ParseError.wrongPassphrase {
                 failed = true
             } catch {
-                // a key that cannot be used (RSA, damaged): the password may still do
+                // a key that cannot be used (DSA, too short, damaged): the password may still do
                 lock.withLock { if _refusal == nil { _refusal = SSHTerminal.keyProblem(error) } }
                 return nil
             }

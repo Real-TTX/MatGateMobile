@@ -2,10 +2,11 @@ import MatKit
 import SwiftUI
 
 /// The kind of a connection in a form: a row with the sign of the one chosen; its menu has all of them in the two groups of Matgate's form ("Fernzugriff",
-/// "Dateien"), each with its coloured sign. Seven do not fit a segmented control. A server has databases and websites as well.
+/// "Dateien"), the databases and a website, each with its coloured sign. So many do not fit a segmented control.
 struct ProtocolPicker: View {
     @Binding var selection: RemoteProtocol
-    var onServer = false
+    /// Not for an address that is opened without being kept: Matgate's own page has none there either.
+    var hasDatabases = true
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -13,10 +14,10 @@ struct ProtocolPicker: View {
         Menu {
             Section("Remote access") { choices(RemoteProtocol.remoteAccess) }
             Section("Files") { choices(RemoteProtocol.files) }
-            if onServer {
+            if hasDatabases {
                 Section("Databases") { choices(RemoteProtocol.databases) }
-                Section { choices([.website]) }
             }
+            Section { choices([.website]) }
         } label: {
             HStack(spacing: 8) {
                 Text("Protocol")

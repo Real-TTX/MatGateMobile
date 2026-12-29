@@ -69,12 +69,15 @@ struct FilesContext {
     }
 }
 
-/// The screen stays on and iOS gives time in the background while files are on their way.
+/// The screen stays on and iOS gives time in the background while files are on their way, or a database is asked.
 @MainActor
 final class FilesActivity {
     private static var running = 0
+    private let name: String
     private var on = false
     private var task: UIBackgroundTaskIdentifier = .invalid
+
+    init(name: String = "MatGate files") { self.name = name }
 
     func set(_ on: Bool, _ expired: @escaping @MainActor () -> Void) {
         guard on != self.on else { return }
@@ -82,7 +85,7 @@ final class FilesActivity {
         Self.running += on ? 1 : -1
         UIApplication.shared.isIdleTimerDisabled = Self.running > 0
         if on {
-            task = UIApplication.shared.beginBackgroundTask(withName: "MatGate files") { [weak self] in
+            task = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
                 MainActor.assumeIsolated {
                     expired()
                     // off, so what starts when the app is back asks for time anew

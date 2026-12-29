@@ -2,7 +2,6 @@ import Foundation
 import MatFiles
 import MatRemoteCore
 import Network
-import SMBClient
 
 /// The connection to the server is gone (or the server forgot the session): the call may go once more over a new one.
 struct SMBLost: Error {
@@ -18,6 +17,11 @@ struct SMBRefused: Error {
 
 enum SMBStatus {
     static let success: UInt32 = 0
+    static let pending: UInt32 = 0x0000_0103
+    static let bufferOverflow: UInt32 = 0x8000_0005
+    static let noMoreFiles: UInt32 = 0x8000_0006
+    static let endOfFile: UInt32 = 0xC000_0011
+    static let moreProcessing: UInt32 = 0xC000_0016
     static let stoppedOnSymlink: UInt32 = 0x8000_002D
     static let noSuchFile: UInt32 = 0xC000_000F
     static let accessDenied: UInt32 = 0xC000_0022
@@ -90,15 +94,15 @@ enum SMBStatus {
         return "0x" + String(repeating: "0", count: 8 - digits.count) + digits
     }
 
-    /// What the library, the network or this module threw: `FileError`, `SMBLost`, `SMBRefused` or `CancellationError`.
+    /// What the network or this module threw: `FileError`, `SMBLost`, `SMBRefused` or `CancellationError`.
     static func read(_ error: Error) -> Error {
         switch error {
         case is FileError, is SMBLost, is SMBRefused, is CancellationError:
             return error
-        case let error as ErrorResponse:
-            let problem = Self.error(error.header.status)
-            return lost.contains(error.header.status) ? SMBLost(error: problem) : problem
-        case is ConnectionError, is StreamClosed:
+        case let error as SMBFailure:
+            let problem = Self.error(error.status)
+            return lost.contains(error.status) ? SMBLost(error: problem) : problem
+        case is StreamClosed:
             return SMBLost(error: FileError(.network, "The connection to the server broke off."))
         case let error as NWError:
             return SMBLost(error: FileError(.network, "The connection to the server broke off: \(error.localizedDescription)"))

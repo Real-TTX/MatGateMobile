@@ -1,9 +1,8 @@
 import Foundation
 import MatFiles
 
-/// The shares of a server: NetrShareEnum of its service "srvsvc" ([MS-SRVS] 3.1.4.8) by DCE/RPC over the pipe of that name. Our own beside the library's
-/// `listShares`, which reads the first piece of an answer only: a server sends pieces of about 4 KB, and with some dozens of shares the library read
-/// behind the end and took the app with it.
+/// The shares of a server: NetrShareEnum of its service "srvsvc" ([MS-SRVS] 3.1.4.8) by DCE/RPC over the pipe of that name.
+/// A server sends its answer in pieces of about 4 KB.
 enum SMBShareList {
     struct Share: Equatable {
         var name: String
@@ -63,7 +62,7 @@ enum SMBShareList {
         }
     }
 
-    private static let garbled = FileError(.other, "The server's list of its shares could not be read.")
+    private static let garbled = FileError(.other, "The server's list of its shares could not be read.", reason: .unreadable)
     private static let notAllowed = FileError(.denied, "The server does not let the account list its shares. Name the share in the connection's folder.",
                                               reason: .shareListDenied)
 

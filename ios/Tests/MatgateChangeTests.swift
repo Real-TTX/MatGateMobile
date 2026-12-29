@@ -231,25 +231,57 @@ final class MatgateChangeTests: XCTestCase {
         XCTAssertEqual(new.device.connection.userName, "")
     }
 
-    /// A kind only a server has is RDP on the device – and still there on the way back.
-    func testAWebsiteSurvivesTheDevice() {
+    /// A website goes along in both directions, with its address and the switch of its certificate when it was set by hand.
+    func testAWebsiteGoesAlong() {
+        let account = UUID()
+        var new = NewConnection()
+        var draft = new.draft(for: account)
+        draft.kind = .website
+        draft.url = "https://nas/admin"
+        draft.userName = "anna"
+        draft.password = secret
+        draft.ignoreCertificate = true
+        new.leave(draft, of: account)
+        var device = new.device
+        XCTAssertEqual(device.connection.protocolKind, .website)
+        XCTAssertEqual(device.connection.url, "https://nas/admin")
+        XCTAssertEqual(device.connection.userName, "anna")
+        XCTAssertEqual(device.password, secret)
+        XCTAssertTrue(device.connection.ignoreCertificate, "set by hand")
+
+        device.connection.url = "nas:8443"
+        device.connection.ignoreCertificate = false
+        new.leave(device)
+        let change = new.draft(for: account).change(from: nil, login: true)
+        XCTAssertEqual([change.protocolName, change.url, change.userName, change.password], ["website", "nas:8443", "anna", secret])
+        XCTAssertNil(change.host)
+        XCTAssertNil(change.port)
+        XCTAssertFalse(new.draft(for: account).ignoreCertificate)
+    }
+
+    /// A database goes along in both directions, with its name and the switch of its certificate.
+    func testADatabaseGoesAlong() {
         let account = UUID()
         var new = NewConnection(account: account, path: "Server")
         var draft = new.draft(for: account)
         XCTAssertEqual(draft.folder, "Server")
-        draft.kind = .website
-        draft.url = "https://nas/admin"
+        draft.kind = RemoteProtocol.databases[0]
+        draft.host = "nas"
+        draft.database = "shop"
         draft.ignoreCertificate = true
         new.leave(draft, of: account)
-        XCTAssertEqual(new.device.connection.protocolKind, .rdp)
+        XCTAssertEqual(new.device.connection.protocolKind, .sqlServer)
         XCTAssertEqual(new.device.connection.host, "nas")
-        XCTAssertFalse(new.device.connection.ignoreCertificate, "RDP checks")
+        XCTAssertEqual(new.device.connection.database, "shop")
+        XCTAssertTrue(new.device.connection.ignoreCertificate, "set by hand")
         var device = new.device
         device.connection.name = "NAS"
         new.leave(device)
         draft.name = "NAS"
         XCTAssertEqual(new.draft(for: account), draft)
+        // as the form changes the kind
         device.connection.protocolKind = .ssh
+        device.connection.ignoreCertificate = false
         new.leave(device)
         XCTAssertEqual(new.draft(for: account).kind, .ssh)
         XCTAssertFalse(new.draft(for: account).ignoreCertificate)

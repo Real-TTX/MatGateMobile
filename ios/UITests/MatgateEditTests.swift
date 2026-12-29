@@ -37,20 +37,40 @@ final class MatgateEditTests: XCTestCase {
         sleep(1)
     }
 
+    /// What lies lower is under the keyboard: it counts as hittable there, and a tap goes to a key.
+    private var floor: CGFloat {
+        let keys = app.keyboards.firstMatch
+        return keys.exists && keys.frame.height > 150 ? keys.frame.minY - 50 : app.frame.maxY - 90
+    }
+
+    /// The bar of the open form: its rows are below it, and a drag that begins on it moves nothing.
+    private var formBar: XCUIElement { app.navigationBars.containing(.button, identifier: "cancelConnection").firstMatch }
+
     private func reach(_ element: XCUIElement, up: Bool = false) {
         // (clear of the bars: a field under the one at the top counts as hittable, and a tap goes to the bar)
-        for _ in 0..<12 where !(element.exists && element.isHittable && element.frame.maxY < app.frame.maxY - 90 && (isPad || element.frame.minY > 115)) {
-            if !isPad, element.exists, !element.frame.isEmpty, element.frame.minY <= 115 {
+        func isClear() -> Bool {
+            guard element.exists, element.isHittable, element.frame.maxY < floor else { return false }
+            return element.frame.minY > (isPad ? (formBar.exists ? formBar.frame.maxY : 0) : 115)
+        }
+        for _ in 0..<12 where !isClear() {
+            app.declineSavingThePassword()
+            if isPad, formBar.exists {
+                // at the margin of the form, between its bar and the keyboard
+                let bar = formBar.frame, room = floor - bar.maxY, window = app.coordinate(withNormalizedOffset: .zero)
+                let back = up || (element.exists && !element.frame.isEmpty && element.frame.minY <= bar.maxY)
+                let (high, low) = (window.withOffset(CGVector(dx: bar.minX + 10, dy: bar.maxY + room * 0.15)), window.withOffset(CGVector(dx: bar.minX + 10, dy: bar.maxY + room * 0.65)))
+                (back ? high : low).press(forDuration: 0.05, thenDragTo: back ? low : high, withVelocity: .slow, thenHoldForDuration: 0.3)
+            } else if !isPad, element.exists, !element.frame.isEmpty, element.frame.minY <= 115 {
                 let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3))
                 middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 160)), withVelocity: .slow, thenHoldForDuration: 0.2)
             } else if isPad {
                 // (above the keyboard, which covers half of the screen; held at the end: no field is flung past)
                 let (high, low) = (app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.24)), app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.44)))
                 (up ? high : low).press(forDuration: 0.05, thenDragTo: up ? low : high, withVelocity: .slow, thenHoldForDuration: 0.3)
-            } else if up {
-                app.swipeDown(velocity: .slow)
             } else {
-                app.swipeUp(velocity: .slow)
+                // (a swipe over the app begins on the keyboard of a small iPhone, and the page stays where it is)
+                let (high, low) = (app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.2)), app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)))
+                (up ? high : low).press(forDuration: 0.05, thenDragTo: up ? low : high, withVelocity: .slow, thenHoldForDuration: 0.2)
             }
         }
         if !(element.exists && element.isHittable) { shot("not-reached") }
@@ -69,8 +89,9 @@ final class MatgateEditTests: XCTestCase {
         let choice = app.buttons[entry].firstMatch
         XCTAssertTrue(choice.waitForExistence(timeout: 5), entry)
         sleep(1)
-        // (the menu's entry: the sidebar behind the form may have a folder of the same name)
-        (app.buttons.matching(NSPredicate(format: "label == %@", entry)).allElementsBoundByIndex.last { $0.isHittable } ?? choice).tap()
+        // (the menu's entry: the sidebar behind the form may have a folder or a server of the same name, and that does not lie at the menu)
+        let bar = formBar.frame
+        (app.buttons.matching(NSPredicate(format: "label == %@", entry)).allElementsBoundByIndex.last { $0.isHittable && (!isPad || $0.frame.midX > bar.minX) } ?? choice).tap()
         sleep(1)
         // (iOS goes back to the field that was typed in)
         if !item(picker).exists { reach(item(picker)) }
@@ -81,9 +102,9 @@ final class MatgateEditTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'connectionKeyName' AND label CONTAINS %@", name)).firstMatch
     }
 
-    private func formIsGone() {
+    private func formIsGone(password: Bool = false) {
         XCTAssertTrue(item("connectionName").waitForNonExistence(timeout: 10))
-        sleep(1)
+        app.declineSavingThePassword(timeout: password ? 8 : 1)
     }
 
     /// "+" at the server, a refusal at its field, a folder that is new; then changed, moved and deleted.
@@ -109,10 +130,12 @@ final class MatgateEditTests: XCTestCase {
         shot("4-login")
         choose("connectionFolder", "Neuer Ordner")
         type("Labor/Linux", into: "connectionNewFolder")
+        // (below the new folder's name, which may stand at the end of the sheet)
+        if !item("connectionShared").waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(item("connectionShared").exists)
         shot("5-folder")
         item("saveConnection").tap()
-        formIsGone()
+        formIsGone(password: true)
 
         // in its new folder
         if isPad {
@@ -222,7 +245,7 @@ final class MatgateEditTests: XCTestCase {
             shot("40-key-\(place == "Dieses Gerät" ? "device" : "server")")
         }
         item("saveConnection").tap()
-        formIsGone()
+        formIsGone(password: true)
 
         openServer()
         reach(row("Schlüsselrechner"))

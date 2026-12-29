@@ -1,16 +1,17 @@
 import Foundation
 import MatFiles
-import SMBClient
+import MatRemoteCore
 
 /// Where the server is and how one signs in, shared by the connections of a file system.
 final class SMBServer: @unchecked Sendable {
     let host: String
     let port: Int
     let limits: Limits
+    let offer: SMBOffer
     private let lock = NSLock()
     private var _login: SMBLogin
 
-    /// How long is waited. The library itself waits for ever.
+    /// How long is waited. (`SMBSession` itself waits for ever.)
     struct Limits: Sendable {
         /// Reaching the server.
         var reach: Duration = .seconds(12)
@@ -18,7 +19,7 @@ final class SMBServer: @unchecked Sendable {
         var open: Duration = .seconds(45)
         /// One answer; the disks of a NAS that slept take some seconds.
         var answer: Duration = .seconds(40)
-        /// A whole folder: the library asks until it has every name.
+        /// A whole folder: it is asked for until every name is there.
         var list: Duration = .seconds(100)
         /// A cancelled call: what runs may end within this time, else the connection is closed.
         var grace: Duration = .seconds(1)
@@ -30,8 +31,8 @@ final class SMBServer: @unchecked Sendable {
         var closing: Duration = .seconds(8)
     }
 
-    init(host: String, port: Int, login: SMBLogin, limits: Limits = Limits()) {
-        self.host = host; self.port = port; self.limits = limits
+    init(host: String, port: Int, login: SMBLogin, limits: Limits = Limits(), offer: SMBOffer = SMBOffer()) {
+        self.host = host; self.port = port; self.limits = limits; self.offer = offer
         _login = login
     }
 
@@ -41,19 +42,17 @@ final class SMBServer: @unchecked Sendable {
     }
 }
 
-/// One share over one connection – SMBClient keeps one share per session, so a file system has one of these for every share it uses. It opens itself when it
-/// is needed, again after it was lost, and does one request at a time: SMBClient counts its messages without a lock. A transfer asks piece by piece, so a
-/// folder can be listed in between.
+/// One share over one connection: a file system has one of these for every share it uses. It opens itself when it is needed, again after it was lost, and does
+/// one request at a time. A transfer asks piece by piece, so a folder can be listed in between.
 final class SMBConnection: @unchecked Sendable {
     /// An open connection. A file is open only on the one it was opened with.
     final class Link: @unchecked Sendable {
-        let session: Session
+        let session: SMBSession
         fileprivate var lastUsed = ContinuousClock.now
         fileprivate var isDead = false
         /// Files open for a transfer.
         fileprivate var transfers = 0
-        fileprivate init(_ session: Session) { self.session = session }
-        // the library's connection lives until it is ended, whoever still knows it
+        fileprivate init(_ session: SMBSession) { self.session = session }
         deinit { session.disconnect() }
     }
 
@@ -63,6 +62,9 @@ final class SMBConnection: @unchecked Sendable {
     private let lock = NSLock()
     private var link: Link?
     private var closed = false
+    private var _isEncrypted: Bool?
+    /// Whether what goes over it is encrypted; nil before it was open.
+    var isEncrypted: Bool? { lock.withLock { _isEncrypted } }
 
     init(server: SMBServer, share: String) {
         self.server = server
@@ -111,7 +113,8 @@ final class SMBConnection: @unchecked Sendable {
                 self.drop(link)
                 return true
             } finally: { result in
-                if case .failure(let error) = result, SMBStatus.read(error) is SMBLost {
+                // (an answer that was not genuine ended it as well)
+                if case .failure(let error) = result, SMBStatus.read(error) is SMBLost || link.session.isEnded {
                     self.drop(link)
                 } else {
                     self.lock.withLock { link.lastUsed = .now }
@@ -161,6 +164,7 @@ final class SMBConnection: @unchecked Sendable {
         let kept = lock.withLock { () -> Bool in
             guard !closed else { return false }
             link = made
+            _isEncrypted = made.session.isEncrypted
             return true
         }
         guard kept else {
@@ -179,8 +183,10 @@ final class SMBConnection: @unchecked Sendable {
             let current = Current()
             do {
                 let link = try await Run<Link>(gate: nil).result(limit: server.limits.open, grace: .zero, work: {
-                    let address = try await SMBDoor.open(host: server.host, port: server.port, timeout: server.limits.reach)
-                    let session = Session(host: address, port: server.port)
+                    // finds names the system's resolver does not (docs/MATGATE.md › 2)
+                    let stream = try await NetworkTransport.connect(host: server.host, port: server.port, timeout: server.limits.reach)
+                    let address = (stream as? NetworkStream)?.remoteAddress ?? server.host
+                    let session = SMBSession(stream: stream, host: server.host, address: address, offer: server.offer)
                     guard current.set(session) else {
                         session.disconnect()
                         throw CancellationError()
@@ -189,7 +195,6 @@ final class SMBConnection: @unchecked Sendable {
                         try await signIn(session, account: account, password: login.password)
                         try await openShare(session, share)
                     } catch {
-                        // refused, or no way there: the library's connection would go on waiting for the network
                         session.disconnect()
                         throw error
                     }
@@ -208,18 +213,18 @@ final class SMBConnection: @unchecked Sendable {
         throw refused ?? FileError(.signIn, "No user name.")
     }
 
-    private static func signIn(_ session: Session, account: SMBLogin.Account, password: String) async throws {
-        try await session.negotiate(securityMode: [.signingEnabled], dialects: SMBDoor.dialects)
-        let answer: SessionSetup.Response
+    private static func signIn(_ session: SMBSession, account: SMBLogin.Account, password: String) async throws {
+        let agreed = try await session.negotiate()
+        let flags: SMBSessionFlags
         do {
-            answer = try await session.sessionSetup(username: account.user, password: password, domain: account.domain)
-        } catch let error as ErrorResponse {
-            let status = error.header.status
+            flags = try await session.signIn(user: account.user, password: password, domain: account.domain)
+        } catch let error as SMBFailure {
+            let status = error.status
             let isGuest = account.user.lowercased() == "guest"
             if status == SMBStatus.accessDenied, !isGuest {
                 // a wrong password is LOGON_FAILURE; this is the server's rule for everybody
-                throw FileError(.unsupported, "The server refuses the session. It probably demands encryption (SMB 3), which MatGate does not speak yet. ("
-                    + SMBStatus.hex(status) + ")", reason: .needsSMB3)
+                throw FileError(.unsupported, "The server refuses the session. (" + SMBStatus.hex(status) + ")",
+                                reason: agreed.dialect.isThree ? .signInMethod : .noCommonSMB)
             }
             if status == SMBStatus.notSupported {
                 throw FileError(.unsupported, "The server takes no sign-in with a password (NTLM). (" + SMBStatus.hex(status) + ")", reason: .signInMethod)
@@ -230,48 +235,44 @@ final class SMBConnection: @unchecked Sendable {
             }
             throw problem
         }
-        guard !answer.sessionFlags.contains(.encryptData) else { throw encrypted("The server") }
         // A NAS lets a name it does not know in as a guest (Samba's "map to guest"), who then sees the shares and may do nothing. Windows takes no such
         // sign-in either; whoever wants to be a guest says so.
-        if answer.sessionFlags.contains(.guest), account.user.lowercased() != "guest", !password.isEmpty {
+        // Nor would the connection be protected then: anybody in between could say "guest" to be rid of the signatures.
+        if !flags.isDisjoint(with: [.guest, .null]), account.user.lowercased() != "guest", !password.isEmpty {
             throw SMBRefused(error: FileError(.signIn, "The server does not know the user \(account.user) and lets in only a guest (user name \"guest\")."),
                              asks: true)
         }
+        guard session.isEncrypted || !flags.contains(.encryptData) else { throw FileError.noCommonSMB }
     }
 
-    private static func openShare(_ session: Session, _ share: String) async throws {
-        let answer: TreeConnect.Response
+    private static func openShare(_ session: SMBSession, _ share: String) async throws {
+        let tree: SMBSession.Tree
         do {
-            answer = try await session.treeConnect(path: share)
-        } catch let error as ErrorResponse where error.header.status == SMBStatus.accessDenied {
-            throw FileError(.denied, "The account may not use the share \(share), or the share demands encryption (SMB 3). ("
-                + SMBStatus.hex(error.header.status) + ")")
-        } catch let error as ErrorResponse where error.header.status == SMBStatus.nameNotFound {
+            tree = try await session.openShare(share)
+        } catch let error as SMBFailure where error.status == SMBStatus.accessDenied {
+            throw FileError(.denied, "The account may not use the share \(share). (" + SMBStatus.hex(error.status) + ")")
+        } catch let error as SMBFailure where error.status == SMBStatus.nameNotFound {
             throw FileError(.notFound, "There is no share \(share).")
         }
-        guard !answer.shareFlags.contains(.encryptData) else { throw encrypted("The share \(share)") }
-        guard answer.shareType == TreeConnect.ShareType.disk.rawValue || share == SMBFileSystem.pipes else {
+        guard session.isEncrypted || !tree.demandsEncryption else { throw FileError.noCommonSMB }
+        guard tree.isDisk || share == SMBFileSystem.pipes else {
             throw FileError(.unsupported, "\(share) is no share with files.")
         }
-    }
-
-    private static func encrypted(_ what: String) -> FileError {
-        FileError(.unsupported, "\(what) demands encryption (SMB 3), which MatGate does not speak yet.", reason: .needsSMB3)
     }
 
     /// The session being signed in, for whoever gives up on it.
     private final class Current: @unchecked Sendable {
         private let lock = NSLock()
-        private var session: Session?
+        private var session: SMBSession?
         private var ended = false
-        func set(_ session: Session) -> Bool {
+        func set(_ session: SMBSession) -> Bool {
             lock.withLock {
                 self.session = session
                 return !ended
             }
         }
         func end() {
-            lock.withLock { () -> Session? in
+            lock.withLock { () -> SMBSession? in
                 ended = true
                 return session
             }?.disconnect()
