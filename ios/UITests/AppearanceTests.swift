@@ -7,6 +7,7 @@ final class AppearanceTests: XCTestCase {
     private var app: XCUIApplication!
 
     override func setUpWithError() throws {
+        _ = XCUIApplication.noWaitForCrashReports
         continueAfterFailure = true
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "the iPhone's bar")
     }

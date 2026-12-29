@@ -34,7 +34,7 @@ Matgate's `Mat.Remote` in `Packages/MatRemote`, user 11.12.2026: "rdp selbst imp
 an add-on. The concept, the engines and the build steps: `docs/MATGATE.md`. Bundle `info.schmoldt.matgate`, app group `group.info.schmoldt.matgate`
 (also the keychain access group), extension `info.schmoldt.matgate.widgets` (`docs/MATGATE.md` › 21: code of both in `WidgetShared`, no address and no secret in its file), Matgate device client `matgate-ios`, iPhone and iPad, iOS 17, `UIApplicationSupportsIndirectInputEvents`,
 `UIApplicationSceneManifest.UIApplicationSupportsMultipleScenes` (sessions in windows of their own: `WindowGroup(id: "session", for: String.self)`),
-`ITSAppUsesNonExemptEncryption` NO (TLS is the system's). Accent: `MatTheme.gate` #0a7d57 (Matgate's MatUi accent, `MatgatePlatform.Accent`) only as a
+`ITSAppUsesNonExemptEncryption` NO (TLS is the system's; SSH and SMB 3: docs/MATGATE.md D8, the owner's to confirm). Accent: `MatTheme.gate` #0a7d57 (Matgate's MatUi accent, `MatgatePlatform.Accent`) only as a
 FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for text, symbols and the tint; AccentColor the same, `LaunchBackground` #0a7d57.
 
 - **Scale** (11.12.2026, as Matgate's page): "An Fenster anpassen" (`auto`) takes `SessionModel.scale` (25–300 %, default 50 % phone / 100 % tablet, `screen.scale.<SessionID>` in the defaults): `fit` = view ÷ scale, `fitSize` clamps 320×200…4096×2304. The bar's display button opens `DisplayPanel` (a popover: the bar's placement, quality, resolution, scale steps + slider, the numbers in the picture and their corner, the safe area on the phone, Ganzes Bild); the bar stays while it is open; on a phone held across the panel scrolls (`ViewThatFits`). Tests: `SessionModelTests.testTheScaleOfFitToWindow…`, tour `test4DemoSession` (33, 33b, 34b).
@@ -57,12 +57,13 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   - `MatgateScreen`: Matgate's screen socket `/app/api/screen/{id}` as ThixGate `ThixGate.Core/Business/MatgateScreen.cs` (`MatgateScreenBackend`,
     `WebSocketChannel` – `NWProtocolWebSocket` with the Bearer header –, `ScreenWire`, `TileDecoder`, `ScreenJSON`).
   - `MatSSH` (its own product – only it pulls in SwiftNIO; our own, no C# – Matgate's `EndpointMapping.Ssh.cs` is the reference of behaviour):
-    `SSHTerminal` on SwiftNIO SSH 0.15.4 (Apache 2.0) over NIO Transport Services (Network.framework): host key → `SSHHost.trust`
+    `SSHTerminal` on SwiftNIO SSH 0.15.4 (Apache 2.0; our copy with RSA, `Packages/swift-nio-ssh`, see its `MATGATE.md`) over NIO Transport Services (Network.framework): host key → `SSHHost.trust`
     (`SSHHostKey`: SHA-256 hex + OpenSSH's "SHA256:…"), sign-in key first (passphrase asked, three tries) then the stored password once then asked
     three times (cancel = `.cancelled`, out of tries = `.logonFailure`; MatGate closes the connection itself when it gives up), a PTY
     (`xterm-256color`) and a shell, `resize` = window change, `exit N`/signal = `.remoteClosed("exit N")` (never reconnected by itself).
-    `SSHPrivateKey`: OpenSSH files (bcrypt_pbkdf ported from OpenBSD – `BcryptPBKDF`, `BlowfishConstants` from π – AES CTR/CBC), PKCS#8, SEC1;
-    Ed25519 and ECDSA only – SwiftNIO SSH signs nothing else: RSA is refused with words, no keyboard-interactive (docs/MATGATE.md › 16).
+    `SSHPrivateKey`: OpenSSH files (bcrypt_pbkdf ported from OpenBSD – `BcryptPBKDF`, `BlowfishConstants` from π – AES CTR/CBC), PKCS#8, SEC1, PKCS#1;
+    Ed25519, ECDSA and RSA (`RSAKeyFile`: 2048–8192 bits, `rsa-sha2-512`/`-256` as the server's `server-sig-algs` says, never SHA-1; the host
+    key type a server is known by is asked for first – `knownHostKey` –, else RSA last), no keyboard-interactive (docs/MATGATE.md › 16).
     `SSHConnection` is what the terminal and SFTP share (TCP, host key, sign-in, one session channel). `SFTPFileSystem` (`RemoteFileSystem` of
     `MatFiles`) is our own SFTP 3 client: `SFTPWire` (packets; a server's lengths are checked, ≤ 256 KB a packet), `SFTPSession` (requests by number,
     30 s of silence = dead), 64 × 32 KB on the way, one new connection by itself without questions, an overwrite through a neighbour `.matgate-….part`
@@ -77,7 +78,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   (`NetDate` keeps the text it came as while unchanged – seven digits of a second, the offset), enums by name (numbers read too). `RemoteFolder`,
   `RemoteConnection` with ALL of ThixGate's fields (monitors, drives, key file, URL … kept) and MatGate's own `PointerMode`/`CmdKey`/`GfxVideo`/`FtpPlain` (written
   only when set), unknown keys of every record in `others`; `LibraryData` keeps ThixGate's credentials, tombstones and sync marks as they came.
-  `RemoteProtocol`: `rdp`, `vnc` (`isScreen`), `ssh` (`isTerminal`), `sftp`, `ftp`, `smb`, `webdav` (`isFiles`), `other(name)` – ThixGate's other protocols are kept and shown dimmed ("In MatGate noch nicht"); an SSH or SFTP connection (`hasKey`) keeps `KeyFile` (the NAME of the key here, its text in the vault). `LibraryRules` =
+  `RemoteProtocol`: `rdp`, `vnc` (`isScreen`), `ssh` (`isTerminal`), `sftp`, `ftp`, `smb`, `webdav` (`isFiles`), `website` (`isWebsite`, "Web"), the databases (`isDatabase`, `databases`: `MsSql`, `MySql`, `Postgres`), `other(name)` – a protocol the app does not know is kept and shown dimmed ("In MatGate noch nicht"); an SSH or SFTP connection (`hasKey`) keeps `KeyFile` (the NAME of the key here, its text in the vault). `LibraryRules` =
   ThixGate's `Normalize` + `Validate` (name ≤ 120, its host pattern, port, resolution `auto|native|WxH`, notes ≤ 4000, folders: no twin names on a
   level, no folder in itself) with English keys (German "du"); `NextStamp`; deleting a folder moves its content up; deletes leave ThixGate's tombstones.
   `LibraryStore` is an actor writing atomically into `MatGate/` of the app group; a broken file is kept as `library.json.broken-<time>`. A connection
@@ -91,7 +92,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   from Matgate 0.102.0 on (`MatgateAccount.hasFiles` → item `opensFiles` → `ConnectionEntry.opensFiles`); what an older Matgate has not for the app
   (terminal, database, website, files: `needsNewerMatgate`) says "Dieser MatGate-Server braucht ein Update". The kinds: `ProtocolPicker` (a menu in the
   two groups of Matgate's form, signs as pictures of `ProtocolSign`), Home's row `WrappingRow` in the order of Matgate's page (`QuickAddress.kinds`);
-  `QuickAddress` reads sftp://, ftp://, smb://, dav(s)://, "smb nas", `\\server\share` with the path as the start folder. DEBUG: "Netzlaufwerk" (SMB) and
+  `QuickAddress` reads sftp://, ftp://, smb://, dav(s)://, "smb nas", `\\server\share` with the path as the start folder, and http(s):// as a website. DEBUG: "Netzlaufwerk" (SMB) and
   "Webserver" (SFTP) of the demo, "Zentrale Ablage" (WebDAV) of its Matgate; `MATGATE_LIVE_FILES=host` (+ `_PASSWORD`, user demo) adds "Live SFTP/FTP/SMB/
   WebDAV" (ports 14861, 14862, 14864, 14866; `DebugHooks.liveIDs` go to their server also in the demo). Tests `FileConnectionTests`, `QuickAddressTests`,
   UI `FileFormTests`.
@@ -104,7 +105,8 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   `info.schmoldt.matgate.vault`, account `conn:<uuid>`, only with "Im Schlüsselbund speichern") and the Matgate tokens (`info.schmoldt.matgate.matgate`,
   account `<accountId>`). Never in a file, the defaults or a screenshot. `MemorySecrets` for the tests and `MATGATE_RESET`/`MATGATE_DEMO`.
 - **Certificates** (`Shared/KnownHosts.swift`): `known-hosts.json`, `host:port` (lowercase, IPv6 in brackets) → SHA-256 (+ subject, trusted at);
-  `verdict` = known / unknown / changed(previous). Thread-safe (the sessions ask while they connect). Settings › Zertifikate forgets one or all.
+  `verdict` = known / unknown / changed(previous). Thread-safe (the sessions ask while they connect). Settings › Zertifikate forgets one or all, also a server that was only
+  encrypted (`encryptedOnly`: nobody was asked about its certificate).
 - **Matgate** (`Shared/MatgateAPI.swift`, `MatgateAccount.swift`): MatKit `MatClient` on `<server>/app/api`; `health` (`GET <server>/health`, `app ==
   "matgate"`), `startSignIn` (`device/start`, client `matgate-ios`), `waitForToken`, `me`, `library(revision:)` (`If-None-Match: "<revision>"` → 304 =
   `.notModified`; its own `URLSession` without a cache), `logout`; every 401 = `MatgateError.signedOut`. `MatgateAccounts` (actor): `accounts.json`
@@ -128,7 +130,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   (`LibraryHome`: Favoriten, Auf diesem Gerät, one section per Matgate, a search over all; `ScopeView` = a level; the session full screen), wide
   (`@WideLayout`): `LibrarySplitView` – sidebar Home, Offene Sitzungen, Favoriten, Auf diesem Gerät (folder tree, `OutlineGroup`), one section per Matgate, the
   settings as a sheet; detail = a `ScopeView` or the session. `ConnectionRow` (tap = connect; context menu Verbinden, In neuem Fenster öffnen (iPad),
-  Bearbeiten, Favorit, Löschen; swipes; badges Unverschlüsselt (VNC, FTP without TLS, WebDAV over http), Zertifikat nicht geprüft, Nur ansehen, In MatGate noch nicht). `LibraryEditor` +
+  Bearbeiten, Favorit, Löschen; swipes; badges Unverschlüsselt (VNC, FTP without TLS, WebDAV and websites over http), Zertifikat nicht geprüft, Nur ansehen, In MatGate noch nicht). `LibraryEditor` +
   `libraryEditing()` (the form, folder names, the questions before deleting – presented at the root of the window). `ConnectionForms` shows `ConnectionForm` (this device) or
   `MatgateConnectionForm` (a server); a new one may change between them with "Speichern auf", what was typed goes along (`NewConnection`: a draft per place, `leave` hands over what was changed – a new field of either form belongs there). `ConnectionForm` (name, kind,
   host, port, start folder (files), user, domain (RDP, SMB), password + "Im Schlüsselbund speichern" – typing a password switches it on unless it was set by hand (11.12.2026:
@@ -179,14 +181,30 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   `/app/api/db/{id}/…`, `/app/api/website/{id}/open`) or DEBUG `DemoData` for the demo Matgate (`MatgateAccount.demoWithData`). `DatabaseBrowserView`
   (databases → objects → rows 100 a page / SQL with every result and Stopp; `ResultGrid`; a login asked on 401 `needsLogin`, sent as headers, kept
   only while open) and `WebsiteView` (a ticket per opening, `WKWebView` with a non-persistent store, a DEBUG-readable trace as the accessibility value).
-  The own library's databases and websites stay dimmed. Tests `MatgateDataTests`, `test16DataViews` (50…55), `test17LiveData`, iPad `test8DataViews`.
+  Tests `MatgateDataTests`, `test16DataViews` (50…55), `test17LiveData`, iPad `test8DataViews`.
+- **Websites of this device** (27.12.2026; docs/MATGATE.md › 17): `Url` is the address, `Host`/`Port` follow it (`LibraryRules.webAddress`/`websiteURL`, ThixGate's rules).
+  `BrowseTarget.source` `.local` → `WebsiteView` with `OwnWebsite` (login, certificate, with the sessions' sheets and known hosts), `WebsiteWebView` (dialogs, downloads, new windows in
+  the same view), `WebsiteRules` (**the saved login only to the website's own scheme, host and port; the switch and the question of a certificate only for its own host** – a
+  change here needs a test; a refused login is never sent again by itself), `ProxmoxSignIn` (ticket cookie over our own TLS), `WebsiteData` (a `WKWebsiteDataStore` per connection, deleted with it, tried again at the next start;
+  never `WKWebsiteDataStore.remove` elsewhere: without WebKit started it ends the app). ATS: `NSAllowsArbitraryLoadsInWebContent`, the web view only. An address typed on Home keeps
+  nothing. DEBUG: `MATGATE_LIVE_WEB=host` (+ `_PASSWORD`, user demo; `scripts/test-website.mjs`) adds "Live http/TLS/ohne Prüfung/Klartext Basic/Basic/Digest/Weiter/Umleitung TLS/NTLM",
+  `MATGATE_LIVE_WEB_URL` "Live URL", `MATGATE_LIVE_PROXMOX` "Live Proxmox". Tests `WebsiteTests`, UI `WebsiteUITests`.
+- **Databases of this device** (28.12.2026; docs/MATGATE.md › 17): the engines are `MatDatabase` (PostgreSQL, MySQL/MariaDB, SQL Server; its contract's comments are requirements), the
+  browser is the same `DatabaseBrowserView`. `OwnDatabase` is its `MatgateDataSource` over a `DatabaseEngine` and answers the engine's questions (sign-in, certificate, unencrypted: one sheet
+  at a time). **A refused password is never sent again by itself, one is kept only when it was wanted and the server took it, no statement is ever sent twice, and
+  `.stopUnconfirmed` or a connection lost behind a statement is always said** – also after the browser was left (`AppModel.notice`); a change here needs a test. The browser's model lives in
+  `AppModel` until `browsing` changes, not in the view: a page of the system over it ends nothing. `DatabaseErrorWords.swift` has the sentence of every `Kind` and `Reason`; the server's own words
+  are shown, never logged. DEBUG: `MATGATE_LIVE_DB=host` (+ `_PASSWORD`, user demo; ports 14840–14843) adds "Live PostgreSQL/MariaDB", each also "Klartext", "ohne Passwort", "falsches Passwort";
+  `MATGATE_LIVE_MSSQL=host:port` "Live SQL Server". `DatabaseRows` (sorting, pages) and `DatabaseQuery` hold what a page shows. A page of a table always needs an order
+  that tells equal rows apart (`DatabaseKind.rowOrder`), else rows come twice and others never. Tests `OwnDatabaseTests`, UI `DatabaseUITests`.
 - **Files** (26.12.2026, owner: "MatGate Mobile fehlt SMB, WEBDAV, FTP, SFTP"; docs/MATGATE.md › 19): a `FilesTarget` full screen, open in one window
   (`FilesWindow` with the model, given to `AppModel.open(_:in:)`; `View.browsingFiles()` once at `LibraryRoot`, never inside a layout), everything in `Session/Files/`. `FileSystems.make` → the engine of an own connection (`MatSSH.SFTPFileSystem`,
   `MatFiles.FTPFileSystem`/`WebDAVFileSystem`, `MatSMB.SMBFileSystem`), `MatgateFiles` (`/app/api/files/{id}/…`, Matgate 0.102.0) or DEBUG `DemoFiles` – all behind the
   contract `MatFiles.RemoteFileSystem` (its comments are requirements). `FilesModel` (the connection with the sessions' sheets and known hosts, folders, names that are
   taken) and `FileTransfers` (the queue, one at a time; every file that comes or goes is one, also a copy) do the work, the pages only show it;
   `FilesPages` holds the sheets, questions and pickers, which stand once at the stack, not at a row. New work on a file goes through `enqueue`, never past the
-  queue; files on this device only below `FileTemp`. Errors are said by `FileError.words` (a `reason` in `FileErrorWords.swift`, both languages). Tests `FilesModelTests`, `MatgateFilesTests`, UI `FilesTests`
+  queue; files on this device only below `FileTemp`. SMB 2.0.2 to 3.1.1 is our own (`SMBSession`, `SMBProtection`; encrypted whenever the server can; an answer that is not signed or
+  encrypted as agreed ends the connection – never soften that for a server that misbehaves). Errors are said by `FileError.words` (a `reason` in `FileErrorWords.swift`, both languages). Tests `FilesModelTests`, `MatgateFilesTests`, UI `FilesTests`
   (`MATGATE_FILES_DEMO`, `MATGATE_FILES_SLOW`; also in the pattern of `testflight.sh`).
 - **Safe area** (11.12.2026, user: "dass man die SAFE SPACES … nicht mitverwendet! Option!"): `Preferences.safeArea` (`screen.safeArea`, default
   on) – Einstellungen › Bildschirm "Sicheren Bereich einhalten" and the same switch ("Sicherer Bereich") in the display panel of the phone's session: on, the picture keeps
@@ -212,13 +230,25 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   at its top, scrolled and at its end, usual and large letters, iPhone and iPad (`SCREENSHOT_CLASS=LayoutTests`; `MATGATE_APPEARANCE=dark` for the dark pictures;
   `<name>.layout.txt` beside each picture says what lies over what) and fails on two controls over one another and on one off the screen; what only shows through
   under a bar is seen on the pictures. `MATGATE_DEMO_NAME` = another name for the invented Matgate (`test9LongName`).
+  28.12.2026, the databases and websites of this device: a title with a second line (who one is talking to) is `TwoLineTitle`, never a stack of its own – smaller before it is cut, in the
+  middle; *what lies at the bottom of a website stands below the page, not over it* (its own buttons may be there): on a phone the page ends above the bar, a download has a line of its own.
+  *No button in the bar of the keyboard* (`placement: .keyboard` is glass over the page): a line of its own (`editingDone`). *A question with its answers at the end of a sheet* gets
+  `.questionSheet()`: the form sheet of an iPad ended above them. The columns and rows of `ResultGrid` grow with the letters. In a question a "Stop" is "Stoppen", beside "Abbrechen" for the way back. No server is needed for `test25`…`test38`:
+  `MATGATE_DEMO_OWN=1` = invented database servers (`App/DemoDatabase.swift`: certificate new and changed, no encryption, refused, lost, running) and a key with a passphrase;
+  the website is served by the test itself (`UITests/TestWebsite.swift`, loopback).
 - **Session bar** (21.12.2026, owner: "jetzt haben wir zwei Leisten … ich dachte man nimmt die obere", "zwei Optionen: über dem Bild … verkleinert die Leiste das
   Bild bzw. den Platz um die Notch nutzen", "halb transparent"; docs/MATGATE.md › 7): one bar at the top, folded four half transparent buttons (the number of the open sessions is always there, 24.12.2026);
   `Preferences.barPlacement` over (iPhone) / beside (iPad: `SessionScreen.padBar`, one line of tabs and actions – below 860 points it changes between the two –; iPhone: around the Dynamic Island). It holds the toolbar's actions and the desktop
   session's keys, keyboard, pointer mode and clipboard; the keys also lie on the on-screen keyboard (`KeyboardKeyRow`, the `inputAccessoryView` of `SessionInputView`, 22.12.2026, `Preferences.keysAtKeyboard` default on, `KeyRowTests`; `KeyButtonStyle` keeps the terminal's key look). `Preferences.keyBarAlways` now only concerns the terminal's `TerminalKeyBarView`. The VNC engine
   sends clipboard text unasked when the server's Extended Clipboard caps allow it (the Ctrl+V after a mere "notify" pasted the old text on Windows).
   Beside the picture it is one surface that grows when it unfolds (24.12.2026, as Matgate's page on a phone).
+  **The page of a session is as large as its room, never as what it holds** (`SessionPage`, 28.12.2026): the safe area says where the bar goes, so it is measured
+  on a frame the bar cannot push (`minWidth: 0, minHeight: 0`) – a terminal turned with the keyboard up hung for good otherwise (docs/MATGATE.md › 16).
+  Whoever measures a view (`onGeometryChange`) and lays out its content by it needs the same. Tests `SessionPageTests` (15 s), UI `TurnTests`.
+  **The terminal ends at UIKit's `keyboardLayoutGuide`, not at SwiftUI's keyboard** (28.12.2026): with only the row of keys (a hardware keyboard, "Tastenleiste immer
+  zeigen") SwiftUI keeps the height of before when the device is turned (`testATerminalWithOnlyItsKeys` shows it without a hardware keyboard).
   Every button is pressed by `BarButtonsTests` (a new button belongs in there: pressed once, its effect asked for, never only "hittable").
+  Text in a field is replaced with `replaceText(with:)` (`UITests/Typing.swift`: the simulator ignores the first Cmd+A now and then), iOS's late "Passwort sichern?" answered with `declineSavingThePassword`.
   Test `test15SessionBar` (60…67, docs/images/session-bar; turned back upright the desktop is upright again, the keyboard gone the panel is at the
   bottom and the picture full height). DEBUG `MATGATE_DEMO` resets the bar's layout. **The engine's host**: the RDP, VNC and demo engines hold their
   `ScreenHost` weakly, so `SessionModel.backendHost` keeps the current one – until 21.12.2026 nobody did, and everything they said after `connect`
@@ -314,7 +344,8 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   cannot type-check is split up –; MatRemote's `swift test` and MatGate's unit tests, in `ios/`; dispatch and pull requests; GitHub's macOS runners
   sometimes get no machine – dispatch again).
 - **Release** (`docs/RELEASE.md`): `scripts/mac.sh archive` = an unsigned Release archive checked (the app and its widgets – with `PrivacyInfo.xcprivacy`, one build
-  number, no `MATGATE_*` of the DEBUG hooks in the binary) – run it after a change of `project.yml` or of a DEBUG hook; `scripts/mac.sh testflight` = signed
+  number, no `MATGATE_*` of the DEBUG hooks in the binary) – run it after a change of `project.yml` or of a DEBUG hook (`DebugHooks` outside `#if DEBUG` compiles in every test and
+  not in Release: only this shows it); `scripts/mac.sh testflight` = signed
   (automatic signing with the team key of App Store Connect, `-allowProvisioningUpdates`) and uploaded (`scripts/testflight.sh`). Over SSH the login
   keychain is locked: the script uses `matmobile-build.keychain` (its own password in `~/.appstoreconnect/keychain-password`) as the default while it
   runs. The key (`~/.appstoreconnect/private_keys/AuthKey_<id>.p8`) lies only there (chmod 600) – never in the repo, a log or a chat, never print it; `matmobile.env` holds TEAM_ID and

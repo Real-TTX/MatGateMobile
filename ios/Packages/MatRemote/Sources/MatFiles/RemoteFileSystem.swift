@@ -99,15 +99,18 @@ public struct FileTarget: Sendable, Equatable {
     /// SFTP: the text of the key, and its stored passphrase.
     public var privateKey: String?
     public var passphrase: String?
+    /// SFTP: the host key the server is known by, asked for first (its algorithm or that one's name); nil: not known yet.
+    public var knownHostKey: String?
     /// WebDAV and FTP over TLS: accept any certificate without asking.
     public var ignoreCertificate: Bool
     /// FTP: never TLS, also when the server offers it (its TLS may be broken); false: TLS when the server offers it (explicit, AUTH TLS).
     public var ftpPlain: Bool
 
     public init(kind: Kind, host: String, port: Int = 0, userName: String = "", password: String = "", domain: String = "", rootPath: String = "",
-                privateKey: String? = nil, passphrase: String? = nil, ignoreCertificate: Bool = false, ftpPlain: Bool = false) {
+                privateKey: String? = nil, passphrase: String? = nil, knownHostKey: String? = nil, ignoreCertificate: Bool = false,
+                ftpPlain: Bool = false) {
         self.kind = kind; self.host = host; self.port = port; self.userName = userName; self.password = password; self.domain = domain
-        self.rootPath = rootPath; self.privateKey = privateKey; self.passphrase = passphrase
+        self.rootPath = rootPath; self.privateKey = privateKey; self.passphrase = passphrase; self.knownHostKey = knownHostKey
         self.ignoreCertificate = ignoreCertificate; self.ftpPlain = ftpPlain
     }
 
@@ -164,7 +167,7 @@ public struct FileError: Error, Sendable, Equatable, CustomStringConvertible {
         case cancelled
         /// The device was signed out of the Matgate.
         case signedOut
-        /// The server wants something this app does not have (SMB 1 only, an encrypted share, FTP's TLS session reuse …): `message` says what.
+        /// The server wants something this app does not have (SMB 1 only, FTP's TLS session reuse …): `message` says what.
         case unsupported
         /// The other side does not speak the protocol as expected, or said something else: `message` has its words.
         case other
@@ -185,8 +188,12 @@ public struct FileError: Error, Sendable, Equatable, CustomStringConvertible {
         case link
         case intoItself
         case betweenShares
-        /// The server demands SMB 3 or encryption.
-        case needsSMB3
+        /// No version of SMB, or no encryption, that both sides have.
+        case noCommonSMB
+        /// An answer that was to be signed or encrypted was not, or was changed on its way.
+        case notGenuine
+        /// An answer that does not hold what the protocol says.
+        case unreadable
         case onlySMB1
         case noFileServer
         case noSFTP

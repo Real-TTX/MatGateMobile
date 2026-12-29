@@ -699,7 +699,7 @@ struct ConnectionNote: View {
                 entry.whyNot
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            } else if entry.opensInApp || entry.opensFiles && entry.local == nil {
+            } else if entry.local == nil && (entry.opensInApp || entry.opensFiles) {
                 if entry.isWatchOnly && !entry.protocolKind.isWebsite {
                     Text("Read only")
                         .font(.caption)

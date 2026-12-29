@@ -180,7 +180,7 @@ struct MatgateConnectionForm: View {
                 .accessibilityIdentifier("connectionName")
             problemLine(at: "name")
             if item == nil {
-                ProtocolPicker(selection: $draft.kind, onServer: true)
+                ProtocolPicker(selection: $draft.kind)
             } else {
                 LabeledContent("Protocol") {
                     HStack(spacing: 8) {
@@ -242,7 +242,7 @@ struct MatgateConnectionForm: View {
                     plain("User", \.userName, "userName", "connectionUser")
                     problemLine(at: "userName")
                 }
-                if draft.kind.hasDomain {
+                if draft.kind.hasDomainOnMatgate {
                     plain("Domain", \.domain, "domain", "connectionDomain")
                     problemLine(at: "domain")
                 }
@@ -309,7 +309,7 @@ struct MatgateConnectionForm: View {
         }
     }
 
-    /// As the server checks it: it uses more kinds of keys than this app does (RSA, PuTTY's files).
+    /// As the server checks it: it uses more kinds of keys than this app does (PuTTY's files).
     private func takeKey(_ text: String, name: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.utf8.count <= 32 * 1024, text.contains("PRIVATE KEY-----") || text.hasPrefix("PuTTY-User-Key-File-") else {
@@ -404,7 +404,7 @@ struct MatgateConnectionForm: View {
         if draft.kind.isDatabase { fields.insert("database") }
         guard credential.isEmpty else { return fields }
         if draft.kind.hasUser { fields.insert("userName") }
-        if draft.kind.hasDomain { fields.insert("domain") }
+        if draft.kind.hasDomainOnMatgate { fields.insert("domain") }
         if takesLogin { fields.insert("password") }
         if takesLogin && draft.kind.hasKey { fields.insert("privateKey") }
         return fields

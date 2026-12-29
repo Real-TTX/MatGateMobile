@@ -35,7 +35,7 @@ final class QuickAddressTests: XCTestCase {
         XCTAssertEqual(read("nas:445"), QuickAddress(host: "nas", kind: .smb, port: 445))
         XCTAssertEqual(read("sftp://anna%40firma:geheim@web01/a@b"), QuickAddress(host: "web01", kind: .sftp, user: "anna@firma", path: "/a@b"),
                        "a password in the address is not taken")
-        XCTAssertNil(read("https://cloud.example/dav"), "a website, unless WebDAV was chosen")
+        XCTAssertEqual(read("https://cloud.example/dav")?.kind, .website, "a website, unless WebDAV was chosen")
         XCTAssertEqual(QuickAddress("https://cloud.example/dav?x=1", wanted: .webdav), QuickAddress(host: "cloud.example", kind: .webdav, path: "/dav", secure: true))
         XCTAssertEqual(QuickAddress.named("sftp://nas"), .sftp)
         XCTAssertEqual(QuickAddress.named(#"\\nas"#), .smb)
@@ -61,7 +61,7 @@ final class QuickAddressTests: XCTestCase {
     }
 
     func testNoAddresses() {
-        for text in ["", "  ", "two words", "https://nas.local/", "ts01:99999", "ts01:abc", "a b c", "ssh ", "rdp://", "hallo!", "ftps://nas", "sftp", "smb://", "\\\\",
+        for text in ["", "  ", "two words", "ts01:99999", "ts01:abc", "a b c", "ssh ", "rdp://", "hallo!", "ftps://nas", "sftp", "smb://", "\\\\",
                      "sftp://nas/../etc", "smb zwei worte"] {
             XCTAssertNil(read(text), text)
         }

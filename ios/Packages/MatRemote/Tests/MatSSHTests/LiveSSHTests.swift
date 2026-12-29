@@ -121,7 +121,7 @@ final class LiveSSHTests: XCTestCase {
     }
 
     func testKeysOfEveryKindAndAPassphrase() async throws {
-        for (name, passphrase) in [("id_ed25519", nil), ("id_p256", nil), ("id_p521", nil), ("id_ed25519_pass", "test-passphrase"),
+        for (name, passphrase) in [("id_ed25519", nil), ("id_rsa", nil), ("id_p256", nil), ("id_p521", nil), ("id_ed25519_pass", "test-passphrase"),
                                    ("id_p384_pass", "test-passphrase")] as [(String, String?)] {
             let answers = Answers(passwords: [], passphrases: passphrase.map { ["wrong", $0] } ?? [])
             let terminal = SSHTerminal(target: .init(host: host, port: port, userName: user, privateKey: try key(name)))
@@ -138,19 +138,13 @@ final class LiveSSHTests: XCTestCase {
         }
     }
 
-    func testAStoredPassphraseAndAnRsaKeyFallsBackToThePassword() async throws {
+    func testAStoredPassphrase() async throws {
         let stored = SSHTerminal(target: .init(host: host, port: port, userName: user, privateKey: try key("id_ed25519_pass"),
                                                passphrase: "test-passphrase"))
         let quiet = Answers(passwords: [])
         try await stored.connect(host: quiet, columns: 80, rows: 24)
         XCTAssertEqual(quiet.passphraseAsks, [])
         stored.close()
-
-        let answers = Answers(passwords: [password])
-        let rsa = SSHTerminal(target: .init(host: host, port: port, userName: user, privateKey: try key("id_rsa")))
-        try await rsa.connect(host: answers, columns: 80, rows: 24)
-        XCTAssertEqual(answers.requests.count, 1)
-        rsa.close()
     }
 
     func testANoSshPortIsANetworkError() async throws {

@@ -36,6 +36,23 @@ final class KnownHostsTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: place.appendingPathComponent("known-hosts.json").path))
     }
 
+    /// What is remembered of a server is shown and can be forgotten, also when nobody was asked about its certificate.
+    func testAServerThatWasOnlyEncryptedCanBeForgotten() {
+        let place = folder()
+        let hosts = KnownHosts(folder: place)
+        hosts.sawEncryption(host: "DB.local", port: 5432)
+        hosts.sawEncryption(host: "b.local", port: 3306)
+        hosts.trust(host: "b.local", port: 3306, sha256: fingerprint)
+        XCTAssertEqual(hosts.encryptedOnly(), ["db.local:5432"], "the other one stands with its certificate")
+        hosts.forget("db.local:5432")
+        XCTAssertFalse(hosts.wasEncrypted(host: "db.local", port: 5432))
+        XCTAssertEqual(hosts.encryptedOnly(), [])
+        hosts.sawEncryption(host: "db.local", port: 5432)
+        hosts.forgetAll()
+        XCTAssertEqual(KnownHosts(folder: place).encryptedOnly(), [])
+        XCTAssertFalse(KnownHosts(folder: place).wasEncrypted(host: "b.local", port: 3306))
+    }
+
     func testTheFingerprintInPairs() {
         XCTAssertEqual(KnownHosts.display("3fa1007c"), "3F:A1:00:7C")
     }
@@ -73,6 +90,17 @@ final class KnownHostsTests: XCTestCase {
         XCTAssertTrue(hosts.trust(host: "pc.local", port: 3389, sha256: fingerprint))
         XCTAssertEqual(hosts.verdict(host: "pc.local", port: 3389, sha256: ""), .changed(previous: KnownHosts.normalized(fingerprint)))
         XCTAssertEqual(hosts.verdict(host: "pc.local", port: 3389, sha256: fingerprint + "zz"), .changed(previous: KnownHosts.normalized(fingerprint)))
+    }
+
+    func testWhatAnEntrySaidOfItself() {
+        let hosts = KnownHosts(folder: folder())
+        XCTAssertNil(hosts.subject(host: "nas.local", port: 22, scheme: "ssh"))
+        hosts.trust(host: "NAS.local", port: 22, sha256: fingerprint, subject: "RSA", scheme: "ssh")
+        XCTAssertEqual(hosts.subject(host: "nas.local", port: 22, scheme: "ssh"), "RSA")
+        XCTAssertNil(hosts.subject(host: "nas.local", port: 22), "a host key is no certificate")
+        XCTAssertNil(hosts.subject(host: "nas.local", port: 2222, scheme: "ssh"))
+        hosts.trust(host: "nas.local", port: 22, sha256: fingerprint, scheme: "ssh")
+        XCTAssertNil(hosts.subject(host: "nas.local", port: 22, scheme: "ssh"), "nothing said")
     }
 
     /// Sessions trust certificates at the same time: every one is in the file afterwards.

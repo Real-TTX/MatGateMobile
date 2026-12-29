@@ -51,6 +51,8 @@ targets:
         product: MatFiles
       - package: MatRemote
         product: MatSMB
+      - package: MatRemote
+        product: MatDatabase
       - package: SwiftTerm
       - target: MatGateWidgets
     info:
@@ -72,10 +74,18 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSLocalNetworkUsageDescription: MatGate connects to your computers and your MatGate server in the local network.
-        # the sockets of the engines (Network.framework) are not under ATS; the REST calls to a Matgate on a LAN address are
+        # a website's "choose a file" offers the camera, which ends the app without these two (docs/MATGATE.md › 17)
+        NSCameraUsageDescription: MatGate uses the camera when you take a photo for a website.
+        NSMicrophoneUsageDescription: MatGate uses the microphone when you take a video for a website.
+        # "Save to Photos" in the menu of a website's picture
+        NSPhotoLibraryAddUsageDescription: MatGate saves a picture of a website to your photos when you ask for it.
+        # the sockets of the engines (Network.framework) are not under ATS; the REST calls to a Matgate on a LAN address are.
+        # The second key lets only the web view open http and self-signed websites by their full name; URLSession stays as strict as before.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        # TLS is the system's; the app's own cryptography (NTLM, VNC's challenge, ARD's key agreement) only authenticates (docs/MATGATE.md › 10)
+          NSAllowsArbitraryLoadsInWebContent: true
+        # TLS is the system's; NTLM, VNC's challenge and ARD's key agreement only authenticate; SSH and SMB 3 encrypt in the app with the system's AES (SMB's
+        # CCM mode is built here): the owner's answer to confirm (docs/MATGATE.md › 10 and D8)
         ITSAppUsesNonExemptEncryption: false
         # a tap on a widget: matgate://open?id=<id of a connection> (WidgetShared/ConnectionBoard.swift)
         CFBundleURLTypes:

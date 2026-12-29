@@ -8,6 +8,7 @@ import UIKit
 ///   MATGATE_RESET=1      a first start: nothing known, everything added kept in a folder thrown away and in memory
 ///   MATGATE_DEMO=1       an invented library (folders, RDP, VNC, SSH, SMB and SFTP connections – the SSH one opens the invented shell) and an invented Matgate
 ///                        "Matgate Büro" with its library – seeded anew every start, nothing kept (MATGATE_DEMO_NAME=…: another name for it)
+///   MATGATE_DEMO_OWN=1   with it: databases of this device on invented servers that ask everything a server can (`DemoEngine`)
 ///   MATGATE_SERVER + MATGATE_TOKEN   the test Matgate (a token of a device sign-in of a TEST Matgate with admin@example.com) as the account
 ///                        `DebugHooks.testAccountID`; with MATGATE_KEEP=1 (`build.sh run`) the token goes into the keychain and the account is kept
 ///   MATGATE_APPEARANCE=dark|light, MATGATE_NARROW=1 (a narrow window on the iPad; =upright: narrow while held upright), MATGATE_NO_BROWSER=1 (the sign-in opens no page)
@@ -65,7 +66,8 @@ enum DebugHooks {
             let seeded = DispatchSemaphore(value: 0)
             let library = model.library, accounts = model.accountStore, desks = model.deskStore
             var data = DemoLibrary.library()
-            for (connection, password) in liveConnections() {
+            if flag("DEMO_OWN") { DemoEngine.seed(model.knownHosts) }
+            for (connection, password) in liveConnections() + (flag("DEMO_OWN") ? DemoEngine.connections() : []) {
                 data.connections.append(connection)
                 if !password.isEmpty { model.vault.setPassword(password, for: connection.id) }
             }
@@ -119,6 +121,10 @@ enum DebugHooks {
     /// shared with the tests of the engines. `MATGATE_LIVE_SSH=host:port` (+ `MATGATE_LIVE_SSH_USER`, default demo, `MATGATE_LIVE_SSH_PASSWORD`) = "Live SSH".
     /// `MATGATE_LIVE_FILES=host` (+ `MATGATE_LIVE_FILES_PASSWORD`, user demo) = "Live SFTP", "Live FTP", "Live SMB", "Live WebDAV" at the ports of the
     /// throwaway file servers (WebDAV: https with a certificate of its own).
+    /// `MATGATE_LIVE_WEB=host` (+ `MATGATE_LIVE_WEB_PASSWORD`, user demo) = "Live http", "Live TLS", … at the ports of `scripts/test-website.mjs`;
+    /// `MATGATE_LIVE_WEB_URL` = "Live URL", any other address; `MATGATE_LIVE_PROXMOX` = "Live Proxmox", its port 14885 led to a port 8006.
+    /// `MATGATE_LIVE_DB=host` (+ `MATGATE_LIVE_DB_PASSWORD`, user demo) = "Live PostgreSQL", "Live MariaDB" (a certificate of their own) and the same "Klartext" (no
+    /// TLS) and "ohne Passwort" (none saved) at the ports 14840 to 14843; `MATGATE_LIVE_MSSQL=host:port` = "Live SQL Server" (user sa, the same password).
     static func liveConnections() -> [(RemoteConnection, String)] {
         func split(_ address: String) -> (String, Int)? {
             guard let colon = address.lastIndex(of: ":"), let port = Int(address[address.index(after: colon)...]) else { return nil }
@@ -172,7 +178,55 @@ enum DebugHooks {
                 result.append((c, environment["MATGATE_LIVE_FILES_PASSWORD"] ?? ""))
             }
         }
+        if let host = environment["MATGATE_LIVE_WEB"], !host.isEmpty {
+            let password = environment["MATGATE_LIVE_WEB_PASSWORD"] ?? ""
+            for (name, address, login, ignore) in [("http", "http://\(host):14880/", "", false), ("TLS", "https://\(host):14881/", "", false),
+                                                   ("ohne Prüfung", "https://\(host):14881/", "", true), ("Klartext Basic", "http://\(host):14882/", password, false),
+                                                   ("Basic", "https://\(host):14883/", password, true), ("Digest", "https://\(host):14884/", "", true),
+                                                   ("Weiter", "http://\(host):14880/weiter?nach=http://\(host):14882/", password, false),
+                                                   ("Umleitung TLS", "https://\(host):14881/weiter?nach=https://\(host):14883/", password, true),
+                                                   ("NTLM", "http://\(host):14886/", password, false)] {
+                result.append((website("Live " + name, address, ignore: ignore), login))
+            }
+        }
+        if let host = environment["MATGATE_LIVE_DB"], !host.isEmpty {
+            let password = environment["MATGATE_LIVE_DB_PASSWORD"] ?? ""
+            for (name, kind, port, login) in [("PostgreSQL", RemoteProtocol.postgres, 14840, password), ("PostgreSQL Klartext", .postgres, 14841, password),
+                                              ("MariaDB", .mySQL, 14842, password), ("MariaDB Klartext", .mySQL, 14843, password),
+                                              ("ohne Passwort", .postgres, 14840, ""), ("falsches Passwort", .mySQL, 14842, "falsch")] {
+                result.append((database("Live " + name, kind, host, port), login))
+            }
+        }
+        if let address = environment["MATGATE_LIVE_MSSQL"], let (host, port) = split(address) {
+            result.append((database("Live SQL Server", .sqlServer, host, port, user: "sa"), environment["MATGATE_LIVE_DB_PASSWORD"] ?? ""))
+        }
+        if let address = environment["MATGATE_LIVE_PROXMOX"], !address.isEmpty {
+            result.append((website("Live Proxmox", address, ignore: true), environment["MATGATE_LIVE_WEB_PASSWORD"] ?? ""))
+        }
+        if let address = environment["MATGATE_LIVE_WEB_URL"], !address.isEmpty { result.append((website("Live URL", address, ignore: true, user: ""), "")) }
         return result
+    }
+
+    private static func database(_ name: String, _ kind: RemoteProtocol, _ host: String, _ port: Int, user: String = "demo") -> RemoteConnection {
+        var c = RemoteConnection()
+        c.name = name
+        c.protocolKind = kind
+        c.host = host
+        c.port = port
+        c.userName = user
+        c.database = "demo"
+        c.ignoreCertificate = false
+        return LibraryRules.normalize(c)
+    }
+
+    private static func website(_ name: String, _ address: String, ignore: Bool, user: String = "demo") -> RemoteConnection {
+        var c = RemoteConnection()
+        c.name = name
+        c.protocolKind = .website
+        c.url = address
+        c.userName = user
+        c.ignoreCertificate = ignore
+        return LibraryRules.normalize(c)
     }
 
     /// Whether a session opens the invented desktop (`MATGATE_DEMO`): every connection of the invented library and the invented Matgate – not

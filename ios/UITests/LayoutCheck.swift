@@ -28,7 +28,7 @@ enum LayoutCheck {
 
     private static let controls: Set<XCUIElement.ElementType> = [.button, .switch, .toggle, .textField, .secureTextField, .textView, .searchField, .segmentedControl,
                                                                  .slider, .stepper, .popUpButton, .menuButton, .link, .datePicker, .picker]
-    private static let scrolls: Set<XCUIElement.ElementType> = [.scrollView, .table, .collectionView]
+    private static let scrolls: Set<XCUIElement.ElementType> = [.scrollView, .table, .collectionView, .webView]
     /// iOS's own: the keyboard, the wheels.
     private static let ignored: Set<XCUIElement.ElementType> = [.keyboard, .key, .pickerWheel, .statusBar, .touchBar]
 

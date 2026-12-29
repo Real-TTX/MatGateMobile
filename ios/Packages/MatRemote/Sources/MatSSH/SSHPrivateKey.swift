@@ -4,14 +4,16 @@ import Foundation
 import NIOSSH
 
 /// A private key for SSH as a person has it in a file: OpenSSH's own format (`-----BEGIN OPENSSH PRIVATE KEY-----`, `ssh-keygen`'s default, with or
-/// without a passphrase – bcrypt and AES-CTR/CBC), PKCS#8 (`BEGIN PRIVATE KEY`: Ed25519, ECDSA) and SEC1 (`BEGIN EC PRIVATE KEY`). Ed25519 and ECDSA
-/// (P-256, P-384, P-521) – what SwiftNIO SSH signs with. RSA and DSA are recognised and refused with a sentence that says so.
+/// without a passphrase – bcrypt and AES-CTR/CBC), PKCS#8 (`BEGIN PRIVATE KEY`), SEC1 (`BEGIN EC PRIVATE KEY`) and PKCS#1 (`BEGIN RSA PRIVATE KEY`).
+/// Ed25519, ECDSA (P-256, P-384, P-521) and RSA of 2048 to 8192 bits (`RSAKeyFile`) – what our SwiftNIO SSH signs with. DSA is recognised and refused
+/// with a sentence that says so.
 public struct SSHPrivateKey: Sendable {
     public enum Kind: String, Sendable, Equatable {
         case ed25519 = "ssh-ed25519"
         case p256 = "ecdsa-sha2-nistp256"
         case p384 = "ecdsa-sha2-nistp384"
         case p521 = "ecdsa-sha2-nistp521"
+        case rsa = "ssh-rsa"
     }
 
     public enum ParseError: Error, Equatable, Sendable {
@@ -21,8 +23,10 @@ public struct SSHPrivateKey: Sendable {
         case needsPassphrase
         /// The passphrase does not open it.
         case wrongPassphrase
-        /// A key type MatGate cannot sign with yet ("RSA", "DSA", …).
+        /// A key type MatGate cannot sign with ("DSA", …).
         case unsupportedType(String)
+        /// An RSA key of this many bits: too short, or longer than the system computes with.
+        case rsaSize(Int)
         /// An encryption of the key file not supported ("aes256-gcm@openssh.com", "PKCS#8 encrypted", …).
         case unsupportedCipher(String)
         case damaged
@@ -60,7 +64,9 @@ public struct SSHPrivateKey: Sendable {
             (kind, key) = try Self.sec1(der)
             comment = ""
         case "RSA PRIVATE KEY":
-            throw ParseError.unsupportedType("RSA")
+            if text.contains("Proc-Type: 4,ENCRYPTED") { throw ParseError.unsupportedCipher("PEM") }
+            (kind, key) = (.rsa, try RSAKeyFile.pkcs1(der))
+            comment = ""
         case "DSA PRIVATE KEY":
             throw ParseError.unsupportedType("DSA")
         case "ENCRYPTED PRIVATE KEY":
@@ -96,8 +102,7 @@ public struct SSHPrivateKey: Sendable {
         if let key = try? P256.Signing.PrivateKey(derRepresentation: data) { return (.p256, NIOSSHPrivateKey(p256Key: key)) }
         if let key = try? P384.Signing.PrivateKey(derRepresentation: data) { return (.p384, NIOSSHPrivateKey(p384Key: key)) }
         if let key = try? P521.Signing.PrivateKey(derRepresentation: data) { return (.p521, NIOSSHPrivateKey(p521Key: key)) }
-        // rsaEncryption 1.2.840.113549.1.1.1
-        if der.windowContains([0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01]) { throw ParseError.unsupportedType("RSA") }
+        if let rsa = RSAKeyFile.pkcs1(inPKCS8: der) { return (.rsa, try RSAKeyFile.pkcs1(rsa)) }
         throw ParseError.notAKey
     }
 
@@ -205,7 +210,10 @@ struct OpenSSHKeyFile {
                 return (.p521, NIOSSHPrivateKey(p521Key: try P521.Signing.PrivateKey(rawRepresentation: Self.fixed(scalar, 66))), comment)
             }
         case "ssh-rsa":
-            throw SSHPrivateKey.ParseError.unsupportedType("RSA")
+            guard let modulus = reader.bytes(), let exponent = reader.bytes(), let secret = reader.bytes(), let coefficient = reader.bytes(),
+                  let p = reader.bytes(), let q = reader.bytes() else { throw SSHPrivateKey.ParseError.damaged }
+            let key = try RSAKeyFile.openSSH(modulus: modulus, exponent: exponent, secret: secret, coefficient: coefficient, p: p, q: q)
+            return (.rsa, key, reader.string() ?? "")
         case "ssh-dss":
             throw SSHPrivateKey.ParseError.unsupportedType("DSA")
         default:
@@ -260,13 +268,5 @@ struct SSHReader {
 
     mutating func string() -> String? {
         bytes().flatMap { String(bytes: $0, encoding: .utf8) }
-    }
-}
-
-extension Array where Element == UInt8 {
-    func windowContains(_ needle: [UInt8]) -> Bool {
-        guard needle.count <= count else { return false }
-        for start in 0...(count - needle.count) where self[start..<start + needle.count].elementsEqual(needle) { return true }
-        return false
     }
 }

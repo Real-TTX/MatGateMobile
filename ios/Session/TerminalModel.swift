@@ -124,7 +124,7 @@ final class TerminalModel: Identifiable {
     private(set) var fontSize: CGFloat
     private(set) var columns = 0
     private(set) var rows = 0
-    /// A key that could not be used (RSA, damaged): said once in the terminal, the password was asked instead.
+    /// A key that could not be used (DSA, too short, damaged): said once in the terminal, the password was asked instead.
     private(set) var keyNote: String?
 
     /// The on-screen keyboard is wanted.
@@ -353,6 +353,7 @@ final class TerminalModel: Identifiable {
         ssh.password = given?.password ?? context.vault.password(for: id) ?? ""
         ssh.privateKey = context.vault.privateKey(for: id)
         ssh.passphrase = givenPassphrase ?? context.vault.passphrase(for: id)
+        ssh.knownHostKey = context.knownHosts.subject(host: ssh.host, port: ssh.port, scheme: Self.knownHostsScheme)
         return TerminalRequest(target: ssh)
     }
 

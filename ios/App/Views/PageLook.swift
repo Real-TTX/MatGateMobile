@@ -46,6 +46,13 @@ extension View {
             .toolbarBackground(.visible, for: .navigationBar)
     }
 
+    /// A question whose answers stand below what is asked: as high as a page on an iPad. In the form sheet of iOS the answers were below its edge, and nothing
+    /// said so (28.12.2026: "Nur diesmal" of a certificate, every button of a changed one). Before iOS 18 it is drawn up.
+    @ViewBuilder
+    func questionSheet() -> some View {
+        if #available(iOS 18, *) { presentationSizing(.page) } else { self }
+    }
+
     /// The same for a page with a large title (`PageBar`).
     func pageBar() -> some View {
         modifier(PageBar())
@@ -85,6 +92,30 @@ struct FittingTitle: ToolbarContent {
             .dynamicTypeSize(...DynamicTypeSize.large) // as iOS does with a small title
             .accessibilityAddTraits(.isHeader)
         }
+    }
+}
+
+/// The title of a page and below it, small, who one is talking to: as high as the bar with any size of letters, the title smaller before it is cut off – in the
+/// middle: a table's name differs at its end. VoiceOver reads it as one heading.
+struct TwoLineTitle<Below: View>: View {
+    let title: String
+    @ViewBuilder let below: Below
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ViewThatFits(in: .horizontal) {
+                Text(verbatim: title).font(.subheadline.weight(.semibold))
+                Text(verbatim: title).font(.footnote.weight(.semibold))
+                Text(verbatim: title).font(.footnote.weight(.semibold)).minimumScaleFactor(0.8)
+            }
+            HStack(spacing: 3) { below }
+                .font(.caption2)
+        }
+        .lineLimit(1)
+        .truncationMode(.middle)
+        .dynamicTypeSize(...DynamicTypeSize.large) // as iOS does with a small title
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 

@@ -3,6 +3,7 @@ import Foundation
 import MatFiles
 import MatRemoteCore
 import NIOCore
+import NIOSSH
 import XCTest
 @testable import MatSSH
 
@@ -642,6 +643,37 @@ final class SFTPFileSystemTests: XCTestCase {
         XCTAssertEqual(tree.below, ["Ordner", "a", "neu"])
         XCTAssertEqual(host.requests.count, 1)
         XCTAssertEqual(host.keys.count, 1)
+    }
+
+    /// The server is known by a key it does not show first: that one again, also when connecting by itself.
+    func testTheKeyTheServerIsKnownByIsAskedForAgain() async throws {
+        let p256 = NIOSSHPrivateKey(p256Key: .init())
+        server.hostKeys.append(p256)
+        let known = SSHHostKey(host: "127.0.0.1", port: server.port, key: p256.publicKey).sha256
+        var target = FileTarget(kind: .sftp, host: "127.0.0.1", port: server.port, userName: "demo", password: "right")
+        target.knownHostKey = "ecdsa-sha2-nistp256"
+        let files = SFTPFileSystem(target: target)
+        open.append(files)
+        let host = FakeFileHost()
+        try await files.connect(host: host)
+        await server.drop()
+        _ = try await files.list("/")
+        XCTAssertEqual(server.connections, 2)
+        XCTAssertEqual(Set(host.keys.map(\.sha256)), [known])
+    }
+
+    /// Trusted by its only key, the server gets one that would usually be asked for first.
+    func testAServerThatGetsAnotherKeyMeanwhileStaysKnown() async throws {
+        let ed = server.hostKeys
+        server.hostKeys = [NIOSSHPrivateKey(p256Key: .init())]
+        let files = files()
+        let host = FakeFileHost()
+        try await files.connect(host: host)
+        server.hostKeys += ed
+        host.decision = .reject
+        await server.drop()
+        _ = try await files.list("/")
+        XCTAssertEqual(server.connections, 2)
     }
 
     func testAChangedServerIsNotTrustedAgain() async throws {

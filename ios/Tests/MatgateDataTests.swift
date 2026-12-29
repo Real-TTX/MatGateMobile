@@ -117,7 +117,7 @@ final class MatgateDataTests: XCTestCase {
         XCTAssertEqual(values.map(\.text), ["a", nil, "3", "2.5", "true"])
     }
 
-    /// From Matgate 0.80.0 on a Matgate's databases and websites open in the app – never as a session; the own library's and an older Matgate's
+    /// From Matgate 0.80.0 on a Matgate's databases and websites open in the app – never as a session; an older Matgate's
     /// stay dimmed.
     func testTheTreeOpensThemFrom080On() {
         var account = MatgateAccount(name: "MatGate", serverUrl: "https://gate.example.invalid")

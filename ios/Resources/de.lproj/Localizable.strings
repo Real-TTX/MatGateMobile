@@ -152,6 +152,7 @@
 "Please give the connection a name." = "Bitte gib der Verbindung einen Namen.";
 "The name may be at most %lld characters long." = "Der Name darf höchstens %lld Zeichen lang sein.";
 "Please enter the address (computer name or IP)." = "Bitte gib die Adresse an (Rechnername oder IP).";
+"Please enter the computer name and the port of the instance." = "Gib den Rechnernamen und den Port der Instanz ein.";
 "The address is not valid (a computer name, IPv4 or IPv6, without spaces and without a port)." = "Die Adresse ist ungültig (Rechnername, IPv4 oder IPv6, ohne Leerzeichen und ohne Port).";
 "The port must be between 1 and 65535 (empty: the default)." = "Der Port muss zwischen 1 und 65535 liegen (leer: Standard).";
 "User name and domain may be at most 256 characters long." = "Benutzername und Domäne dürfen höchstens 256 Zeichen lang sein.";
@@ -234,10 +235,12 @@
 "Trusted %@" = "Vertraut seit %@";
 "Forget" = "Vergessen";
 "Forget all" = "Alle vergessen";
+"Encrypted servers" = "Verschlüsselte Server";
+"MatGate warns you when one of them is no longer encrypted." = "MatGate warnt dich, wenn einer davon nicht mehr verschlüsselt ist.";
 "Forget every trusted certificate?" = "Alle vertrauten Zertifikate vergessen?";
 "A forgotten certificate is shown and asked for again at the next connection." = "Ein vergessenes Zertifikat wird beim nächsten Verbinden wieder gezeigt und erfragt.";
 "The engines of MatGate (RDP and VNC) are Swift ports of Mat.Remote, the engine of the MatGate server (MIT licence, same maker). VNC's DES is the MatGate server's VncDes, written from the standard (FIPS 46-3)." = "Die Engines von MatGate (RDP und VNC) sind Swift-Portierungen von Mat.Remote, der Engine des MatGate-Servers (MIT-Lizenz, vom selben Hersteller). Das DES von VNC ist das VncDes des MatGate-Servers, nach dem Standard geschrieben (FIPS 46-3).";
-"TLS, the network and the cryptography of the sign-ins are those of iOS. The terminal (SSH) uses SwiftNIO SSH (Apache 2.0, its cryptography is CryptoKit of iOS) and SwiftTerm (MIT)." = "TLS, das Netzwerk und die Kryptografie der Anmeldungen sind die von iOS. Das Terminal (SSH) nutzt SwiftNIO SSH (Apache 2.0, seine Kryptografie ist CryptoKit von iOS) und SwiftTerm (MIT).";
+"TLS, the network and the cryptography of the sign-ins are those of iOS. The terminal (SSH) uses SwiftNIO SSH (Apache 2.0, with RSA keys added by MatGate; its cryptography is that of iOS) and SwiftTerm (MIT)." = "TLS, das Netzwerk und die Kryptografie der Anmeldungen sind die von iOS. Das Terminal (SSH) nutzt SwiftNIO SSH (Apache 2.0, von MatGate um RSA-Schlüssel ergänzt; seine Kryptografie ist die von iOS) und SwiftTerm (MIT).";
 "Opens the session" = "Öffnet die Sitzung";
 
 /* the session */
@@ -285,6 +288,8 @@
 "User name" = "Benutzername";
 "Sign in" = "Anmelden";
 "The sign-in was refused. Check the user name and password." = "Die Anmeldung wurde abgelehnt. Prüfe Benutzername und Passwort.";
+"“%@” asks for this sign-in. This device does not keep it." = "„%@“ fragt nach dieser Anmeldung. Dieses Gerät merkt sie sich nicht.";
+"“%@” asks for this sign-in, not “%@”." = "„%1$@“ fragt nach dieser Anmeldung, nicht „%2$@“.";
 "MatGate asks for this sign-in. This device does not keep it." = "MatGate fragt nach dieser Anmeldung. Dieses Gerät merkt sie sich nicht.";
 "Save password" = "Passwort speichern";
 "In the keychain of this device; it never leaves it." = "Im Schlüsselbund dieses Geräts; es verlässt das Gerät nie.";
@@ -310,10 +315,11 @@
 "Import key file" = "Schlüsseldatei importieren";
 "Import another key file" = "Andere Schlüsseldatei importieren";
 "The key is not on this device yet. Import it here." = "Der Schlüssel ist noch nicht auf diesem Gerät. Importiere ihn hier.";
-"Ed25519 or ECDSA; the key stays on this device." = "Ed25519 oder ECDSA; der Schlüssel bleibt auf diesem Gerät.";
+"Ed25519, ECDSA or RSA; the key stays on this device." = "Ed25519, ECDSA oder RSA; der Schlüssel bleibt auf diesem Gerät.";
 "The file is no private key." = "Die Datei ist kein privater Schlüssel.";
 "This is a public key. MatGate needs the private key (the file without .pub)." = "Das ist ein öffentlicher Schlüssel. MatGate braucht den privaten Schlüssel (die Datei ohne .pub).";
-"MatGate cannot use %@ keys. Take an Ed25519 or ECDSA key." = "%@-Schlüssel kann MatGate nicht. Nimm einen Ed25519- oder ECDSA-Schlüssel.";
+"MatGate cannot use %@ keys. Take an Ed25519, ECDSA or RSA key." = "%@-Schlüssel kann MatGate nicht. Nimm einen Ed25519-, ECDSA- oder RSA-Schlüssel.";
+"This RSA key has %@ bits. MatGate takes 2048 to 8192." = "Dieser RSA-Schlüssel hat %@ Bit. MatGate nimmt 2048 bis 8192.";
 "The key cannot be read." = "Der Schlüssel lässt sich nicht lesen.";
 "Checking the host key…" = "Prüfe den Hostschlüssel…";
 "Connected as %@" = "Verbunden als %@";
@@ -344,7 +350,6 @@
 "The key %@ is protected by a passphrase." = "Der Schlüssel %@ ist mit einer Passphrase geschützt.";
 "The key is protected by a passphrase." = "Der Schlüssel ist mit einer Passphrase geschützt.";
 "Save passphrase" = "Passphrase speichern";
-"Unlock key" = "Schlüssel entsperren";
 "Unlock" = "Entsperren";
 "The host key has changed" = "Der Hostschlüssel hat sich geändert";
 "Unknown host key" = "Unbekannter Hostschlüssel";
@@ -394,6 +399,54 @@
 "MatGate sent an answer the app cannot read." = "MatGate hat eine Antwort geschickt, die die App nicht lesen kann.";
 "This connection is no longer shared with you." = "Diese Verbindung ist nicht mehr für dich freigegeben.";
 "Open in the app" = "Öffnen";
+"Load more rows" = "Weitere Zeilen laden";
+"Stopping …" = "Wird gestoppt …";
+"Stopped." = "Gestoppt.";
+"A statement is still running." = "Eine Anweisung läuft noch.";
+/* Databases of this device (docs/MATGATE.md › 17) */
+"The name of the database is not valid (at most 128 characters)." = "Der Name der Datenbank ist nicht gültig (höchstens 128 Zeichen).";
+"With a domain you sign in with a Windows account." = "Mit einer Domäne meldest du dich mit einem Windows-Konto an.";
+"A server that is not checked can ask for your password in plain text." = "Ein nicht geprüfter Server kann dein Passwort im Klartext verlangen.";
+"No encryption" = "Keine Verschlüsselung";
+"Others in the network can read your password, your statements and the data." = "Andere im Netz können dein Passwort, deine Anweisungen und die Daten mitlesen.";
+"Others in the network can read your statements and the data, but not your password." = "Andere im Netz können deine Anweisungen und die Daten mitlesen, dein Passwort aber nicht.";
+"This server was encrypted before. Someone could be listening in." = "Dieser Server war vorher verschlüsselt. Jemand könnte mithören.";
+"Connect anyway" = "Trotzdem verbinden";
+"Line %lld" = "Zeile %lld";
+"Code %@" = "Code %@";
+"The connection was lost. The statement may be carried out nevertheless." = "Die Verbindung ist abgebrochen. Die Anweisung wird vielleicht trotzdem ausgeführt.";
+"The server did not confirm the stop. The statement may be carried out nevertheless." = "Der Server hat den Stopp nicht bestätigt. Die Anweisung wird vielleicht trotzdem ausgeführt.";
+"The server did not finish in time. The statement may be carried out nevertheless." = "Der Server wurde nicht rechtzeitig fertig. Die Anweisung wird vielleicht trotzdem ausgeführt.";
+"The server did not finish in time." = "Der Server wurde nicht rechtzeitig fertig.";
+"The server refused the statement." = "Der Server hat die Anweisung abgelehnt.";
+"The server offers no encryption." = "Der Server bietet keine Verschlüsselung an.";
+"There is nothing of this name." = "Unter diesem Namen gibt es nichts.";
+"This account may not do that." = "Dieses Konto darf das nicht.";
+"The password has expired. Set a new one on the server." = "Das Passwort ist abgelaufen. Setze am Server ein neues.";
+"This account is locked on the server." = "Dieses Konto ist am Server gesperrt.";
+"The server wants a way to sign in that MatGate does not have: %@" = "Der Server verlangt eine Anmeldung, die MatGate nicht kann: %@";
+"The server was encrypted before and is not any more. Someone could be listening in." = "Der Server war vorher verschlüsselt und ist es nicht mehr. Jemand könnte mithören.";
+"There is no computer of this name. Check the address." = "Einen Computer mit diesem Namen gibt es nicht. Prüfe die Adresse.";
+"The server has too many connections. Try again later." = "Der Server hat zu viele Verbindungen. Versuche es später noch einmal.";
+"No such database answers here. Check the kind, address and port." = "Hier antwortet keine solche Datenbank. Prüfe Art, Adresse und Port.";
+"The server is too old for MatGate (version %@)." = "Der Server ist für MatGate zu alt (Version %@).";
+"The answer is too large for this device." = "Die Antwort ist zu groß für dieses Gerät.";
+"Type a statement first." = "Schreib zuerst eine Anweisung.";
+"The database cannot have this name." = "Diesen Namen kann die Datenbank nicht haben.";
+"The connection is not open. Try again." = "Die Verbindung ist nicht offen. Versuche es noch einmal.";
+/* Websites of this device (docs/MATGATE.md › 17) */
+"Open website" = "Website öffnen";
+"The address is not a website (https://…)." = "Die Adresse ist keine Website (https://…).";
+"Enter the user name and password below, not in the address." = "Trag Benutzername und Passwort unten ein, nicht in der Adresse.";
+"Only for a website that asks in the browser’s own window, and for Proxmox." = "Nur für Websites, die im Fenster des Browsers danach fragen, und für Proxmox.";
+"The connection is not encrypted: others in the network can read the password." = "Die Verbindung ist nicht verschlüsselt: Andere im Netz können das Passwort mitlesen.";
+"The certificate of “%@” is not trusted." = "Dem Zertifikat von „%@“ wird nicht vertraut.";
+"Share address" = "Adresse teilen";
+"Open in Safari" = "In Safari öffnen";
+"Delete website data" = "Website-Daten löschen";
+"Delete the data of this website?" = "Daten dieser Website löschen?";
+"You are signed out there on this device." = "Du bist dort auf diesem Gerät dann abgemeldet.";
+"Not downloaded" = "Nicht geladen";
 "%lld results" = "%lld Ergebnisse";
 
 /* Session bar (docs/MATGATE.md › 7) */
@@ -565,7 +618,7 @@
 "This cannot be undone." = "Das lässt sich nicht rückgängig machen.";
 "Delete %lld items?" = "%lld Objekte löschen?";
 "Stop the transfer?" = "Übertragung abbrechen?";
-"Stop and close" = "Abbrechen und schließen";
+"Stop and close" = "Stoppen und schließen";
 "Files are still on their way." = "Es sind noch Dateien unterwegs.";
 "Not everything could be read on this device" = "Nicht alles ließ sich auf diesem Gerät lesen";
 "Search in this folder" = "In diesem Ordner suchen";
@@ -646,7 +699,9 @@
 "This does not work with a link." = "Das geht mit einer Verknüpfung nicht.";
 "A folder cannot go into itself." = "Ein Ordner passt nicht in sich selbst.";
 "Nothing can be moved from one share to another. Copy it instead." = "Von einer Freigabe in eine andere lässt sich nichts verschieben. Kopiere es stattdessen.";
-"The server demands SMB 3 or encryption, which MatGate does not have yet. Allow SMB 2.1 there." = "Der Server verlangt SMB 3 oder Verschlüsselung, das kann MatGate noch nicht. Erlaube dort SMB 2.1.";
+"No version of SMB fits. Allow SMB 3 with encryption on the server." = "Keine SMB-Version passt. Erlaube am Server SMB 3 mit Verschlüsselung.";
+"An answer of the server was not genuine. Try again in another network." = "Eine Antwort des Servers war nicht echt. Versuche es in einem anderen Netz.";
+"The server’s answer could not be read. Try again." = "Die Antwort des Servers ließ sich nicht lesen. Versuche es noch einmal.";
 "The server only has the unsafe SMB 1. Switch on SMB 2 there." = "Der Server kann nur das unsichere SMB 1. Schalte dort SMB 2 ein.";
 "No file server (SMB) answers here. Check the address and port." = "Hier antwortet kein Dateiserver (SMB). Prüfe Adresse und Port.";
 "The server offers no SFTP. Switch it on there." = "Der Server bietet kein SFTP an. Schalte es dort ein.";

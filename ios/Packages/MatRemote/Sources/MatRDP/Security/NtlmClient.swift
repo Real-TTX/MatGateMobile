@@ -21,18 +21,23 @@ public struct NtlmClientOptions: Sendable {
     /// specification is from a client older than that, which is the one reason to switch it off.
     public var extendedProtection: Bool
 
+    /// Whether `NtlmClient.sessionKey` has the exported session key after the exchange: SMB makes its own keys of it. CredSSP needs none.
+    public var keepsSessionKey: Bool
+
     public init(
         clientChallenge: [UInt8]? = nil,
         exportedSessionKey: [UInt8]? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
         operatingSystemVersion: (major: UInt8, minor: UInt8, build: UInt16) = (10, 0, 26100),
-        extendedProtection: Bool = true
+        extendedProtection: Bool = true,
+        keepsSessionKey: Bool = false
     ) {
         self.clientChallenge = clientChallenge
         self.exportedSessionKey = exportedSessionKey
         self.now = now
         self.operatingSystemVersion = operatingSystemVersion
         self.extendedProtection = extendedProtection
+        self.keepsSessionKey = keepsSessionKey
     }
 }
 
@@ -79,6 +84,9 @@ public final class NtlmClient {
     public let user: String
 
     public let domain: String
+
+    /// The exported session key, once the challenge is answered and until `dispose`; only with `NtlmClientOptions.keepsSessionKey`.
+    public private(set) var sessionKey: [UInt8]?
 
     /// True once the answer to the challenge exists: from then on encrypt and decrypt work.
     public var hasSession: Bool { session != nil }
@@ -242,6 +250,7 @@ public final class NtlmClient {
         }
 
         session = try NtlmSession(exportedSessionKey: exportedSessionKey, negotiated: negotiated)
+        if options.keepsSessionKey { sessionKey = Array(exportedSessionKey[...]) }
 
         SecurityPrimitives.zeroMemory(&responseKey)
         SecurityPrimitives.zeroMemory(&self.responseKey!)
@@ -271,6 +280,11 @@ public final class NtlmClient {
         if responseKey != nil {
             SecurityPrimitives.zeroMemory(&responseKey!)
             responseKey = nil
+        }
+
+        if sessionKey != nil {
+            SecurityPrimitives.zeroMemory(&sessionKey!)
+            sessionKey = nil
         }
 
         session?.dispose()
