@@ -39,6 +39,10 @@ final class AppModel {
     private(set) var started: Bool
     /// A message for the person (a Matgate signed this device out).
     var notice: String?
+    /// The agents as they answered last, by the id of their entry; the one that is asked just now.
+    var agents: [String: AgentAccess] = [:]
+    var askingAgent: String?
+    @ObservationIgnored var agentTask: Task<Void, Never>?
     /// A website or a database open in the web view or the database browser (full screen over the library; docs/MATGATE.md › 17).
     var browsing: BrowseTarget? {
         didSet {
@@ -196,7 +200,12 @@ final class AppModel {
     /// Opens a session of a connection (or shows the one that runs), or its files in the window it was tapped in; `present: false` for a window of its own (a
     /// session only).
     func open(_ entry: ConnectionEntry, in files: FilesWindow, present: Bool = true) {
+        stopAskingAgent()
         if case .matgate = entry, entry.isSupported { markUsedHere(entry.id) }
+        if entry.protocolKind.isAgent {
+            if case .matgate(let account, let item) = entry { openAgent(account, item, in: files) }
+            return
+        }
         if entry.opensInApp, case .matgate(let account, let item) = entry {
             browsing = BrowseTarget(account: account, item: item)
             return
@@ -224,6 +233,7 @@ final class AppModel {
 
     /// Connects to an address that is in no list; the same one again shows the session that runs.
     func connect(to address: QuickAddress, as kind: RemoteProtocol, in files: FilesWindow) {
+        stopAskingAgent()
         var connection = address.connection(as: kind)
         if let known = quick.values.first(where: {
             $0.protocolKind == kind && $0.port == connection.port && $0.userName == connection.userName && $0.host.lowercased() == connection.host.lowercased()
@@ -568,6 +578,7 @@ final class AppModel {
     func openDesk(_ account: DeskAccount, deskId: String, name: String, mode: String = "control", present: Bool = true) {
         let title = name.trimmingCharacters(in: .whitespaces).isEmpty ? DeskAPI.formatId(deskId) : name
         let wanted = account.canViewOnly ? mode : "control"
+        stopAskingAgent()
         sessions.open(SessionTarget(deskAccount: account.id, deskId: deskId, name: title, mode: wanted), present: present)
     }
 

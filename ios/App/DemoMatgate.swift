@@ -4,6 +4,20 @@ import Foundation
 /// The invented Matgate takes changes too (`MATGATE_DEMO`): in memory, by the rules of Matgate's `AppLibrary` as far as the form meets them. Of a password or
 /// key it only remembers that there is one.
 enum DemoMatgate {
+    static let workshop = UUID(uuidString: "22222222-0000-4000-8000-000000000009")!
+    static let till = UUID(uuidString: "22222222-0000-4000-8000-000000000010")!
+
+    /// Its two computers with an agent: one offers everything, the other one is off.
+    static func agent(_ id: UUID) async throws -> MatgateAgent {
+        try await Task.sleep(nanoseconds: 400_000_000)
+        guard id == workshop else { return MatgateAgent(online: false, offline: .notConnected) }
+        return MatgateAgent(online: true, platform: "windows", services: [
+            AgentService(kind: .screen, service: "screen"), AgentService(kind: .files, service: "files"),
+            AgentService(kind: .terminal, service: "powershell", title: "PowerShell"),
+            AgentService(kind: .terminal, service: "cmd", title: DemoLibrary.text("Eingabeaufforderung", "Command prompt")),
+        ])
+    }
+
     static func save(_ change: MatgateConnectionChange, as id: UUID?, in library: MatgateLibrary) throws -> MatgateConnectionItem {
         func refuse(_ code: String, _ field: String? = nil, status: Int = 400) -> MatgateRefusal { MatgateRefusal(status: status, code: code, field: field) }
         var item: MatgateConnectionItem
@@ -29,7 +43,7 @@ enum DemoMatgate {
             item.host = host
         }
         if item.name.isEmpty { throw refuse("required", "name") }
-        if item.host.isEmpty { throw refuse("required", "host") }
+        if item.host.isEmpty && !kind.isAgent { throw refuse("required", "host") }
         if item.host.contains(where: \.isWhitespace) { throw refuse("invalid", "host") }
         if let port = change.port, !(0...65535).contains(port) { throw refuse("invalid", "port") }
         if !item.credentialName.isEmpty {

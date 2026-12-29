@@ -589,7 +589,7 @@ struct ConnectionRow: View {
                         Text(verbatim: entry.name)
                             .foregroundStyle(entry.isSupported ? Color.primary : Color.secondary)
                             .lineLimit(1)
-                        if model.sessions.session(entry.id) != nil { LiveDot() }
+                        if model.sessions.running(entry.id) != nil { LiveDot() }
                         if entry.isFavorite {
                             Image(systemName: "star.fill")
                                 .font(.caption)
@@ -682,10 +682,14 @@ struct ConnectionRow: View {
 
 /// The sign of a connection; dimmed for what MatGate does not open.
 struct ConnectionIcon: View {
+    @Environment(AppModel.self) private var model
     let entry: ConnectionEntry
 
     var body: some View {
+        let asked = model.askingAgent == entry.id
         ProtocolSign(kind: entry.protocolKind, dimmed: !entry.isSupported)
+            .opacity(asked ? 0.25 : 1)
+            .overlay { if asked { ProgressView() } }
     }
 }
 
@@ -753,6 +757,7 @@ struct ConnectionMenu: View {
             Button("Open files", systemImage: "folder") { model.open(entry, in: files) }
         } else if entry.isSupported {
             Button("Connect", systemImage: "play.fill") { model.open(entry, in: files) }
+            if entry.protocolKind.isAgent, case .matgate(let account, let item) = entry { agent(account, item) }
             if multipleWindows && UIDevice.current.userInterfaceIdiom == .pad, let target = SessionTarget(entry) {
                 Button("Open in new window", systemImage: "macwindow.badge.plus") {
                     model.open(entry, in: files, present: false)
@@ -776,6 +781,21 @@ struct ConnectionMenu: View {
         if let server = entry.deletesOnServer {
             Divider()
             Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteOnServer = server }
+        }
+    }
+
+    /// What it offered last; before it was ever asked, everything an agent may have. One that is only watched has its screen alone.
+    @ViewBuilder
+    private func agent(_ account: UUID, _ item: MatgateConnectionItem) -> some View {
+        if let access = model.agents[entry.id], !access.agent.services.isEmpty {
+            ForEach(access.agent.services) { service in
+                Button(service.name, systemImage: service.symbol) { model.open(service, of: access, in: files) }
+            }
+        } else if !item.isWatchOnly {
+            ForEach(AgentService.Kind.allCases, id: \.self) { kind in
+                let service = AgentService(kind: kind)
+                Button(service.name, systemImage: service.symbol) { model.openAgent(account, item, kind, in: files) }
+            }
         }
     }
 }

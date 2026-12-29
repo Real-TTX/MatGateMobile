@@ -358,6 +358,10 @@ enum DemoLibrary {
                 MatgateConnectionItem(id: DemoData.router, name: DemoLibrary.text("Router-Verwaltung", "Router admin"), protocolName: "website", host: "router.intern"),
                 MatgateConnectionItem(id: UUID(uuidString: "22222222-0000-4000-8000-000000000008")!, name: DemoLibrary.text("Zentrale Ablage", "Team files"), protocolName: "webdav",
                                       host: "https://cloud.intern/dav", hasStoredLogin: true),
+                MatgateConnectionItem(id: DemoMatgate.workshop, name: DemoLibrary.text("Müller Werkstatt", "Miller workshop"), protocolName: "agent", host: "",
+                                      folder: DemoLibrary.text("Kunden", "Customers"), level: "Edit"),
+                MatgateConnectionItem(id: DemoMatgate.till, name: DemoLibrary.text("Müller Kasse", "Miller till"), protocolName: "agent", host: "",
+                                      folder: DemoLibrary.text("Kunden", "Customers")),
             ])
         // what Anna may do: manage some, change some, only use the others ("Kunde Müller") or watch ("Empfang")
         for index in library.connections.indices {

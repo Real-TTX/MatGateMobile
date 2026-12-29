@@ -15,15 +15,19 @@ final class DemoTerminal: TerminalBackend, @unchecked Sendable {
 
     static let prompt = "\u{1b}[1;32mdemo@werkstatt\u{1b}[0m:\u{1b}[1;34m~\u{1b}[0m$ "
 
+    private let asks: Bool
+
+    init(asks: Bool = true) { self.asks = asks }
+
     func connect(host: SSHHost, columns: Int, rows: Int) async throws {
         lock.withLock { size = (columns, rows) }
         try await Task.sleep(nanoseconds: 200_000_000)
         // an invented host key, asked as a real one is (trust on first use)
         let key = SSHHostKey(host: "nas.local", port: 22, openSSH: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEbW2t4m3Tq9Vv0Xc4tJ1yQn8n2mGq7oZr5sWkPpLx1D demo")
-        guard await host.trust(key) != .reject else { throw ScreenError(.certificate, "The host key was not trusted.") }
+        if asks { guard await host.trust(key) != .reject else { throw ScreenError(.certificate, "The host key was not trusted.") } }
         // a key with a passphrase, whatever is typed opens it
         #if DEBUG
-        if DebugHooks.flag("DEMO_OWN") { _ = await host.passphrase(failed: false) }
+        if asks, DebugHooks.flag("DEMO_OWN") { _ = await host.passphrase(failed: false) }
         #endif
         print("Linux werkstatt 6.12.0-matgate #1 SMP aarch64\r\n\r\n"
             + "  System load:  0.08               Processes:    142\r\n"

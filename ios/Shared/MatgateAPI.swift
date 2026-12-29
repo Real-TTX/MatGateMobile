@@ -143,8 +143,16 @@ struct MatgateAPI: Sendable {
     }
 
     /// The library; with the revision of the copy the answer is 304 while nothing changed.
+    /// What a computer with an agent offers just now. Matgate itself waits for the computer's answer.
+    func agent(_ connection: UUID) async throws -> MatgateAgent {
+        var request = client.request("agent/" + connection.uuidString.lowercased())
+        request.timeoutInterval = 40
+        return try await mapped { try JSONDecoder().decode(MatgateAgent.self, from: try await client.send(request).0) }
+    }
+
     func library(revision: String?) async throws -> MatgateLibraryAnswer {
-        var request = client.request("library")
+        // agents only when asked for: an older app would show them and could not open them (Matgate 0.107.0; an older one does not look at it)
+        var request = client.request("library", query: [URLQueryItem(name: "agents", value: "1")])
         if let revision, !revision.isEmpty {
             request.setValue("\"\(revision)\"", forHTTPHeaderField: "If-None-Match")
         }

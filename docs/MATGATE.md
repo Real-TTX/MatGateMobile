@@ -256,7 +256,7 @@ Not changed: library, screen socket, `/app/api/me`.
 - Watch-only: the input UI is hidden.
 - Audio: off this round.
 
-Every Matgate RDP/VNC item, with or without a stored login, opens through the screen socket. Other protocols are listed greyed out ("in MatGate noch nicht").
+Every Matgate RDP/VNC item, with or without a stored login, opens through the screen socket. Other protocols are listed greyed out ("in MatGate noch nicht"); a computer with an agent: section 22.
 
 ---
 
@@ -1192,3 +1192,35 @@ the others by name) and **"Verbindung"** (small and on the lock screen: one conn
   way in the window and a statement that runs in an own database are not broken off: then the tap only brings MatGate to the front. So it does when the connection is open already.
 - `matgate-desk` stays the scheme of the desk sign-in.
 - Tests: `WidgetTests`; `MATGATE_WIDGET_GALLERY=1` (DEBUG) shows the widgets in the app, UI `WidgetGalleryTests`.
+
+## 22. Agents
+
+Owner, 29.12.2026: can the app get at a computer with a MatGate agent? The agent is Matgate's own program on a PC, a Mac or a Linux computer: its screen, its files and terminals without RDP,
+VNC or SSH. Matgate 0.107.0 opens them for apps; the app has no way of its own to an agent, and it does not install one.
+
+**The API** (device token; Matgate `EndpointMapping.AppAgent.cs`)
+- `GET /app/api/library?agents=1` lists them too (`protocol: "agent"`, the host may be empty). An older Matgate does not look at the question: it has none for the app, and nothing is said about it.
+- `GET /app/api/agent/{id}`: `online`, `platform` (the agent's program: `win-x64`, `osx-arm64`, `linux-x64` …), `services` (`kind` screen/files/terminal, `id`, `title`, `watchOnly`) in the order they are offered; or
+  `offline` (`notConnected`, `unreachable`). Matgate waits for the computer itself, so the app waits up to 40 s.
+- `WS /app/api/agent/{id}/screen` and `/terminal?plugin=…`, files through `/app/api/files/{id}/…` (section 19).
+
+**What opens** (`App/AgentOpening.swift`, `Shared/MatgateAgent.swift`)
+- A tap asks first (the sign of the connection turns meanwhile; opening anything else breaks it off), then opens the first service. A session of that computer that runs is shown at once.
+- The other services are a tap away: a line of its own in the phone's unfolded bar, symbols in the iPad's line (one menu where that is narrow), over the files at the
+  bottom of the phone and in the iPad's bar. Several terminals are a menu.
+  A long press on the connection offers them without the screen before.
+- One sentence when nothing opens: not connected, not reached by the server, nothing offered, no files, no terminal.
+- The session of the screen has the id of the connection, a terminal `…#<plugin>`: both run beside each other. The phone shows one page over the library at a time, so the session leaves the
+  screen before the files come (`Covers.gone`) and goes on behind them.
+- A window of its own on the iPad has no other services: they would open in the window behind it.
+- Its form has a name, a folder, an address and a note; there is no sign-in. The app makes no agents.
+
+**Its screen** (`MatgateScreen/AgentScreen.swift`; the wire is section 5's)
+- It keeps the size of its monitor: no resolution, no scale. With more than one monitor the display panel chooses one or all of them (`screen.config {monitor}`).
+- Quality "Flüssig", "Mittel", "Sparsam". The pointer comes as a PNG. Ctrl+Alt+Del only for Windows.
+- A Mac that does not let its agent use mouse and keyboard says so in `screen.ready` (`input: "blocked"`): the session tells the person which switch it is.
+- `screen.ready` may come a second time (after `switching`: Windows changed to its sign-in).
+
+**Demo and tests**: "Müller Werkstatt" (everything) and "Müller Kasse" (off) in the folder Kunden of the demo's Matgate. `AgentTests`, `AgentScreenTests` (MatRemote), UI `AgentUITests` and
+`LayoutTests` 39 and 40. Live: `MATGATE_SERVER` + `MATGATE_TOKEN` + `MATGATE_LIVE_AGENT=<name>` run `AgentUITests/testLive` against a throwaway Matgate with the agent of Matgate's
+`tests/agent-linux` (its folder "Freigabe" with `hallo.txt`, its terminal "Shell") – run on 29.12.2026 against 0.107.0 on iPhone and iPad.

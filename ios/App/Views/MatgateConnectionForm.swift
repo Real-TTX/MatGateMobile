@@ -97,7 +97,7 @@ struct MatgateConnectionForm: View {
                         Section { PlacePicker(place: .matgate(account)) { onMove($0, draft) } }
                     }
                     target
-                    login
+                    if draft.kind.hasLogin { login }
                     if draft.kind.hasKey && takesLogin && credential.isEmpty { key }
                     filing
                     if draft.kind.hasCertificate { session }

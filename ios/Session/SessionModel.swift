@@ -90,6 +90,10 @@ final class SessionModel: Identifiable, ScreenHost {
     let meter = SessionMeter()
     /// A line of the backend worth showing ("clipfailed", Matgate's status …).
     private(set) var note: String?
+    /// The monitors of a computer with an agent.
+    private(set) var monitors = ScreenMonitors()
+    /// What the agent says of its screen: the state, and nil when all is well.
+    private(set) var agentState: String?
     /// A desk session (docs/MATGATE.md › 18): where the handshake is (`DeskPhase`'s raw value), the mode that counts ("view" / "control"), the reason
     /// of its last change and whether a request for control waits for the person at the other computer.
     private(set) var deskPhase: String?
@@ -491,7 +495,9 @@ final class SessionModel: Identifiable, ScreenHost {
     private func makeRequest() async throws -> BackendRequest {
         let size = fit
         if context.isDemo(target) {
-            return BackendRequest(kind: .demo, size: size)
+            var request = BackendRequest(kind: .demo, size: size)
+            request.agent = target.agent.map { _ in AgentOptions() }
+            return request
         }
 
         switch target.kind {
@@ -519,6 +525,7 @@ final class SessionModel: Identifiable, ScreenHost {
                 throw ScreenError(.signedOut, String(localized: "The MatGate signed this device out."))
             }
             var request = BackendRequest(kind: .matgate, size: size)
+            request.agent = target.agent.map { AgentOptions(secureAttention: $0.platform == "windows") }
             request.server = signIn.server
             request.connection = connection.uuidString.lowercased()
             request.token = signIn.token
@@ -577,7 +584,20 @@ final class SessionModel: Identifiable, ScreenHost {
     // MARK: - the toolbar
 
     /// Only Matgate can make the picture smaller before it is sent.
-    var qualities: [Quality] { target.kind == .matgate ? Quality.allCases : Quality.allCases.filter { $0 != .ultra } }
+    var qualities: [Quality] {
+        // an agent knows three
+        if target.agent != nil { return [.auto, .medium, .low] }
+        return target.kind == .matgate ? Quality.allCases : Quality.allCases.filter { $0 != .ultra }
+    }
+
+    /// A computer with an agent keeps the size of its monitor.
+    var choosesResolution: Bool { target.agent == nil }
+
+    func showMonitor(_ index: Int) {
+        guard index != monitors.shown else { return }
+        monitors.shown = index
+        backend?.showMonitor(index)
+    }
 
     /// The choice for a connection of a Matgate is kept on this device, as in the browser (the library the apps share has no name for `ultra`).
     static func qualityKey(_ target: SessionTarget) -> String { "quality." + target.id }
@@ -1102,6 +1122,9 @@ final class SessionModel: Identifiable, ScreenHost {
                 return
             }
             note = message ?? state
+            if target.agent != nil { agentState = state == "ok" ? nil : state }
+        case .monitors(let value):
+            monitors = value
         case .stats(let value):
             stats = value
             statsAt = Date()

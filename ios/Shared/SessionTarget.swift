@@ -30,6 +30,35 @@ struct SessionTarget: Identifiable, Hashable, Codable, Sendable {
     var deskMode: String?
     /// Opened by its address alone: in no list, so nothing of it (a password) is kept. Optional: a target kept by an older version has no such field.
     var quick: Bool?
+    /// The screen or a terminal of a computer with a MatGate agent. Optional for the same reason.
+    var agent: Agent?
+
+    struct Agent: Hashable, Codable, Sendable {
+        var service: AgentService
+        /// "windows", "macos", "linux".
+        var platform: String
+    }
+
+    /// A shell, not a desktop.
+    var isTerminal: Bool { agent.map { $0.service.kind == .terminal } ?? protocolKind.isTerminal }
+
+    /// The connection in the library (`ConnectionEntry.id`): a terminal of an agent has an id of its own beside its screen's.
+    var entryID: String { agent == nil ? id : String(id.prefix { $0 != "#" }) }
+
+    /// A service of an agent; nil: its files, they are no session.
+    init?(_ access: AgentAccess, _ service: AgentService) {
+        switch service.kind {
+        case .files: return nil
+        case .screen: (id, name) = (access.id, access.name)
+        case .terminal: (id, name) = (access.id + "#" + service.service, access.name + " · " + service.name)
+        }
+        kind = .matgate
+        protocolKind = .agent
+        matgateAccountID = access.account
+        matgateConnectionID = access.connection
+        watchOnly = service.watchOnly
+        agent = Agent(service: service, platform: access.agent.platform)
+    }
 
     /// A computer of a desk server.
     init(deskAccount: UUID, deskId: String, name: String, mode: String) {
@@ -43,8 +72,8 @@ struct SessionTarget: Identifiable, Hashable, Codable, Sendable {
     }
 
     init?(_ entry: ConnectionEntry) {
-        // databases, websites and files open in the app, they are no sessions
-        guard entry.isSupported, !entry.opensInApp, !entry.opensFiles else { return nil }
+        // databases, websites and files open in the app, they are no sessions; an agent is asked first what it offers
+        guard !entry.protocolKind.isAgent, entry.isSupported, !entry.opensInApp, !entry.opensFiles else { return nil }
         id = entry.id
         name = entry.name
         protocolKind = entry.protocolKind

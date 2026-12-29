@@ -60,6 +60,8 @@ final class LayoutTests: XCTestCase {
     func test36WebsiteLargeLetters() throws { try website("b", Self.large) }
     func test37TerminalQuestions() { terminalQuestions("a", Self.usual) }
     func test38TerminalQuestionsLargeLetters() { terminalQuestions("b", Self.large) }
+    func test39Agent() { agent("a", Self.usual) }
+    func test40AgentLargeLetters() { agent("b", Self.large) }
 
     private static let usual = "UICTContentSizeCategoryL", large = "UICTContentSizeCategoryAccessibilityM"
 
@@ -709,6 +711,59 @@ final class LayoutTests: XCTestCase {
         XCTAssertTrue(app.buttons["passphraseCancel"].waitForNonExistence(timeout: 10))
     }
 
+    /// A computer with an agent: the line of its services in the bar of its screen and of a terminal, its display, its files, its form.
+    private func agent(_ prefix: String, _ size: String) {
+        self.prefix = prefix
+        let app = launch(size)
+        if isPad {
+            item(app, "sidebar.matgate").tap()
+            let folder = app.staticTexts["Kunden"].firstMatch
+            reach(app, folder)
+            folder.tap()
+        } else {
+            connections(app)
+            app.searchFields.firstMatch.tap()
+            app.searchFields.firstMatch.typeText("Müller")
+        }
+        let row = app.buttons.matching(identifier: "connection").matching(NSPredicate(format: "label CONTAINS 'Müller Werkstatt'")).firstMatch
+        reach(app, row)
+        look(app, "160-agents", steps: 1)
+        row.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Bearbeiten"].firstMatch.waitForExistence(timeout: 5))
+        look(app, "161-agent-menu", steps: 1)
+        app.buttons["Bearbeiten"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["connectionName"].waitForExistence(timeout: 5))
+        look(app, "162-agent-form", steps: 2)
+        app.buttons["cancelConnection"].tap()
+        sleep(1)
+        row.tap()
+        XCTAssertTrue(item(app, "sessionScreen").waitForExistence(timeout: 20))
+        sleep(2)
+        unfold(app)
+        look(app, "163-agent-bar", steps: 1)
+        press(app, "display")
+        XCTAssertTrue(item(app, "monitor").waitForExistence(timeout: 5))
+        look(app, "164-agent-display", steps: 1)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
+        sleep(1)
+        XCUIDevice.shared.orientation = isPad ? .portrait : .landscapeLeft
+        sleep(3)
+        unfold(app)
+        look(app, "165-agent-turned", steps: 1)
+        XCUIDevice.shared.orientation = isPad ? .landscapeLeft : .portrait
+        sleep(3)
+        press(app, "agent.files")
+        XCTAssertTrue(item(app, "file-Notizen.txt").waitForExistence(timeout: 15))
+        look(app, "166-agent-files", steps: 1)
+        item(app, "agent.terminal").tap()
+        XCTAssertTrue(app.buttons["PowerShell"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["PowerShell"].firstMatch.tap()
+        XCTAssertTrue(item(app, "sessionStatus").waitForExistence(timeout: 15) || item(app, "bar.menu").exists)
+        sleep(3)
+        unfold(app)
+        look(app, "167-agent-terminal", steps: 1)
+    }
+
     // MARK: helpers
 
     private func item(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
@@ -797,8 +852,8 @@ final class LayoutTests: XCTestCase {
             LayoutCheck.write(app, name, to: folder)
         }
         guard let findings = try? LayoutCheck.findings(in: app) else { return XCTFail("\(name): no snapshot") }
-        // the picture of the other computer takes the keys, so it counts as a field: the panels lie over it on purpose; the x of an open session has its own corner of the card; the
+        // the picture of the other computer takes the keys, so it counts as a field, and so does a terminal: the bar and the panels lie over them on purpose; the x of an open session has its own corner of the card; the
         // rows of a database go below the line of its columns, which has a ground
-        wrong += findings.filter { $0.isWrong && !$0.what.contains("sessionScreen|") && !$0.what.contains("closeSession|") && !($0.what.contains("dbRow|") && $0.what.contains("dbColumn|")) }.map { "\(name) – \($0)" }
+        wrong += findings.filter { $0.isWrong && !$0.what.contains("sessionScreen|") && !$0.what.contains("“terminal|") && !$0.what.contains("closeSession|") && !($0.what.contains("dbRow|") && $0.what.contains("dbColumn|")) }.map { "\(name) – \($0)" }
     }
 }

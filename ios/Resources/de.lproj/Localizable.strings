@@ -722,3 +722,19 @@
 "Workshop" = "Werkstatt";
 "Connect to %@" = "Mit %@ verbinden";
 "Add a connection in MatGate." = "Lege in MatGate eine Verbindung an.";
+
+/* Computers with an agent */
+"This connection no longer exists, or you may not open it." = "Diese Verbindung gibt es nicht mehr, oder du darfst sie nicht öffnen.";
+"More of this computer" = "Mehr von diesem Computer";
+"Terminal" = "Terminal";
+"The MatGate server cannot reach “%@”." = "Der MatGate-Server erreicht „%@“ nicht.";
+"“%@” is not connected. Is the computer on?" = "„%@“ ist nicht verbunden. Ist der Computer an?";
+"“%@” offers nothing you may open." = "„%@“ bietet nichts an, was du öffnen darfst.";
+"“%@” does not share its screen." = "„%@“ gibt seinen Bildschirm nicht frei.";
+"“%@” shares no files." = "„%@“ gibt keine Dateien frei.";
+"“%@” offers no terminal." = "„%@“ bietet kein Terminal an.";
+"For mouse and keyboard: switch on “matgate-agent” on the Mac under Privacy & Security › Accessibility, then connect again." = "Für Maus und Tastatur: „matgate-agent“ am Mac unter Datenschutz & Sicherheit › Bedienungshilfen einschalten, dann neu verbinden.";
+"The screen cannot be shown there right now." = "Der Bildschirm ist dort gerade nicht zu sehen.";
+"There is no sound from there." = "Ton gibt es von dort nicht.";
+"Monitor" = "Monitor";
+"All monitors" = "Alle Monitore";
