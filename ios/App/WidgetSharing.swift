@@ -34,6 +34,8 @@ extension AppModel {
         // the app was started by the tap: the library is not read yet
         if entry() == nil { await load() }
         guard let entry = entry() else { return }
+        // it is open already, or a statement runs that only the person stops
+        guard browsing?.id != entry.id, !runsStatement else { return }
         if let model = files.model {
             // files on their way are not broken off
             guard !model.isTransferring else { return }

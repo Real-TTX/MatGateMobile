@@ -35,7 +35,7 @@ final class WidgetTests: XCTestCase {
 
     func testFavouritesThenTheLastUsedThenTheOthers() async throws {
         let model = try await model([connection("Zuletzt B", .ssh, used: 500), connection("Nie benutzt", .vnc), connection("Favorit B", favorite: true, used: 9000),
-                                     connection("Zuletzt A", used: 60), connection("Favorit A", .smb, favorite: true), connection("Datenbank", .other("MsSql"), favorite: true)])
+                                     connection("Zuletzt A", used: 60), connection("Favorit A", .smb, favorite: true), connection("Etwas anderes", .other("Rlogin"), favorite: true)])
         await model.load()
         let board = ConnectionBoard(model)
         XCTAssertEqual(board.items.map(\.name), ["Favorit A", "Favorit B", "Zuletzt A", "Zuletzt B", "Nie benutzt"], "what MatGate does not open is left out")
@@ -67,6 +67,30 @@ final class WidgetTests: XCTestCase {
         XCTAssertNil(window.target)
         await model.follow(ConnectionBoard.Item(id: "local:" + files.id.uuidString.lowercased(), name: "", kind: .smb).url, in: window)
         XCTAssertEqual(window.target?.source, .local(files.id))
+        window.close()
+    }
+
+    /// A tap neither stops a statement nor loads anew what is open.
+    func testATapLeavesARunningStatementAlone() async throws {
+        let database = connection("Lager", .postgres), files = connection("Ablage", .smb), window = FilesWindow()
+        let model = try await model([database, files])
+        await model.load()
+        let toFiles = ConnectionBoard.Item(id: ConnectionEntry.local(files).id, name: "", kind: .smb).url
+        await model.follow(ConnectionBoard.Item(id: ConnectionEntry.local(database).id, name: "", kind: .postgres).url, in: window)
+        let target = try XCTUnwrap(model.browsing)
+        let browser = await model.databaseBrowser(for: target)
+        let own = try XCTUnwrap(browser?.own)
+        // nobody answers at this address: the statement waits
+        let statement = Task { _ = try? await own.query("SELECT 1", database: "lager", queryId: "q", login: nil) }
+        for _ in 0..<100 where !model.runsStatement { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(model.runsStatement)
+        await model.follow(toFiles, in: window)
+        XCTAssertEqual(model.browsing?.id, target.id)
+        XCTAssertNil(window.target)
+        model.browsing = nil
+        await statement.value
+        await model.follow(toFiles, in: window)
+        XCTAssertEqual(window.target?.source, .local(files.id), "nothing runs any more")
         window.close()
     }
 }

@@ -50,6 +50,8 @@ final class AppModel {
     /// What the open database browser knows. Here, not in its view: a page of the system over it, or another layout of the window, makes the view go and come
     /// back, and neither ends a connection or a statement.
     @ObservationIgnored private var databaseBrowser: DatabaseBrowserModel?
+    /// A statement runs in the own database that is open: closing it asks first.
+    var runsStatement: Bool { databaseBrowser?.own?.statements.isEmpty == false }
 
     /// Connections opened by their address alone (Home's field): in no list, as long as the app runs.
     private var quick: [UUID: RemoteConnection] = [:]

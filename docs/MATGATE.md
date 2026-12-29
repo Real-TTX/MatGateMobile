@@ -1189,6 +1189,6 @@ the others by name) and **"Verbindung"** (small and on the lock screen: one conn
 - They read `widget.json` in the app group (`ConnectionBoard`), which the app writes when it has read its library and when it is left (`AppModel.shareWithWidgets`). In it are ids, names,
   kinds and the name of the server – never an address, a user or a password. They ask no server.
 - A tap is `matgate://open?id=<ConnectionEntry.id>`. `AppModel.follow` opens the connection as if it were tapped in the list; an id this device does not have opens nothing. Files on their
-  way in the window are not broken off: then the tap only brings MatGate to the front.
+  way in the window and a statement that runs in an own database are not broken off: then the tap only brings MatGate to the front. So it does when the connection is open already.
 - `matgate-desk` stays the scheme of the desk sign-in.
 - Tests: `WidgetTests`; `MATGATE_WIDGET_GALLERY=1` (DEBUG) shows the widgets in the app, UI `WidgetGalleryTests`.

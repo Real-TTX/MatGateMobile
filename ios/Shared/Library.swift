@@ -112,6 +112,11 @@ enum RemoteProtocol: Hashable, Sendable, Codable {
     /// The kinds MatGate connects to by itself, in the order and the groups of Matgate's form ("Fernzugriff", "Dateien").
     static let remoteAccess: [RemoteProtocol] = [.rdp, .vnc, .ssh]
     static let files: [RemoteProtocol] = [.sftp, .ftp, .smb, .webdav]
+    static let sqlServer = RemoteProtocol.other("MsSql")
+    static let mySQL = RemoteProtocol.other("MySql")
+    static let postgres = RemoteProtocol.other("Postgres")
+    static let databases: [RemoteProtocol] = [.sqlServer, .mySQL, .postgres]
+    static let website = RemoteProtocol.other("Web")
 
     /// What MatGate opens by itself: a desktop, a terminal, files, a website or a database.
     var isSupported: Bool { isScreen || isTerminal || isFiles || isWebsite || isDatabase }
@@ -136,6 +141,9 @@ enum RemoteProtocol: Hashable, Sendable, Codable {
 
     /// RDP, SMB and SQL Server have a domain (there it makes the sign-in Windows'; MatGate Desktop knows none for it and drops it when it saves).
     var hasDomain: Bool { self == .rdp || self == .smb || self == .sqlServer }
+
+    /// It has a certificate that is looked at, or not.
+    var hasCertificate: Bool { self == .rdp || self == .webdav || isWebsite || isDatabase }
 
     /// Shown in the lists ("RDP", "VNC", "SSH", "Website" …).
     var label: String {

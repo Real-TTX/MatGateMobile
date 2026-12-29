@@ -79,12 +79,6 @@ struct MatgateRefusal: LocalizedError, Equatable {
 }
 
 extension RemoteProtocol {
-    static let sqlServer = RemoteProtocol.other("MsSql")
-    static let mySQL = RemoteProtocol.other("MySql")
-    static let postgres = RemoteProtocol.other("Postgres")
-    static let databases: [RemoteProtocol] = [.sqlServer, .mySQL, .postgres]
-    static let website = RemoteProtocol.other("Web")
-
     /// The name in Matgate's app API ("rdp", "website", "mssql", …), as `init(matgateName:)` reads it.
     var matgateName: String { isWebsite ? "website" : name.lowercased() }
 
@@ -93,9 +87,6 @@ extension RemoteProtocol {
 
     /// Matgate signs in to SQL Server with the server's own logins only.
     var hasDomainOnMatgate: Bool { hasDomain && !isDatabase }
-
-    /// It has a certificate that is looked at, or not.
-    var hasCertificate: Bool { self == .rdp || self == .webdav || isWebsite || isDatabase }
 }
 
 /// What stands in the form of a Matgate's connection. What is sent is only what differs from the connection as it was read (`change(from:login:)`), so a
