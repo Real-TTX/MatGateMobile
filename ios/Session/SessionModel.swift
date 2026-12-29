@@ -185,7 +185,9 @@ final class SessionModel: Identifiable, ScreenHost {
             mode = connection.pointerMode.flatMap(PointerMode.init(rawValue:))
         } else if target.kind == .matgate || target.kind == .desk {
             mode = context.defaults.string(forKey: "pointerMode." + target.id).flatMap(PointerMode.init(rawValue:))
-            if context.networkIsExpensive() { quality = .low }
+            if target.kind == .matgate, let saved = context.defaults.string(forKey: Self.qualityKey(target)).flatMap(Quality.init(rawValue:)) { quality = saved }
+            // A session on Matgate comes as H.264, which finds its own pace on mobile data, as in the browser; tiles (a desk session) are many times that.
+            if target.kind == .desk, context.networkIsExpensive() { quality = .low }
         }
         if mode == nil {
             switch context.defaults.string(forKey: Preferences.pointerMode) {
@@ -574,9 +576,16 @@ final class SessionModel: Identifiable, ScreenHost {
 
     // MARK: - the toolbar
 
+    /// Only Matgate can make the picture smaller before it is sent.
+    var qualities: [Quality] { target.kind == .matgate ? Quality.allCases : Quality.allCases.filter { $0 != .ultra } }
+
+    /// The choice for a connection of a Matgate is kept on this device, as in the browser (the library the apps share has no name for `ultra`).
+    static func qualityKey(_ target: SessionTarget) -> String { "quality." + target.id }
+
     func setQuality(_ value: Quality) {
         guard value != quality else { return }
         quality = value
+        if target.kind == .matgate { context.defaults.set(value.rawValue, forKey: Self.qualityKey(target)) }
         guard let backend, phase == .live else { return }
         if backend.capabilities.contains(.liveQuality) {
             backend.setQuality(value)

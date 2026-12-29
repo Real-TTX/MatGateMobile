@@ -647,6 +647,7 @@ struct SessionScreen: View {
         case .medium: return Text("Medium")
         case .low: return Text("Low data")
         case .fast: return Text("Fastest response")
+        case .ultra: return Text("Ultra low (half the resolution)")
         }
     }
 
@@ -755,7 +756,7 @@ struct DisplayPanel: View {
             }
             row("Quality", systemImage: "speedometer", id: "quality") {
                 Picker(selection: Binding(get: { model.quality }, set: { model.setQuality($0) })) {
-                    ForEach(Quality.allCases, id: \.self) { quality in
+                    ForEach(model.qualities, id: \.self) { quality in
                         SessionScreen.qualityName(quality).tag(quality)
                     }
                 } label: { EmptyView() }

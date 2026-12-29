@@ -24,7 +24,11 @@ public enum RemoteInput: Sendable, Equatable {
 }
 
 public enum Quality: String, Sendable, Codable, CaseIterable {
-    case auto, medium, low, fast
+    /// `ultra`: half the resolution, made smaller by Matgate (0.105.0; an older one takes it as `auto`). A session without Matgate has it as `fast`.
+    case auto, medium, low, fast, ultra
+
+    /// Every picture as soon as it can be had, in fewer colours.
+    public var isFast: Bool { self == .fast || self == .ultra }
 }
 
 public enum CredentialField: String, Sendable, Hashable, Codable {
