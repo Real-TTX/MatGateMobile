@@ -14,7 +14,23 @@ What to try: open "Linux-Desktop (RDP)". The picture is moved and clicked like a
 
 Without a server: "Start on this device" ("Auf diesem Gerät loslegen") adds a computer of your own network by its address; nothing is needed for that but the computer itself. The app shows the screen of a computer the person has access to; it sells nothing and offers no store or streaming of apps. Signing in to a MatDesk server for remote support is optional and not needed here.
 
-The demo server is ours, holds invented data only and cannot be reached from there to anything else.`,
+The demo server is ours, holds invented data only and cannot be reached from there to anything else.
+
+ABOUT THE APP (the questions of guideline 2.1)
+
+Purpose and audience: for people who look after computers, at work or at home, and need to reach them from an iPhone or iPad: a Windows PC, a Linux server, a Raspberry Pi. It replaces one app each for RDP, VNC and SSH.
+
+Account: none is needed, and none can be made in the app. An account on a MatGate server is given by the person who runs that server.
+
+VPN: none. The app has no VPN functionality. It does not use the Network Extension framework, has no entitlement for it, installs no VPN configuration and neither routes nor sees the traffic of other apps. No user information is collected or shared using VPN. The word appears only in hints such as "without encryption: only in your own network or through a VPN", meaning a VPN the person has already from somebody else.
+
+External services: none of ours and none of others. The app talks only to the computers and to the MatGate or MatDesk server the person enters. No payment, no advertising, no analytics, no AI.
+
+Regions: the same functions in all countries; English and German.
+
+Regulated industry, protected material: none.
+
+In-app purchases: none. The app is free.`,
 };
 
 export const texts = {
@@ -22,10 +38,10 @@ export const texts = {
     name: 'MatGate',
     subtitle: 'Fernzugriff per RDP, VNC, SSH',
     promotional: 'Dein Rechner im Büro, der Server im Keller, das Terminal unterwegs: antippen und arbeiten. Direkt in deinem Netz oder über deinen MatGate-Server.',
-    keywords: 'Remote Desktop,Fernsteuerung,Windows,Linux,Terminal,Server,Homeoffice,Bildschirm,VPN,Admin,Konsole',
+    keywords: 'Remote Desktop,Fernsteuerung,Windows,Linux,Terminal,Server,Homeoffice,Bildschirm,Admin,Konsole',
     description: `MatGate bringt deine Rechner auf iPhone und iPad: Windows und Linux mit Bild, Server im Terminal.
 
-Du kannst sofort anfangen. Ohne Konto und ohne eigenen Server verbindest du dich direkt mit den Rechnern in deinem Netz oder über dein VPN.
+Du kannst sofort anfangen. Ohne Konto und ohne eigenen Server verbindest du dich direkt mit den Rechnern in deinem Netz.
 
 VERBINDEN
 • RDP für Windows-Rechner und Terminalserver
@@ -67,10 +83,10 @@ Du brauchst einen Rechner, der RDP, VNC oder SSH anbietet und den du benutzen da
     name: 'MatGate',
     subtitle: 'Remote access: RDP, VNC, SSH',
     promotional: 'Your computer at work, the server in the basement, a terminal on the go: tap and work. Straight in your network or through your MatGate server.',
-    keywords: 'remote desktop,control,Windows,Linux,terminal,server,home office,screen,VPN,admin,console,shell',
+    keywords: 'remote desktop,control,Windows,Linux,terminal,server,home office,screen,admin,console,shell',
     description: `MatGate brings your computers to iPhone and iPad: Windows and Linux with their screen, servers in a terminal.
 
-You can begin at once. Without an account and without a server you connect straight to the computers in your network or through your VPN.
+You can begin at once. Without an account and without a server you connect straight to the computers in your network.
 
 CONNECT
 • RDP for Windows computers and terminal servers
