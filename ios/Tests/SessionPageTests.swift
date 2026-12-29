@@ -117,9 +117,13 @@ final class SessionPageTests: XCTestCase {
             repeat { try await Task.sleep(nanoseconds: 20_000_000) } while !host.endless && CACurrentMediaTime() < end && CACurrentMediaTime() - host.last < 0.1
             guard !host.endless, CACurrentMediaTime() < end else { return XCTFail("\(what): it never comes to rest") }
             XCTAssertEqual(host.view.safeAreaInsets, insets, "\(what): the test's safe area")
-            // beside the bar, and nowhere else
+            // beside the bar, and nowhere else (a busy Mac is quiet for a moment before SwiftUI has even begun: the right place has the same five seconds)
             let screen = try XCTUnwrap(self.screen(in: host.view), "\(what): the session")
-            let frame = screen.convert(screen.bounds, to: host.view)
+            var frame = screen.convert(screen.bounds, to: host.view)
+            while !host.endless, CACurrentMediaTime() < end, abs(frame.minY - insets.top) > 0.5 || (insets.left > 0 && frame.minX < insets.left - 0.5) {
+                try await Task.sleep(nanoseconds: 20_000_000)
+                frame = screen.convert(screen.bounds, to: host.view)
+            }
             XCTAssertEqual(frame.minY, insets.top, accuracy: 0.5, "\(what): below the island")
             // (upright the bar is as wide as this device needs it, which may be wider than the phone of the test)
             if insets.left > 0 { XCTAssertGreaterThanOrEqual(frame.minX, insets.left - 0.5, "\(what): beside the island") }

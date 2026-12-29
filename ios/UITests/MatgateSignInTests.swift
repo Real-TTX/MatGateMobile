@@ -3,7 +3,7 @@ import XCTest
 /// The device sign-in at a TEST Matgate, live (`MATGATE_SIGNIN_SERVER`, e.g. the throwaway http://10.10.238.204:14850 seeded by
 /// `node scripts/test-token.mjs <server> --seed`; skipped without): a first start (`MATGATE_RESET`, nothing kept), Welcome → "Mit Matgate
 /// anmelden" → the address → the code, which the test allows on Matgate's page as the test account (`MatgateWebSignIn`, as a person would in the
-/// browser) → the app polls, gets its token, reads `me` and the library → the Matgate's section with the folder "Labor" and its four test connections.
+/// browser) → the app polls, gets its token, reads `me` and the library → the Matgate's section with the folder "Labor" and its six test connections.
 /// Matgate keeps one device per person, app and name: each run replaces the device of the run before (the simulator's name). The screenshots show
 /// the address of the test Matgate – they stay in build/screenshots, never in the docs.
 final class MatgateSignInTests: XCTestCase {
@@ -11,7 +11,7 @@ final class MatgateSignInTests: XCTestCase {
     private var server: String? { environment["MATGATE_SIGNIN_SERVER"].flatMap { $0.isEmpty ? nil : $0 } }
 
     /// What `test-token.mjs --seed` puts into the folder "Labor".
-    private let connections = ["Test RDP", "Test RDP NLA", "Test VNC", "Test RDP ohne Passwort"]
+    private let connections = ["Test RDP", "Test RDP NLA", "Test VNC", "Test RDP ohne Passwort", "Test SSH", "Test SSH ohne Passwort"]
 
     override func setUp() {
         _ = XCUIApplication.noWaitForCrashReports
@@ -62,20 +62,24 @@ final class MatgateSignInTests: XCTestCase {
             shot(app, "42b-remote")
             done.tap()
         }
+        // on a phone the app is on Home then, which shows connections and no folders
+        let library = app.tabBars.buttons["Verbindungen"]
+        if UIDevice.current.userInterfaceIdiom != .pad, library.waitForExistence(timeout: 45) { library.tap() }
         let folder = app.staticTexts["Labor"]
         expect(folder, in: app, "43-library", timeout: 45)
         XCTAssertTrue(app.staticTexts["MatGate"].exists, "the section of the MatGate, named without its address")
-        // the address as the app would write it (`MatServer.display`: no scheme) – any text naming the host counts
-        let host = url.host ?? server
+        // the address as the app would write it (`MatServer.display`: no scheme) – with its port: the test's SSH server may be the same computer
+        let host = [url.host, url.port.map(String.init)].compactMap { $0 }.joined(separator: ":")
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", host)).count, 0, "the library never shows the address")
         sleep(1)
         shot(app, "43-library")
 
-        folder.tap()
+        // a phone shows the folders open (a tap would fold this one), the last rows below the screen
+        if UIDevice.current.userInterfaceIdiom == .pad { folder.tap() } else { app.swipeUp() }
         for name in connections {
             expect(app.staticTexts[name], in: app, "44-labor")
         }
-        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "connection").count, connections.count, "exactly the four of the folder")
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "connection").count, connections.count, "exactly the six of the folder")
         sleep(1)
         shot(app, "44-labor")
     }

@@ -763,6 +763,8 @@ final class LayoutTests: XCTestCase {
 
     /// A button of the session's bar: it folds by itself after a while, also between a look and a tap.
     private func press(_ app: XCUIApplication, _ id: String) {
+        // unfolded a while ago it is about to go under the finger: unfolded anew it has its whole time
+        if !isPad, item(app, "disconnect").exists { _ = item(app, "disconnect").waitForNonExistence(timeout: 12) }
         for _ in 0..<4 {
             unfold(app)
             let button = item(app, id)

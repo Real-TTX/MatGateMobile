@@ -8,6 +8,7 @@ final class BarButtonsTests: XCTestCase {
     private var where_ = ""
 
     override func setUpWithError() throws {
+        _ = XCUIApplication.noWaitForCrashReports
         continueAfterFailure = true
         let pad = UIDevice.current.userInterfaceIdiom == .pad
         try XCTSkipIf(name.contains("Pad") != pad, pad ? "the iPhone's bar" : "the iPad's line")
