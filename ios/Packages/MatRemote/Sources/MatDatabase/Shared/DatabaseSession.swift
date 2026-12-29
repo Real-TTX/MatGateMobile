@@ -206,7 +206,7 @@ final class DatabaseSession: @unchecked Sendable {
     /// `body` throws `.signIn` without a reason, the person is asked again – three times – and `body` runs anew: it must throw that only before
     /// it ran a statement. The login is kept in memory until `close` once `body` returned.
     func signIn<T: Sendable>(_ body: @escaping @Sendable (Credentials) async throws -> T) async throws -> T {
-        let known = lock.withLock { login }
+        let known = lock.withLock { self.login }
         // whoever has one may want another, or none
         let domain: Set<CredentialField> = target.domain.isEmpty ? [] : [.domain]
         var login = known ?? Credentials(userName: target.userName, password: target.password, domain: target.domain)
