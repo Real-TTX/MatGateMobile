@@ -279,12 +279,14 @@ final class TerminalModelTests: XCTestCase {
         XCTAssertEqual(s.hosts.all().first?.entry.subject, "Ed25519")
         XCTAssertEqual(KnownHosts.display(key: "ssh://nas.local:22", sha256: key.sha256), SSHHostKey.openSSHFingerprint(hex: key.sha256))
 
-        // known: not asked again
+        // known: not asked again, and the engine is told by which key
+        XCTAssertNil(s.made.terminals[0].request.target.knownHostKey)
         s.made.terminals[0].end(.remoteClosed("exit 0"))
         await eventually("ended") { model.phase == .ended }
         model.reconnect()
         await eventually("live again") { model.phase == .live && s.made.terminals.count == 2 }
         XCTAssertEqual(decisions.all, [.trustAndRemember, .trustAndRemember])
+        XCTAssertEqual(s.made.terminals[1].request.target.knownHostKey, "Ed25519")
     }
 
     func testAChangedHostKeyIsAWarningAndCancelEnds() async {

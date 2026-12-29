@@ -34,6 +34,19 @@ final class SessionModel: Identifiable, ScreenHost {
         let canRemember: Bool
         /// The password of a desk session (the one QuickDesk shows at the other computer).
         var isDesk = false
+        /// What is typed goes over the line for everybody to read (a website over http).
+        var isUnencrypted = false
+        /// A database may have accounts without a password.
+        var allowsEmptyPassword = false
+        /// A website of this device asks.
+        var website: Website?
+
+        struct Website: Equatable {
+            /// Who asks.
+            let name: String
+            /// The website that was opened, when another one asks.
+            let opened: String?
+        }
     }
 
     struct CertificatePrompt: Identifiable, Equatable {
@@ -118,6 +131,8 @@ final class SessionModel: Identifiable, ScreenHost {
     /// (`KeyboardLift`) - after the keyboard went, SwiftUI kept its height (the bar stayed half way up, the picture short by the keyboard;
     /// 21.12.2026).
     var keyboardTop: CGFloat?
+    /// The home indicator's height at the lower edge of the session's window, with and without a keyboard (SwiftUI's own safe area loses it while one is up).
+    var homeIndicator: CGFloat = 0
     /// The session bar is unfolded (folded it is always there).
     var controlsShown = true
     /// Modifiers pressed sticky on the bar's keys (Strg, Alt): down with the next key – of the bar or the keyboard –, then let go.
@@ -170,7 +185,9 @@ final class SessionModel: Identifiable, ScreenHost {
             mode = connection.pointerMode.flatMap(PointerMode.init(rawValue:))
         } else if target.kind == .matgate || target.kind == .desk {
             mode = context.defaults.string(forKey: "pointerMode." + target.id).flatMap(PointerMode.init(rawValue:))
-            if context.networkIsExpensive() { quality = .low }
+            if target.kind == .matgate, let saved = context.defaults.string(forKey: Self.qualityKey(target)).flatMap(Quality.init(rawValue:)) { quality = saved }
+            // A session on Matgate comes as H.264, which finds its own pace on mobile data, as in the browser; tiles (a desk session) are many times that.
+            if target.kind == .desk, context.networkIsExpensive() { quality = .low }
         }
         if mode == nil {
             switch context.defaults.string(forKey: Preferences.pointerMode) {
@@ -559,9 +576,16 @@ final class SessionModel: Identifiable, ScreenHost {
 
     // MARK: - the toolbar
 
+    /// Only Matgate can make the picture smaller before it is sent.
+    var qualities: [Quality] { target.kind == .matgate ? Quality.allCases : Quality.allCases.filter { $0 != .ultra } }
+
+    /// The choice for a connection of a Matgate is kept on this device, as in the browser (the library the apps share has no name for `ultra`).
+    static func qualityKey(_ target: SessionTarget) -> String { "quality." + target.id }
+
     func setQuality(_ value: Quality) {
         guard value != quality else { return }
         quality = value
+        if target.kind == .matgate { context.defaults.set(value.rawValue, forKey: Self.qualityKey(target)) }
         guard let backend, phase == .live else { return }
         if backend.capabilities.contains(.liveQuality) {
             backend.setQuality(value)
@@ -678,6 +702,31 @@ final class SessionModel: Identifiable, ScreenHost {
         } else {
             typeText(text)
         }
+    }
+
+    /// A copied picture can be pasted: as a picture, or as a file where only files go.
+    var canPastePictures: Bool { canSendPictures || canSendFiles }
+
+    /// What this device's clipboard handed over (the bar's paste button, ⌘V) onto the computer's and Strg+V there. The word for the person: a picture shows
+    /// nothing by itself while it is on its way.
+    func paste(_ providers: [NSItemProvider]) async -> String? {
+        let found = await ClipboardSource.pasted(providers, pictures: canPastePictures, textFirst: true)
+        if let text = found.text {
+            pasteOrType(text)
+            return nil
+        }
+        guard let image = found.image else { return providers.isEmpty ? nil : String(localized: "This cannot be pasted here.") }
+        // beside the picture of the session: a photo takes a moment
+        guard let picture = await Task.detached(priority: .userInitiated, operation: { ClipboardSource.picture(image) }).value else {
+            return String(localized: "This cannot be pasted here.")
+        }
+        guard phase == .live, canPastePictures else { return String(localized: "The session is not connected. Paste again.") }
+        if canSendPictures {
+            sendClipboard(picture: picture, paste: true)
+        } else {
+            sendClipboard(files: [ClipboardSource.file(picture: picture)], paste: true)
+        }
+        return String(localized: "Pasting the picture …")
     }
 
     /// "Als Tastendrücke eintippen": the text as typing, for a place where pasting does not work (a sign-in screen): a line break is Enter, a tab

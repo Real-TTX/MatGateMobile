@@ -43,7 +43,8 @@ struct SessionTarget: Identifiable, Hashable, Codable, Sendable {
     }
 
     init?(_ entry: ConnectionEntry) {
-        guard entry.isSupported, !entry.opensInApp else { return nil }
+        // databases, websites and files open in the app, they are no sessions
+        guard entry.isSupported, !entry.opensInApp, !entry.opensFiles else { return nil }
         id = entry.id
         name = entry.name
         protocolKind = entry.protocolKind

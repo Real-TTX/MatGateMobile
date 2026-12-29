@@ -1,4 +1,5 @@
 import Foundation
+import MatFiles
 import MatKit
 import Observation
 import UIKit
@@ -17,6 +18,8 @@ final class AppModel {
     let knownHosts: KnownHosts
     let vault: Vault
     let sessions = SessionManager()
+    /// Cookies and stored data of the own websites, a store for each (docs/MATGATE.md › 17).
+    let websiteData: WebsiteData
     /// Files and secrets of a test run that are thrown away (`MATGATE_RESET`, `MATGATE_DEMO`): nothing is kept in the defaults.
     let temporary: Bool
 
@@ -36,8 +39,19 @@ final class AppModel {
     private(set) var started: Bool
     /// A message for the person (a Matgate signed this device out).
     var notice: String?
-    /// A database or website of a Matgate open in the database browser or the web view (full screen over the library; docs/MATGATE.md › 17).
-    var browsing: BrowseTarget?
+    /// A website or a database open in the web view or the database browser (full screen over the library; docs/MATGATE.md › 17).
+    var browsing: BrowseTarget? {
+        didSet {
+            guard browsing?.id != oldValue?.id else { return }
+            databaseBrowser?.own?.close()
+            databaseBrowser = nil
+        }
+    }
+    /// What the open database browser knows. Here, not in its view: a page of the system over it, or another layout of the window, makes the view go and come
+    /// back, and neither ends a connection or a statement.
+    @ObservationIgnored private var databaseBrowser: DatabaseBrowserModel?
+    /// A statement runs in the own database that is open: closing it asks first.
+    var runsStatement: Bool { databaseBrowser?.own?.statements.isEmpty == false }
 
     /// Connections opened by their address alone (Home's field): in no list, as long as the app runs.
     private var quick: [UUID: RemoteConnection] = [:]
@@ -55,6 +69,7 @@ final class AppModel {
         knownHosts = KnownHosts(folder: folder)
         vault = Vault(secrets: vaultSecrets)
         self.temporary = temporary
+        websiteData = WebsiteData(defaults: temporary ? nil : AppGroup.defaults)
         self.started = started ?? AppGroup.defaults.bool(forKey: "started")
         if !temporary {
             usedHere = (AppGroup.defaults.dictionary(forKey: Self.usedHereKey) as? [String: Double] ?? [:]).mapValues(Date.init(timeIntervalSince1970:))
@@ -72,6 +87,7 @@ final class AppModel {
 
     /// What the stores have, into the views.
     func load() async {
+        websiteData.finish()
         data = await library.read()
         accounts = await accountStore.all()
         matgateLibraries = await accountStore.libraries(of: accounts.map(\.id))
@@ -84,6 +100,7 @@ final class AppModel {
         if !started && (!data.connections.isEmpty || accounts.contains(where: \.isSignedIn)) {
             markStarted()
         }
+        shareWithWidgets()
     }
 
     /// "Auf diesem Gerät loslegen": an empty library, no account.
@@ -100,13 +117,15 @@ final class AppModel {
 
     // MARK: - the own library
 
-    /// Saves a connection; the password goes into the keychain only with "Im Schlüsselbund speichern" (off: a saved one is forgotten). An SSH key
-    /// (`key`): `.set` keeps the text of the file in the keychain, `.remove` forgets it and its passphrase.
+    /// Saves a connection; the password goes into the keychain only with "Im Schlüsselbund speichern" (off: a saved one is forgotten). A key of SSH
+    /// or SFTP (`key`): `.set` keeps the text of the file in the keychain, `.remove` forgets it and its passphrase.
     @discardableResult
     func save(_ connection: RemoteConnection, password: String, keepPassword: Bool, key: KeyChange = .keep) async throws -> RemoteConnection {
         // ThixGate checks that a connection "über Matgate" names one of its accounts; a connection of ThixGate's library names ThixGate's accounts,
         // which this device does not have – MatGate keeps such fields as they are (it opens the connection directly)
+        let before = data.connection(connection.id)
         let saved = try await library.save(connection, accounts: nil)
+        if before?.protocolKind.isWebsite == true, !saved.protocolKind.isWebsite { websiteData.remove(saved.id) }
         if keepPassword {
             if !password.isEmpty {
                 vault.setPassword(password, for: saved.id)
@@ -133,8 +152,24 @@ final class AppModel {
     }
 
     func delete(connection id: UUID) async {
+        let isWebsite = data.connection(id)?.protocolKind.isWebsite == true
+        // (an iPad may show it in another window)
+        if browsing?.connectionID == id { browsing = nil }
         try? await library.delete(connection: id)
         vault.forget(id)
+        data = await library.read()
+        if isWebsite { websiteData.remove(id) }
+    }
+
+    /// "Passwort speichern" in the sign-in of a website or a database: also the user name, which many of them do not have in the library yet.
+    func rememberLogin(userName: String, password: String, domain: String? = nil, of id: UUID) async {
+        guard var connection = data.connection(id) else { return }
+        vault.setPassword(password, for: id)
+        let before = connection
+        if !userName.isEmpty { connection.userName = userName }
+        if let domain, connection.protocolKind.hasDomain { connection.domain = domain }
+        guard connection != before else { return }
+        _ = try? await library.save(connection, accounts: nil)
         data = await library.read()
     }
 
@@ -158,15 +193,27 @@ final class AppModel {
 
     // MARK: - sessions
 
-    /// Opens a session of a connection (or shows the one that runs); `present: false` for a window of its own.
-    func open(_ entry: ConnectionEntry, present: Bool = true) {
+    /// Opens a session of a connection (or shows the one that runs), or its files in the window it was tapped in; `present: false` for a window of its own (a
+    /// session only).
+    func open(_ entry: ConnectionEntry, in files: FilesWindow, present: Bool = true) {
         if case .matgate = entry, entry.isSupported { markUsedHere(entry.id) }
         if entry.opensInApp, case .matgate(let account, let item) = entry {
             browsing = BrowseTarget(account: account, item: item)
             return
         }
-        guard let target = SessionTarget(entry) else { return }
-        sessions.open(target, present: present)
+        if entry.opensInApp, case .local(let connection) = entry {
+            browsing = BrowseTarget(connection)
+        } else if entry.opensFiles {
+            switch entry {
+            case .local(let connection):
+                files.open(FilesTarget(source: .local(connection.id), name: entry.name, protocolKind: entry.protocolKind), app: self)
+            case .matgate(let account, let item):
+                files.open(FilesTarget(source: .matgate(account: account, connection: item.id), name: entry.name, protocolKind: entry.protocolKind), app: self)
+            }
+        } else {
+            guard let target = SessionTarget(entry) else { return }
+            sessions.open(target, present: present)
+        }
         if case .local(let connection) = entry {
             Task {
                 try? await library.markUsed(connection.id)
@@ -176,14 +223,23 @@ final class AppModel {
     }
 
     /// Connects to an address that is in no list; the same one again shows the session that runs.
-    func connect(to address: QuickAddress, as kind: RemoteProtocol) {
+    func connect(to address: QuickAddress, as kind: RemoteProtocol, in files: FilesWindow) {
         var connection = address.connection(as: kind)
         if let known = quick.values.first(where: {
             $0.protocolKind == kind && $0.port == connection.port && $0.userName == connection.userName && $0.host.lowercased() == connection.host.lowercased()
+                && $0.rootPath == connection.rootPath && $0.url == connection.url
         }) {
             connection = known
         }
         quick[connection.id] = connection
+        if kind.isWebsite {
+            browsing = BrowseTarget(connection)
+            return
+        }
+        if kind.isFiles {
+            files.open(FilesTarget(source: .local(connection.id), name: connection.name, protocolKind: kind), app: self)
+            return
+        }
         guard var target = SessionTarget(.local(connection)) else { return }
         target.quick = true
         sessions.open(target)
@@ -192,6 +248,24 @@ final class AppModel {
     /// An own connection, or one opened by its address alone.
     func connection(_ id: UUID) -> RemoteConnection? {
         data.connection(id) ?? quick[id]
+    }
+
+    /// Where the files of an own connection are, with what the keychain has of its sign-in ("" = asked for when the server wants it).
+    func fileTarget(for connection: RemoteConnection) -> FileTarget {
+        let kind: FileTarget.Kind
+        switch connection.protocolKind {
+        case .ftp: kind = .ftp
+        case .smb: kind = .smb
+        case .webdav: kind = .webdav
+        default: kind = .sftp
+        }
+        let hasKey = connection.protocolKind.hasKey
+        return FileTarget(kind: kind, host: connection.host, port: connection.port, userName: connection.userName,
+                          password: vault.password(for: connection.id) ?? "", domain: connection.protocolKind.hasDomain ? connection.domain : "",
+                          rootPath: connection.rootPath, privateKey: hasKey ? vault.privateKey(for: connection.id) : nil,
+                          passphrase: hasKey ? vault.passphrase(for: connection.id) : nil,
+                          knownHostKey: kind == .sftp ? knownHosts.subject(host: connection.host, port: connection.effectivePort, scheme: TerminalModel.knownHostsScheme) : nil,
+                          ignoreCertificate: connection.ignoreCertificate, ftpPlain: connection.ftpPlain == true)
     }
 
     /// When a connection was opened last, nil: never here.
@@ -222,20 +296,34 @@ final class AppModel {
         if !temporary { AppGroup.defaults.set(usedHere.mapValues(\.timeIntervalSince1970), forKey: Self.usedHereKey) }
     }
 
-    /// The data API of a Matgate's connection: its server and the device token (nil: signed out). The demo's invented Matgate has its own invented answers.
+    /// The database browser of what is open, the same one until it is left; nil: signed out, gone, or left meanwhile.
+    func databaseBrowser(for target: BrowseTarget) async -> DatabaseBrowserModel? {
+        if let databaseBrowser, databaseBrowser.target.id == target.id { return databaseBrowser }
+        let source = await dataSource(for: target)
+        if let databaseBrowser, databaseBrowser.target.id == target.id { return databaseBrowser }
+        guard let source, browsing?.id == target.id else { return nil }
+        let model = DatabaseBrowserModel(target: target, source: source) { [weak self] in self?.dataSignedOut(target) }
+        databaseBrowser = model
+        return model
+    }
+
+    /// The data API of a Matgate's connection: its server and the device token (nil: signed out) – or the engine of an own database (nil: gone). The demo's
+    /// invented Matgate has its own invented answers.
     func dataSource(for target: BrowseTarget) async -> MatgateDataSource? {
+        guard case .matgate(let accountID, let item) = target.source else { return target.connectionID.flatMap(ownDatabase) }
         #if DEBUG
-        if target.account == DebugHooks.demoAccountID { return DemoData(connection: target.item.id) }
+        if accountID == DebugHooks.demoAccountID { return DemoData(connection: item.id) }
         #endif
-        guard let account = await accountStore.account(target.account), let server = account.server,
-              let token = await accountStore.token(target.account) else { return nil }
-        return MatgateDataAPI(server: server, token: token, connection: target.item.id)
+        guard let account = await accountStore.account(accountID), let server = account.server,
+              let token = await accountStore.token(accountID) else { return nil }
+        return MatgateDataAPI(server: server, token: token, connection: item.id)
     }
 
     /// The database browser or the web view met a 401 without `needsLogin`: Matgate signed this device out – the library says so.
     func dataSignedOut(_ target: BrowseTarget) {
+        guard browsing?.id == target.id else { return }
         browsing = nil
-        Task { await refresh(target.account) }
+        if case .matgate(let account, _) = target.source { Task { await refresh(account) } }
     }
 
     // MARK: - Matgate
@@ -288,6 +376,58 @@ final class AppModel {
             problems[id] = nil
         } catch {
             problems[id] = error.localizedDescription
+        }
+        await reloadAccounts()
+    }
+
+    // MARK: - the connections of a Matgate (docs/MATGATE.md › 20)
+
+    /// Whether the person may keep a new connection on this Matgate.
+    func canCreate(on account: UUID) -> Bool {
+        accounts.first { $0.id == account }?.isSignedIn == true && matgateLibraries[account]?.user.canCreate == true
+    }
+
+    /// The Matgates a new connection may be kept on, by name.
+    var creatable: [MatgateAccount] {
+        accounts.filter { canCreate(on: $0.id) }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// Makes (`id` nil) or changes a connection of a Matgate. Every list has it when this returns; the library is read again behind it.
+    func save(_ change: MatgateConnectionChange, as id: UUID?, on account: UUID) async throws {
+        try await changing(account) {
+            #if DEBUG
+            if account == DebugHooks.demoAccountID {
+                if DebugHooks.flag("EDIT_SLOW") { try await Task.sleep(nanoseconds: 8_000_000_000) }
+                return await accountStore.put(try DemoMatgate.save(change, as: id, in: matgateLibraries[account] ?? MatgateLibrary()), on: account)
+            }
+            #endif
+            try await accountStore.save(change, as: id, on: account)
+        }
+    }
+
+    /// Deletes a connection of a Matgate – for everybody who uses it.
+    func delete(_ item: MatgateConnectionItem, on account: UUID) async throws {
+        try await changing(account) {
+            #if DEBUG
+            if account == DebugHooks.demoAccountID { return await accountStore.drop(item.id, on: account) }
+            #endif
+            try await accountStore.delete(item.id, on: account)
+        }
+    }
+
+    private func changing(_ account: UUID, _ change: () async throws -> Void) async throws {
+        // also refused or broken off: only the library says what the server has now
+        defer {
+            Task {
+                while refreshing.contains(account) { try? await Task.sleep(nanoseconds: 100_000_000) }
+                if accounts.first(where: { $0.id == account })?.isSignedIn == true { await refresh(account) }
+            }
+        }
+        do {
+            try await change()
+        } catch {
+            await reloadAccounts()
+            throw error
         }
         await reloadAccounts()
     }
@@ -447,6 +587,7 @@ final class AppModel {
 
     func wentToBackground() {
         sessions.enterBackground()
+        shareWithWidgets()
         loop?.cancel()
         loop = nil
     }
@@ -471,4 +612,10 @@ enum KeyChange: Equatable {
     /// The text of a key file (imported or pasted).
     case set(String)
     case remove
+
+    /// "Schlüssel entfernen": one just taken in the form goes first – the one kept before is still there and stays; without such a one, that one goes.
+    var removed: KeyChange {
+        if case .set = self { return .keep }
+        return .remove
+    }
 }

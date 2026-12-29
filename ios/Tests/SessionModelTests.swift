@@ -1,6 +1,7 @@
 import AVFoundation
 import MatRemoteCore
 import UIKit
+import UniformTypeIdentifiers
 import XCTest
 @testable import MatGate
 
@@ -89,6 +90,7 @@ final class SessionModelTests: XCTestCase {
         func resize(to size: PixelSize) { lock.withLock { resized.append(size) } }
         func setClipboard(_ text: String, paste: Bool) { lock.withLock { sent.append(.text("clip:" + text)) } }
         func setClipboard(files: [ClipboardFile], paste: Bool) { lock.withLock { sent.append(.text("files:" + files.map(\.name).joined(separator: ","))) } }
+        func setClipboard(picture: ClipboardPicture, paste: Bool) { lock.withLock { sent.append(.text("picture:\(picture.width)x\(picture.height)" + (paste ? "+paste" : ""))) } }
         /// As RDP: a connection that asked for the sound can switch it, another cannot switch it on.
         private(set) var sound: [Bool] = []
         func setSound(_ on: Bool) -> Bool {
@@ -237,6 +239,19 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(model.phase, .ended)
         XCTAssertEqual(model.endReason, .userClosed)
         XCTAssertTrue(s.made.backends[0].closed)
+    }
+
+    /// A keyboard over the view does not count: the desktop keeps the room it has without one (27.12.2026).
+    @MainActor
+    func testTheKeyboardTakesNothingFromTheDesktop() {
+        let pad = CGSize(width: 1376, height: 1032)
+        // 20 points short (iPadOS at the home indicator), and as short as "An Tastatur anpassen" makes it
+        for height in [968.0, 948, 500] {
+            XCTAssertEqual(SessionInputView.desktopArea(view: CGRect(x: 0, y: 64, width: 1376, height: height), window: pad, homeIndicator: 0),
+                           CGSize(width: 1376, height: 968))
+        }
+        XCTAssertEqual(SessionInputView.desktopArea(view: CGRect(x: 0, y: 62, width: 402, height: 400), window: CGSize(width: 402, height: 874), homeIndicator: 34),
+                       CGSize(width: 402, height: 778), "a phone's picture ends above the home indicator")
     }
 
     /// Matgate's "fit to window" with a scale: 50 % on a phone, 100 % on a tablet, kept per connection; a change resizes the live desktop.
@@ -388,6 +403,26 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(s.made.backends[0].asked?.remember, false, "MatGate's login is passed on, not kept")
         XCTAssertEqual(s.made.backends[0].asked?.password, "pw")
         model.close()
+    }
+
+    func testUltraLowIsOnlyOfferedOnMatgateAndKeptForItsConnection() async {
+        let c = connection(.rdp)
+        let s = setup(connections: [c], matgate: (URL(string: "https://gate.example.invalid")!, "mgd_token"))
+        XCTAssertFalse(SessionModel(target: target(c), context: s.context).qualities.contains(.ultra), "nobody makes the picture smaller there")
+
+        let there = matgateTarget(account: UUID(), item: UUID())
+        let model = SessionModel(target: there, context: s.context)
+        XCTAssertEqual(model.quality, .auto)
+        XCTAssertEqual(model.qualities.last, .ultra)
+        model.setQuality(.ultra)
+
+        let again = SessionModel(target: there, context: s.context)
+        XCTAssertEqual(again.quality, .ultra, "the connection keeps its quality on this device")
+        again.viewSizeChanged(CGSize(width: 1200, height: 800))
+        await eventually("live") { again.phase == .live }
+        XCTAssertEqual(s.made.backends.last?.request.quality, .ultra)
+        again.close()
+        XCTAssertEqual(SessionModel(target: matgateTarget(account: UUID(), item: UUID()), context: s.context).quality, .auto, "and no other one")
     }
 
     func testASignedOutMatgateEndsTheSessionAndSaysSo() async {
@@ -872,6 +907,60 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(s.made.backends[0].sent, [.text("files:a.txt")])
         s.made.backends[0].host?.event(.capabilities([.clipboardText, .clipboardFiles, .watchOnly]))
         await eventually("watches only") { !model.canSendFiles }
+        model.close()
+    }
+
+    /// The bar's paste button and ⌘V (27.12.2026: a picture copied in WhatsApp did nothing): the text, else the picture; an address beside a picture is only
+    /// where it came from; where no picture goes it goes as a file, and else the button does not take it.
+    func testOnePasteTakesAPictureToo() async throws {
+        let c = connection(.rdp)
+        let s = setup(connections: [c])
+        let model = SessionModel(target: target(c), context: s.context)
+        model.start()
+        await eventually("live") { model.phase == .live }
+        let there = s.made.backends[0]
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let jpeg = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 64, height: 40), format: format).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 64, height: 40))
+        }.jpegData(compressionQuality: 0.9))
+        // as another app copies it: only the bytes of a JPEG, no text
+        func copied(_ type: UTType = .jpeg, _ data: Data? = nil) -> NSItemProvider {
+            let provider = NSItemProvider()
+            provider.registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .all) { done in done(data ?? jpeg, nil); return nil }
+            return provider
+        }
+        func text(_ text: String) -> NSItemProvider { NSItemProvider(object: text as NSString) }
+
+        let button = BarPasteView(surface: .systemBackground)
+        XCTAssertFalse(model.canPastePictures)
+        XCTAssertFalse(button.canPaste([copied()]), "grey where no picture goes")
+        XCTAssertTrue(button.canPaste([text("x")]))
+        _ = await model.paste([copied()])
+        XCTAssertEqual(there.sent, [])
+
+        there.host?.event(.capabilities([.clipboardText, .clipboardFiles, .clipboardPictures]))
+        await eventually("takes pictures") { model.canPastePictures }
+        button.pictures = true
+        XCTAssertTrue(button.canPaste([copied()]))
+        XCTAssertTrue(button.canPaste([copied(.png)]))
+        XCTAssertTrue(button.canPaste([text("x")]))
+        let word = await model.paste([copied()])
+        XCTAssertNotNil(word, "said: the picture is on its way")
+        _ = await model.paste([copied(), text("Unterschrift")])
+        _ = await model.paste([copied(), text("https://example.com/a.jpg")])
+        _ = await model.paste([text("https://example.com/")])
+        XCTAssertEqual(there.sent, [.text("picture:64x40+paste"), .text("clip:Unterschrift"), .text("picture:64x40+paste"), .text("clip:https://example.com/")])
+        let broken = await model.paste([copied(.jpeg, Data("no picture".utf8))])
+        XCTAssertNotNil(broken, "said, not silent")
+        XCTAssertEqual(there.sent.count, 4)
+
+        there.host?.event(.capabilities([.clipboardText, .clipboardFiles]))
+        await eventually("files only") { !model.canSendPictures }
+        _ = await model.paste([copied()])
+        guard case .text(let file)? = there.sent.last else { return XCTFail("nothing went") }
+        XCTAssertTrue(file.hasPrefix("files:Bild-") && file.hasSuffix(".png"), file)
         model.close()
     }
 

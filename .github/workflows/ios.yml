@@ -27,6 +27,8 @@ jobs:
         run: command -v xcodegen >/dev/null || brew install xcodegen  # the Mac mini has it in ~/bin, no Homebrew
       - name: MatRemote
         run: cd Packages/MatRemote && swift test
+      - name: SwiftNIO SSH with RSA
+        run: cd Packages/swift-nio-ssh && swift test
       - name: MatGate (simulator)
         run: bash scripts/build.sh test
       - uses: actions/upload-artifact@v4

@@ -42,18 +42,33 @@ enum ConnectionEntry: Identifiable, Hashable, Sendable {
         }
     }
 
-    /// RDP, VNC and SSH open; the others are shown, not opened ("in MatGate noch nicht"). An SSH connection of a Matgate opens as a terminal on
-    /// Matgate from Matgate 0.75.0 on (`MatgateAccount.hasTerminals`; docs/MATGATE.md › 16) – an older one has none for a device token.
+    /// Desktops, terminals, files, websites and databases open; the others are shown, not opened ("in MatGate noch nicht"). An SSH connection of a Matgate opens as a
+    /// terminal on Matgate from Matgate 0.75.0 on (`MatgateAccount.hasTerminals`; docs/MATGATE.md › 16) – an older one has none for a device token –,
+    /// its files from 0.102.0 on (`hasFiles`; › 19).
     var isSupported: Bool {
-        if case .matgate(_, let item) = self, protocolKind.isTerminal { return item.opensTerminal }
-        return protocolKind.isSupported || opensInApp
+        if case .matgate(_, let item) = self {
+            if protocolKind.isTerminal { return item.opensTerminal }
+            if protocolKind.isFiles { return item.opensFiles }
+            if protocolKind.isWebsite || protocolKind.isDatabase { return opensInApp }
+        }
+        return protocolKind.isSupported
     }
 
-    /// A database or website of a Matgate from Matgate 0.80.0 on: it opens in the app's database browser or web view – not as a session
-    /// (`AppModel.browsing`; docs/MATGATE.md › 17). The own library's stay dimmed: their login would have to be here.
+    /// The files of a server: they open in the file browser (`FilesWindow`), not as a session.
+    var opensFiles: Bool { protocolKind.isFiles && isSupported }
+
+    /// Not opened only because this Matgate is too old for it: a newer one opens it for the app.
+    var needsNewerMatgate: Bool {
+        guard case .matgate = self, !isSupported else { return false }
+        return protocolKind.isTerminal || protocolKind.isFiles || protocolKind.isDatabase || protocolKind.isWebsite
+    }
+
+    /// A website or a database: it opens in the app's web view or database browser – not as a session (`AppModel.browsing`; docs/MATGATE.md › 17). A
+    /// Matgate's from Matgate 0.80.0 on.
     var opensInApp: Bool {
-        if case .matgate(_, let item) = self, protocolKind.isDatabase || protocolKind.isWebsite { return item.opensData }
-        return false
+        guard protocolKind.isDatabase || protocolKind.isWebsite else { return false }
+        if case .matgate(_, let item) = self { return item.opensData }
+        return true
     }
 
     /// What a row says under the name: the address (a Matgate's connection: the host Matgate goes to).
@@ -61,9 +76,7 @@ enum ConnectionEntry: Identifiable, Hashable, Sendable {
         switch self {
         case .local(let connection): return connection.address
         case .matgate(_, let item):
-            let host = item.host.contains(":") ? "[\(item.host)]" : item.host
-            let kind = item.protocolKind ?? .other(item.protocolName)
-            return item.port > 0 && item.port != kind.defaultPort ? "\(host):\(item.port)" : host
+            return RemoteConnection.address(item.host, item.port, item.protocolKind ?? .other(item.protocolName))
         }
     }
 
@@ -86,7 +99,7 @@ enum ConnectionEntry: Identifiable, Hashable, Sendable {
     func matches(_ term: String) -> Bool {
         switch self {
         case .local(let c):
-            return [c.name, c.host, c.userName, c.notes, c.tags].contains { $0.localizedCaseInsensitiveContains(term) }
+            return [c.name, c.host, c.url, c.database, c.userName, c.notes, c.tags].contains { $0.localizedCaseInsensitiveContains(term) }
         case .matgate(_, let item):
             return [item.name, item.host, item.userName, item.notes].contains { $0.localizedCaseInsensitiveContains(term) }
         }
@@ -256,15 +269,14 @@ struct LibraryTree: Sendable {
             var item = item
             item.opensTerminal = account.hasTerminals
             item.opensData = account.hasDataViews
+            item.opensFiles = account.hasFiles
             return item
         }.filter { $0.protocolKind != nil && (term.isEmpty || ConnectionEntry.matgate(account: account.id, item: $0).matches(term)) }
         if !term.isEmpty && items.isEmpty {
             return nil
         }
 
-        func clean(_ path: String) -> String {
-            path.split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: "/")
-        }
+        let clean = MatgateLibrary.cleanPath
         func parent(_ path: String) -> String {
             path.lastIndex(of: "/").map { String(path[..<$0]) } ?? ""
         }

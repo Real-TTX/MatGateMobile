@@ -5,4 +5,5 @@
 //   ScreenWire            [UInt32 BE header length][UTF-8 JSON {"kind":"evt","op","data"}][payload]
 //   WebSocketChannel      NWConnection + NWProtocolWebSocket (Bearer header, 64 MiB), the status of a refused upgrade by a probe
 //   TileDecoder           "screen.tiles": bgrx-zlib (RFC 1950) into the Framebuffer, sized from screenWidth/screenHeight
+//   VideoPicture          "screen.video": H.264 (Annex B) through VideoToolbox into the Framebuffer
 //   MatgateScreenBackend  the ScreenBackend: acks every tile, answers screen.auth through the host, screen.input/config/key/sas/clip.set

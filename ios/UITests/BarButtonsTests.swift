@@ -8,6 +8,7 @@ final class BarButtonsTests: XCTestCase {
     private var where_ = ""
 
     override func setUpWithError() throws {
+        _ = XCUIApplication.noWaitForCrashReports
         continueAfterFailure = true
         let pad = UIDevice.current.userInterfaceIdiom == .pad
         try XCTSkipIf(name.contains("Pad") != pad, pad ? "the iPhone's bar" : "the iPad's line")
@@ -299,6 +300,54 @@ final class BarButtonsTests: XCTestCase {
         check("the card closes") { !self.item("clipboardPanel").exists }
     }
 
+    /// A picture copied in another app and one touch on the bar's paste button (27.12.2026: from WhatsApp nothing happened) – what lies there is only a JPEG.
+    func testThePasteButtonTakesAPicture() {
+        open("beside", .portrait)
+        let jpeg = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 200)).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 320, height: 200))
+        }.jpegData(compressionQuality: 0.9)!
+        UIPasteboard.general.setData(jpeg, forPasteboardType: "public.jpeg")
+        sleep(1)
+        let history = number("history")
+        item("bar.paste").tap()
+        check("the picture is pasted, and said") { self.item("bar.said").exists }
+        shot("paste-picture")
+        XCTAssertEqual(number("history"), history, "no text went")
+        // and text as before
+        UIPasteboard.general.string = "danach ein Text"
+        sleep(3)
+        item("bar.paste").tap()
+        check("text still goes") { self.number("history") == history + 1 }
+    }
+
+    /// Large letters: iOS drew an empty square instead of its paste button, whose symbol had no room in the bar (28.12.2026).
+    func testThePasteButtonWithLargeLetters() { pasteWithLargeLetters() }
+    func testPadPasteButtonWithLargeLetters() { pasteWithLargeLetters() }
+
+    private func pasteWithLargeLetters() {
+        open("beside", .portrait, letters: "UICTContentSizeCategoryAccessibilityM")
+        UIPasteboard.general.string = "mit großer Schrift"
+        sleep(1)
+        let history = number("history")
+        check("the paste button has its symbol") { self.colours(self.item("bar.paste").screenshot().image) > 2 }
+        shot("paste-large-letters")
+        item("bar.paste").tap()
+        check("it sends the text") { self.number("history") == history + 1 }
+    }
+
+    /// How many shades of grey, of eight, the inner part of a picture has: an empty square has one, a symbol on its ground more.
+    private func colours(_ image: UIImage) -> Int {
+        guard let picture = image.cgImage else { return 0 }
+        let side = 48
+        var grey = [UInt8](repeating: 0, count: side * side)
+        guard let context = CGContext(data: &grey, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side, space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return 0 }
+        context.draw(picture, in: CGRect(x: 0, y: 0, width: side, height: side))
+        let inner = (12..<36).flatMap { y in (12..<36).map { Int(grey[y * side + $0]) / 32 } }
+        return Set(inner).count
+    }
+
     /// The way back: a picture, a photo as a file, documents – what the invented desktop copies after each text it gets.
     func testWhatWasCopiedOnTheComputer() {
         open("beside", .portrait, more: ["MATGATE_DEMO_COPIES": "1"])
@@ -534,9 +583,10 @@ final class BarButtonsTests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent(file))
     }
 
-    private func open(_ placement: String, _ orientation: UIDeviceOrientation, more: [String: String] = [:]) {
+    private func open(_ placement: String, _ orientation: UIDeviceOrientation, more: [String: String] = [:], letters: String? = nil) {
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE", "-sessionBar.placement", placement]
+        if let letters { app.launchArguments += ["-UIPreferredContentSizeCategoryName", letters] }
         app.launchEnvironment["MATGATE_DEMO"] = "1"
         app.launchEnvironment.merge(more) { $1 }
         app.launch(for: self)

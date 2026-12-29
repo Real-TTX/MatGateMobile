@@ -184,8 +184,7 @@ struct SessionScreen: View {
                 .modifier(KeyboardLift(top: model.keyboardTop))
                 .ignoresSafeArea(.container, edges: safeArea ? [] : [.horizontal])
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets = $0 }
+        .modifier(SessionPage(insets: $insets))
         // beside the picture the page is the bar's surface: the edge below (or across at the other side) belongs to it, not to the picture
         .background(placement == .beside ? Color(BarStyle.surface) : Color.black)
         // SwiftUI's keyboard area is left out on the whole page: after the keyboard went it kept its height, the bar stayed half way up and
@@ -282,26 +281,25 @@ struct SessionScreen: View {
     private var padBody: some View {
         VStack(spacing: 0) {
             if placement == .beside { padBar }
-            // the keyboard does not shrink the picture by its height (it resized an "auto" desktop each time it came; 20 points still go –
-            // docs/MATGATE.md › 8). It reaches the lower edge, also below the home indicator, which goes by itself (25.12.2026: 20 points): the safe area
-            // setting is the phone's.
+            // the picture reaches the lower edge, also below the home indicator, which goes by itself (25.12.2026: 20 points): the safe area setting is the
+            // phone's. The keyboard takes nothing from it.
             ZStack {
                 screen
                     .modifier(KeyboardLift(top: keyboardFit ? model.keyboardTop : nil))
-                    .ignoresSafeArea(.keyboard)
-                    .ignoresSafeArea(.container, edges: .bottom)
                     .overlay(alignment: (PerfCorner(rawValue: perfCorner) ?? .topLeft).alignment) {
                         perfOverlay?.padding(8).padding(.top, perfTop)
                     }
                 SessionBarHost(model: model, bar: bar, placement: placement, sessions: inWindow ? nil : sessionsButton, used: scheduleHide) { card(withFolded: true) }
                     .modifier(KeyboardLift(top: model.keyboardTop))
+                    .padding(.bottom, model.homeIndicator)
             }
         }
         // black only behind the picture: painted into the safe areas it lay under the navigation bar and the floating sidebar of iPadOS 26, whose
         // glass then turned the whole window grey in the light appearance
         .background(Color.black, ignoresSafeAreaEdges: [])
-        // as the phone: SwiftUI's keyboard area is left out (it kept the keyboard's height after it went), the bar lifts itself
-        .ignoresSafeArea(.keyboard)
+        // as the phone: SwiftUI's keyboard area is left out (it kept the keyboard's height after it went), the bar lifts itself. Together with the home
+        // indicator's: left out one after the other, the picture lost its 20 points whenever the keyboard was up (27.12.2026)
+        .ignoresSafeArea(.all, edges: .bottom)
     }
 
     /// The iPad's one line above the picture, at the upper edge of the screen – the only thing that takes space from it (25.12.2026: the status bar, the page's
@@ -350,7 +348,7 @@ struct SessionScreen: View {
         ZStack {
             Color.black
             if model.owner == token {
-                SessionCanvasView(model: model)
+                SessionCanvasView(model: model, aboveHomeIndicator: phone && safeArea)
             } else if model.owner != nil {
                 VStack(spacing: 14) {
                     Image(systemName: "macwindow.on.rectangle")
@@ -649,6 +647,7 @@ struct SessionScreen: View {
         case .medium: return Text("Medium")
         case .low: return Text("Low data")
         case .fast: return Text("Fastest response")
+        case .ultra: return Text("Ultra low (half the resolution)")
         }
     }
 
@@ -664,6 +663,8 @@ struct SessionScreen: View {
 /// The UIKit screen of a session in SwiftUI.
 struct SessionCanvasView: UIViewRepresentable {
     let model: SessionModel
+    /// The picture ends above the home indicator, not at the lower edge of the window.
+    var aboveHomeIndicator = false
 
     func makeUIView(context: Context) -> SessionInputView {
         SessionInputView(model: model)
@@ -677,6 +678,7 @@ struct SessionCanvasView: UIViewRepresentable {
         _ = model.zoomResetToken
         _ = model.refocusToken
         _ = model.phase
+        view.aboveHomeIndicator = aboveHomeIndicator
         view.refresh()
     }
 
@@ -698,6 +700,7 @@ struct DisplayPanel: View {
     @Binding var keyboardFit: Bool
     let done: () -> Void
     @State private var slider: Double = 100
+    @Environment(\.dynamicTypeSize) private var letters
 
     /// A phone held across is lower than the panel: there it scrolls (it was cut off at the top and the bottom, "Whole picture" out of reach).
     var body: some View {
@@ -746,13 +749,14 @@ struct DisplayPanel: View {
                         Text("Resolution of the computer: \(String(model.desktopSize.width)) × \(String(model.desktopSize.height))")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(.bottom, 8)
             }
             row("Quality", systemImage: "speedometer", id: "quality") {
                 Picker(selection: Binding(get: { model.quality }, set: { model.setQuality($0) })) {
-                    ForEach(Quality.allCases, id: \.self) { quality in
+                    ForEach(model.qualities, id: \.self) { quality in
                         SessionScreen.qualityName(quality).tag(quality)
                     }
                 } label: { EmptyView() }
@@ -816,16 +820,18 @@ struct DisplayPanel: View {
     private static let line: CGFloat = 38
 
     private func row<Content: View>(_ title: LocalizedStringKey, systemImage: String, id: String, @ViewBuilder _ content: () -> Content) -> some View {
-        // one line each: a value that wrapped made the panel higher than the popover asked for, cut off above and below
-        HStack(spacing: 4) {
+        // one line each: a value that wrapped made the panel higher than the popover asked for, cut off above and below – with large letters the value below
+        // its name, beside a long value that had no room
+        let layout = letters.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 4))
+        return layout {
             Label(title, systemImage: systemImage)
                 .lineLimit(1)
-            Spacer(minLength: 0)
+            if !letters.isAccessibilitySize { Spacer(minLength: 0) }
             content()
                 .pickerStyle(.menu)
                 .lineLimit(1)
                 .fixedSize()
-                .padding(.trailing, -12)
+                .padding(letters.isAccessibilitySize ? .leading : .trailing, letters.isAccessibilitySize ? 22 : -12)
                 .accessibilityIdentifier(id)
         }
         .frame(minHeight: Self.line)

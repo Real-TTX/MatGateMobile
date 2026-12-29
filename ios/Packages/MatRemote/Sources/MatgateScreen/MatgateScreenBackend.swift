@@ -4,8 +4,9 @@ import MatRemoteCore
 /// "Sitzung auf Matgate" (ThixGate MatgateScreen, Matgate's docs/thixgate-plan.md stage 3): the remote desktop runs in Matgate – with Matgate's
 /// login, the one only Matgate knows – and this backend shows it. It is a ScreenBackend like the engines' own RDP and VNC clients, so the session
 /// view does not know the difference. The WebSocket (`/app/api/screen/<connection>`) speaks Matgate's screen protocol (ScreenWire: frames of a
-/// 4-byte header length, a JSON header and a payload); the picture comes as "screen.tiles" – pieces of the screen, BGRX rows in zlib – each
-/// acknowledged at once, which paces Matgate. Keys and pointer go as "screen.input" in the engine's own form; for a connection the user may only
+/// 4-byte header length, a JSON header and a payload); the picture comes as "screen.video" – H.264, as Matgate's page in the browser gets it – or,
+/// from a Matgate before 0.104.1 and in a desk session, as "screen.tiles" – pieces of the screen, BGRX rows in zlib, many times the data – each
+/// acknowledged once it is drawn, which paces Matgate. Keys and pointer go as "screen.input" in the engine's own form; for a connection the user may only
 /// watch, Matgate passes nothing on (and this backend sends nothing). Matgate asks for a login it does not have ("screen.auth"): the answer goes to
 /// Matgate, never into the app's keychain. The clipboard goes both ways: text at once, pictures and files to the remote desktop in pieces
 /// ("screen.clip.begin" … "screen.clip.end"), pictures from there at once too, files when they are fetched (over HTTP, `fetchFile`);
@@ -40,6 +41,10 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
     private var soundWanted = false
     private var _received: Int64 = 0
     private var authCancelled = false
+    /// The decoder of "screen.video" and when a key picture was asked for last; only the task that reads touches them.
+    private let video = VideoPicture()
+    private var videoShown = false
+    private var keyAsked: ContinuousClock.Instant?
     private var fit: PixelSize
     private var resizeGeneration = 0
     private var pendingFit: PixelSize?
@@ -89,6 +94,8 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
             URLQueryItem(name: "resolution", value: resolution),
             URLQueryItem(name: "fitWidth", value: String(max(0, fitWidth))),
             URLQueryItem(name: "fitHeight", value: String(max(0, fitHeight))),
+            // a Matgate that does not know it sends tiles
+            URLQueryItem(name: "picture", value: VideoPicture.format),
         ]
         components.scheme = components.scheme?.lowercased() == "https" ? "wss" : "ws"
         return components.url!
@@ -425,7 +432,8 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
         switch message.op {
         case "screen.ready":
             let watchOnly = data.flag("watchOnly")
-            let resized = TileDecoder.allocate(framebuffer, width: data.number("width"), height: data.number("height"))
+            // The first H.264 picture may have come before: its screen.monitor said the size, and a new one would make it black again.
+            let resized = videoShown ? nil : TileDecoder.allocate(framebuffer, width: data.number("width"), height: data.number("height"))
             let (waiter, fitLater, sound): (CheckedContinuation<Void, Error>?, PixelSize?, Bool) = lock.withLock {
                 _watchOnly = watchOnly
                 _colours = data.number("colours")
@@ -456,6 +464,16 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
             defer { post("screen.ack", ["seq": .int(data["seq"]?.integer ?? 0)]) }
             let outcome = try TileDecoder.apply(data, payload: message.payload, to: framebuffer)
             if let resized = outcome.resized { emit(.resized(resized)) }
+        case "screen.video":
+            // Acknowledged when it is decoded, and whatever became of it.
+            defer { post("screen.ack", ["seq": .int(data["seq"]?.integer ?? 0)]) }
+            let (width, height) = (data.number("width"), data.number("height"))
+            if framebuffer.size.isEmpty, let resized = TileDecoder.allocate(framebuffer, width: width, height: height) { emit(.resized(resized)) }
+            if video.decode(message.payload, width: width, height: height, into: framebuffer) == .shown {
+                videoShown = true
+            } else {
+                askForKeyPicture()
+            }
         case "screen.cursor":
             if data.text("format") == "rgba" {
                 let (width, height) = (data.number("width"), data.number("height"))
@@ -504,6 +522,14 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
         default:
             break
         }
+    }
+
+    /// The decoder needs a key picture; asked for again only when the one before had time to come.
+    private func askForKeyPicture() {
+        let now = ContinuousClock.now
+        if let keyAsked, now - keyAsked < .milliseconds(400) { return }
+        keyAsked = now
+        post("screen.key", [:])
     }
 
     // Matgate asks for what is missing to sign in; the answer goes to Matgate (which signs in), never into the app's keychain.

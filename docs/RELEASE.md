@@ -1,6 +1,6 @@
 # Releasing MatGate for iOS
 
-The steps are the same for every app of the family (MatPhotoMobile, MatPaperMobile, MatDoMobile, MatGateMobile); the commands run in `ios/`. Where the text names MatPhoto, read MatGate (no extensions: only the app's App ID `info.schmoldt.matgate` with the group `group.info.schmoldt.matgate`).
+The steps are the same for every app of the family (MatPhotoMobile, MatPaperMobile, MatDoMobile, MatGateMobile); the commands run in `ios/`. Where the text names MatPhoto, read MatGate (one extension, the widgets: the App IDs `info.schmoldt.matgate` and `info.schmoldt.matgate.widgets`, both with the group `group.info.schmoldt.matgate`).
 
 TestFlight first: the app on the person's iPhone and on up to 100 testers of the team, without App Review. The App Store later (the list at the end).
 

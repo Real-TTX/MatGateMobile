@@ -445,10 +445,9 @@ final class ScreenshotTests: XCTestCase {
         let field = item(app, "clip.text")
         field.tap()
         field.typeText("Hallo vom iPhone")
-        item(app, "clip.toComputer").tap()
-        sleep(1)
         shot(app, "64-bar-clipboard")
-        item(app, "clip.close").tap()
+        // what is sent closes the card (since 0.7.0)
+        item(app, "clip.toComputer").tap()
         XCTAssertTrue(item(app, "clipboardPanel").waitForNonExistence(timeout: 5))
         sleep(1)
         if app.keyboards.firstMatch.exists { item(app, "bar.keyboard").tap() }

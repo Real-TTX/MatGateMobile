@@ -24,7 +24,7 @@ sources (`gh api`, the web): ✔ checked, ⚠ still open.
 | `MatgateScreen` (step 6) | **built**: the screen socket, live against the throwaway ("Test RDP" picture and input, "Test RDP ohne Passwort" asks once) |
 | App (step 7) | **built**: library, tree, accounts, sign-in, views; the device sign-in **live** against the throwaway (`MatgateSignInTests`, `LiveMatgateAPITests`, 11.12.2026) |
 | Session (step 8) | **built**: `SessionModel` (credentials, trust on first use, reconnect, background), `RenderView` (Metal, CoreGraphics fallback), touch/keyboard/mouse input, the key bar, iPad tabs and windows; UI tests live against TigerVNC, xrdp and Matgate ("Test VNC", "Test RDP"). Not checked by a test or on a device yet: a hardware keyboard, mouse and trackpad, ⌘V, a session in a second window, the CoreGraphics path |
-| SSH (section 16) | **built** on `feature/matgate-ssh` (11.12.2026): `MatSSH` (SwiftNIO SSH: host key on first use, password, Ed25519/ECDSA keys with passphrases, PTY, resize) and the terminal (SwiftTerm, key bar, phone and iPad); live against the throwaway SSH server :14854. **SSH through Matgate** (D7, user 11.12.2026 "SSH über Matgate auch einbauen"): built on `feature/matgate-ssh-via-matgate` with Matgate's `/app/api/ssh/{id}/terminal` (Matgate branch `feature/app-ssh`, 0.75.0) – section 16 |
+| SSH (section 16) | **built** on `feature/matgate-ssh` (11.12.2026): `MatSSH` (SwiftNIO SSH: host key on first use, password, Ed25519/ECDSA/RSA keys with passphrases, PTY, resize) and the terminal (SwiftTerm, key bar, phone and iPad); live against the throwaway SSH server :14854. **SSH through Matgate** (D7, user 11.12.2026 "SSH über Matgate auch einbauen"): built on `feature/matgate-ssh-via-matgate` with Matgate's `/app/api/ssh/{id}/terminal` (Matgate branch `feature/app-ssh`, 0.75.0) – section 16 |
 
 ---
 
@@ -41,7 +41,7 @@ sources (`gh api`, the web): ✔ checked, ⚠ still open.
 | Rendering | One BGRX `Framebuffer` per session, Metal `CAMetalLayer`, dirty-rect `replace(region:)`, CG fallback in DEBUG | Proven path, headless-testable | IOSurface zero-copy texture: optional later optimisation |
 | Engine/test packaging | SPM package `ios/Packages/MatRemote` (`MatRemoteCore`, `MatRDP`, `MatVNC`, `MatgateScreen`; no UIKit) | `swift test` on the Mac host (`scripts/mac-package.sh`) with Matgate's unit tests ported as vectors and live tests against the ve-docker-2 targets – no simulator needed | Everything in the app target |
 | Certificates | Verification on by default: TOFU with SHA-256 per host:port, **blocking** warning when it changes | TLS-only RDP sends the password inside TLS | Display-only fingerprint (one-engine), always-accept (ship-and-layer) |
-| Export compliance | `ITSAppUsesNonExemptEncryption = NO` | TLS is the operating system's; the app's own cryptography (NTLM's MD4/RC4/HMAC-MD5, VNC's DES challenge, ARD's Diffie-Hellman/AES) serves authentication only, which the exemptions cover | `YES` (needed with a bundled TLS library – there is none now) |
+| Export compliance | `ITSAppUsesNonExemptEncryption = NO` | TLS is the operating system's; NTLM's MD4/RC4/HMAC-MD5, VNC's DES challenge and ARD's Diffie-Hellman/AES serve authentication only, which the exemptions cover. SSH and SMB 3 encrypt data in the app, with the system's AES: D8 | `YES` (needed with a bundled TLS library – there is none now) |
 | Mac mini | Nothing new: Xcode's Swift only | – | CMake for FreeRDP |
 
 **Notes on the decisions.**
@@ -238,10 +238,11 @@ Not changed: library, screen socket, `/app/api/me`.
 - Only https in Release, except LAN/`.local`/private-IP hosts, which show a "unverschlüsselt" warning.
 
 **Screen session (`MatgateScreenBackend`).**
-- Connect: `wss://{server}/app/api/screen/{id}?quality=&resolution=auto&fitWidth=W&fitHeight=H`. Quality defaults to `low` when `NWPath.isExpensive`.
+- Connect: `wss://{server}/app/api/screen/{id}?quality=&resolution=auto&fitWidth=W&fitHeight=H&picture=h264`. Quality is `auto` on mobile data too, as in the browser; only a desk session (tiles) defaults to `low` when `NWPath.isExpensive`.
 - Errors before the upgrade: 401 signed out, 404 gone or no right, 429 busy, 502 host unreachable.
 - Framing: `[UInt32 BE headerLen][UTF-8 {"kind":"evt","op":…,"data":{…}}][payload]`, encoded with MatKit `JSONValue`. Text frames are ignored.
 - Inbound:
+  - `screen.video` (Matgate 0.104.1, `picture=h264`; an older Matgate or one without OpenH264 ignores it and sends tiles): H.264 as Annex B, decoded by `VideoPicture` (VideoToolbox, BGRA) on the reading task, scaled where Matgate made the picture smaller than the desktop; ack after decoding; `screen.key {}` (at most every 400 ms) when there is no key picture to start from or the decoder was lost. Measured on 28.12.2026 with scrolling text in 880x1720 over 20 Mbit/s: 17 pictures a second and about 0.1 s of delay instead of 3 and 1.1 s.
   - `screen.tiles`: reallocate from `screenWidth/Height` even before `screen.ready`; `uncompress()` with libz (RFC 1950) into exactly w·h·4 bytes; blit; markDirty; **send `screen.ack {seq}` immediately** from the decode queue.
   - `screen.ready` (watchOnly), `screen.monitor`, `screen.cursor` (rgba or default), `screen.pointer`.
   - `screen.auth`: credential sheet, answered with `screen.auth {username,password,domain}` or `{cancel:true}`. **Never stored.**
@@ -322,7 +323,10 @@ transparent"). It took over the phone's toolbar and the small bar of 20.12.2026 
 `inputAccessoryView`). Never hidden:
 - **Folded**: unfold (`bar.menu`), the number of the open sessions (`switchSession`, below), the keyboard and paste (the last two chosen in "Anpassen": `sessionBar.left`/`.second`). Paste is iOS's
   own paste control (`BarPasteControl`, a `UIPasteControl` over the button's whole place – SwiftUI's `PasteButton` is smaller than its place): one tap puts the text on the computer's clipboard and presses Strg+V there, without the question "Allow paste?"; a session without
-  a clipboard gets the text typed (`SessionModel.pasteOrType`). It has to stay opaque: iOS ignores a paste button that is hard to see.
+  a clipboard gets the text typed (`SessionModel.pasteOrType`). A copied picture goes the same way since 27.12.2026 (`SessionModel.paste`, also ⌘V; until then only
+  the card took one, and a picture from another app did nothing here): text first, else the picture, as Matgate's page (`pasteNow`); as a file where only files go,
+  grey where neither does (VNC). It has to stay opaque: iOS ignores a paste button that is hard to see.
+  Its symbol keeps the usual size with large letters, as the bar's others do: a larger one had no room, and iOS drew an empty square (`testThePasteButtonWithLargeLetters`).
 - **Unfolded** (`SessionModel.controlsShown`; a tap on the arrow or three fingers; `SessionScreen.card`, the same in both placements): the session – back to
   the library, its name with the state and the numbers below it (`SessionNameLine`), the other sessions –, below it the actions evenly over the whole width –
   keys, clipboard, pointer, whole picture, Strg+Alt+Entf (`SessionBarLayout.others`), display, and disconnect, red, last. It folds itself 8 s after the last
@@ -448,7 +452,7 @@ Sticky modifiers drop after the next key or text. Layout: one scrolling row on i
   screen, popovers and the keyboard follow. No page sets an appearance of its own any more (the phone's session forced everything dark: the bar, its panels, the
   keyboard, the host key's sheet). Dark whatever is chosen: the terminal's text and what lies behind the picture when the bar is over it. `AppearanceTests`
   switches the DEVICE (`XCUIDevice.appearance`) and measures the picture of the screen – `MATGATE_APPEARANCE` hides what a page sets for itself.
-- **The safe area** (11.12.2026, the user: "dass man die SAFE SPACES (Dynamic Island, rounded corner etc) nicht mitverwendet! Option!"): `Preferences.safeArea` (`screen.safeArea`, default on) – Einstellungen › Bildschirm › "Sicheren Bereich einhalten", and the same switch ("Sicherer Bereich") in the display panel of the phone's session. On: the picture stays clear of the Dynamic Island, the rounded corners and the home indicator (until then the phone drew under them); off: the whole screen. Only the phone's full screen (and an iPad's narrow window, which is the phone's layout): the detail of the iPad's split view reaches the bottom edge already, and ignoring the bottom edge there made the picture 20 points shorter (measured). The keyboard never shrinks the picture by its height (`ignoresSafeArea(.keyboard)`; on the iPad it shrank to a third and resized an "auto" desktop each time the keyboard came; the split view still takes the home indicator's 20 points while it is up – open). The resolution "auto" follows the area used: `SessionInputView` reports its bounds, the model resizes 400 ms later. Tests `test12SafeArea` (iPhone 13 mini and 18 Pro: the desktop grows when it is off, upright and across) and the iPad's `test5SafeArea`.
+- **The safe area** (11.12.2026, the user: "dass man die SAFE SPACES (Dynamic Island, rounded corner etc) nicht mitverwendet! Option!"): `Preferences.safeArea` (`screen.safeArea`, default on) – Einstellungen › Bildschirm › "Sicheren Bereich einhalten", and the same switch ("Sicherer Bereich") in the display panel of the phone's session. On: the picture stays clear of the Dynamic Island, the rounded corners and the home indicator (until then the phone drew under them); off: the whole screen. Only the phone's full screen (and an iPad's narrow window, which is the phone's layout): the detail of the iPad's split view reaches the bottom edge already, and ignoring the bottom edge there made the picture 20 points shorter (measured). The keyboard never shrinks the picture by its height (`ignoresSafeArea(.keyboard)`; on the iPad it shrank to a third and resized an "auto" desktop each time the keyboard came; the home indicator's 20 points went too until 27.12.2026). The resolution "auto" follows the area used: `SessionInputView` reports its room, the model resizes 400 ms later. A keyboard never counts, also with "An Tastatur anpassen": while one is up the height is reckoned from the window (`SessionInputView.desktopArea`), only the picture gets smaller (owner, 27.12.2026: "wenn ich die tastatur aufklappe aendert es etwas an der auflosung"; `KeyboardResolutionTests`, iPad and iPhone). Tests `test12SafeArea` (iPhone 13 mini and 18 Pro: the desktop grows when it is off, upright and across) and the iPad's `test5SafeArea`.
 - **The key bar always** (13.12.2026, the owner: "dass die Leiste mit Tastatur an / aus immer angezeigt wird. Also drüber ist, so wie eben die PWA"): `Preferences.keyBarAlways` (`keyboard.keyBarAlways`, default off) – Einstellungen › Tastatur › "Tastenleiste immer zeigen", and the switch "Tastenleiste immer" in the display panel of a session. On: the session (`SessionInputView`, the terminal of `TerminalContainer`) stays first responder with an empty `inputView` while the keyboard is off, and the key bar stays its `inputAccessoryView`: iOS lays it out at the bottom edge (above the home indicator), right on the keyboard once it comes, and again after every turn of the device – the system's layout, nothing measured here (the PWA measures the visual viewport and had the bar partly behind the keyboard after a turn, Matgate 0.78.0). The last button of the bar hides the keyboard and, without it, brings it back ("Tastatur einblenden"). The picture leaves the bar's height free like the keyboard's (`keyboardWillChangeFrame`). Not checked on a device yet: the turn with the keyboard up and down, an iPad with a hardware keyboard (the bar then floats as before).
 - **Numbers in the picture and the status chips** (11.12.2026, the user: "Können wir auch den Graph anzeigen den Desktop und Web hat? Kann man doch Optionen rein machen."): as Matgate's page (`#perf`, `.perf-graph`) and ThixGate (`SessionView.Status.cs`). Einstellungen › Bildschirm and the display panel: Zahlen im Bild Aus / Klein (one line: fps, latency) / Mittel (two lines: frames sent/shown, latency, data rate; the desktop's size, encoder, ms a picture) / Groß (and the last minute as a graph), the corner. What is measured: the pictures this device drew with something new (every protocol); latency ("12 + 30 ms": to Matgate and on to the remote desktop), data rate, encoder, agent ms and the fps limit only where the backend reports them – a session on Matgate (`screen.stats`). A direct RDP or VNC connection (12.12.2026, as ThixGate's `IScreenMeter`: `BytesReceived`, `RoundTrip`): `NetworkStream` counts every byte the engine read and wrote (inside TLS: the plain bytes, not the records) and, once a second, collects a data transfer report of its `NWConnection` – TCP's smoothed round trip of that second (nil when the system says nothing within a second; the report is started anew each time). `ScreenBackend.traffic()` (RDP: `RdpClient.stream`, VNC: `VncClient.line`; nil for Matgate and the demo) → `SessionModel.measure` → the data rate of two looks at the same connection (a reconnect, the TLS 1.2 retry, VeNCrypt's second connection start at zero: no rate across them). No frames sent and no host RTT there – never a guessed value. Tests `TrafficTests` (loopback), `SessionModelTests.testADirectConnectionsBytesGiveTheDataRateAndItsRoundTripTheLatency`. The status line shows chips while live (fps; the latency green < 60 ms, amber < 150, red; the data rate). The overlay is a SwiftUI layer changed once a second: the remote picture is not drawn again for it.
 - **Home** (`HomeView`; 24.12.2026, the owner: "Home ist komisch – warum kann ich da Ordner anlegen, wo legt er an? Warum kann ich bei dem + MatDesk-Server hinzufügen?"):
@@ -511,15 +515,15 @@ Sticky modifiers drop after the next key or text. Layout: one scrolling row on i
 
 - **Notices** (Settings → Lizenzen): the engines are ported from Matgate's `Mat.Remote` (MIT, Matthix – the same owner); VNC's DES as Matgate's
   `VncDes` (FIPS 46-3, written from the standard). The terminal bundles SwiftNIO SSH and its SwiftNIO packages (Apache 2.0) and SwiftTerm (MIT): their texts in `Resources/ThirdPartyNotices.txt`, shown under Lizenzen. A LICENSE for MatGateMobile stays the user's decision (D5).
-- **Export compliance.** `ITSAppUsesNonExemptEncryption = NO`: TLS is the system's; the app's own cryptography only authenticates (NTLM, CredSSP's
-  key binding, VNC's challenge, ARD's key agreement for the login). No questionnaire per build.
+- **Export compliance.** `ITSAppUsesNonExemptEncryption = NO`: TLS is the system's; NTLM, CredSSP's key binding, VNC's challenge and ARD's key
+  agreement only authenticate. SSH and SMB 3 encrypt data in the app itself, with the system's AES: D8, **for the owner to confirm** before App Review. No questionnaire per build.
 - **App Review 4.2.7.** A generic remote-desktop client is fine. External TestFlight and App Review need a demo path: a "Demo-Sitzung" (DemoBackend)
   is planned for round 2.
 - **Security baseline.** TOFU with a blocking warning on change; tokens and passwords in the keychain (`afterFirstUnlockThisDeviceOnly`, app group),
   never in JSON, defaults, logs or screenshots; Matgate only through the screen socket (no relay right for `matgate-ios` tokens); the device sign-in's
   anti-phishing page; the engines log no secrets; VeNCrypt's X509 types only with the certificate checked.
 - **Info.plist:** `NSLocalNetworkUsageDescription`, `NSAppTransportSecurity.NSAllowsLocalNetworking` (Network.framework sockets are not under ATS;
-  the REST calls to a Matgate on a LAN address are), `UIApplicationSupportsIndirectInputEvents`, `UIApplicationSupportsMultipleScenes`, both orientation
+  the REST calls to a Matgate on a LAN address are) and `NSAllowsArbitraryLoadsInWebContent` (the web view only, › 17), the camera and the microphone (a website's file input), `UIApplicationSupportsIndirectInputEvents`, `UIApplicationSupportsMultipleScenes`, both orientation
   lists, `TARGETED_DEVICE_FAMILY 1,2`.
 - **`PrivacyInfo.xcprivacy`:** UserDefaults CA92.1, FileTimestamp C617.1, SystemBootTime 35F9.1 (if `ProcessInfo.systemUptime` is used).
 
@@ -555,7 +559,7 @@ Lanes run in parallel, each with an adversarial review. Every check runs headles
 - **Clipboard and audio**: pictures and files; sound on by default (RDP rdpsnd, Matgate PCM) once tested live.
 - **iPad extras**: a scene for an external display, pointer lock, Bonjour discovery. **Input**: dictation (UITextInput diffing).
 - **Library**: Matgate write-back and "Übernehmen", ThixCloud `gate` sync, `.rdp` / `.thixgate.json` import. Touch settings and key bar from Matgate.
-- **Other protocols**: files. **SSH** (section 16): RSA keys, keyboard-interactive, SFTP, port forwarding. **Release**: CI build of MatGate, the App Review demo mode.
+- **SSH** (section 16): keyboard-interactive, port forwarding. **Release**: CI build of MatGate, the App Review demo mode.
 
 ---
 
@@ -569,6 +573,9 @@ Lanes run in parallel, each with an adversarial review. Every check runs headles
 - **D6.** A first test against a real Windows (pc-terminal with the real account, or a test VM).
 - **D7.** SSH through Matgate: decided 11.12.2026 – built (section 16) and live: matgate.schmoldt.it runs 0.77.0 (13.12.2026); on `main` and in TestFlight as MatGate 0.1.0 (20261212.2358).
 - **D8.** Export compliance with SSH: SSH encrypts the session itself (AES-GCM, key exchange), with CryptoKit of iOS through swift-crypto – encryption of the operating system, so `ITSAppUsesNonExemptEncryption = NO` was kept; App Store Connect's questionnaire is the user's to confirm.
+  Since 27.12.2026 SMB 3 too: file data is encrypted with CryptoKit's AES-GCM, and for servers that have only that with AES-CCM (RFC 3610), whose mode is built in the app
+  (`SMBCrypto`) on the AES of the system's CommonCrypto. The answer was kept for the same reason – standard algorithms, the AES iOS's own –, but **it was never confirmed for
+  this case**: the owner has to, before the build goes to App Review.
 
 **Risks**
 1. **No real Windows target**, and our engine has no GFX/H.264: busy Windows desktops cost more bandwidth than with FreeRDP. Matgate's experience
@@ -580,7 +587,7 @@ Lanes run in parallel, each with an adversarial review. Every check runs headles
 6. **Shared infrastructure**: ve-docker-2 has about 2 GB free; the Mac mini is shared (one TestFlight at a time); production on ve-docker-1 and Docker
    Desktop on pc-terminal are not touched.
 7. **Device-code phishing**: the wording, time and address on the page, full sign-in with TOTP, single use, 10 minutes, devices revocable.
-8. **Matgate's tiles on cellular**: `quality=low` on expensive paths; H.264 for apps is a later Matgate stage.
+8. **Matgate's tiles on cellular**: solved by H.264 (section 5). Desk sessions still get tiles, with `quality=low` on expensive paths.
 
 ---
 
@@ -646,7 +653,7 @@ The user asked on 11.12.2026: "Und baust du kurzfristig noch SSH ein?" Built on 
 connection** (stored on this device, no Matgate). **SSH through Matgate** followed the same day (below): the terminal runs on Matgate, as in its browser.
 
 **Libraries** (checked 11.12.2026, licences in Settings › Lizenzen, `Resources/ThirdPartyNotices.txt`):
-- **SwiftNIO SSH 0.15.4** (Apache 2.0, `exact`) with SwiftNIO 2.x, **NIO Transport Services** 1.28 (Network.framework – the same transport as the
+- **SwiftNIO SSH 0.15.4** (Apache 2.0; since 27.12.2026 our copy with RSA in `ios/Packages/swift-nio-ssh`, its `MATGATE.md`) with SwiftNIO 2.x, **NIO Transport Services** 1.28 (Network.framework – the same transport as the
   other engines, no BSD sockets) and their dependencies (swift-crypto, which on Apple platforms is CryptoKit; atomics, collections, system, asn1 –
   all Apache 2.0). In `ios/Packages/MatRemote` as its own product **`MatSSH`**, so only it pulls in SwiftNIO; `swift test` on the Mac as the other engines.
 - **SwiftTerm 1.10.1** (MIT, `exactVersion` in `project.yml`): the emulator (xterm-256color, colours, UTF-8, bracketed paste, OSC 52, mouse
@@ -655,10 +662,19 @@ connection** (stored on this device, no Matgate). **SSH through Matgate** follow
 - Not taken: Citadel (MIT, builds on a personal fork of swift-nio-ssh 0.3), libssh2/NMSSH (C, OpenSSL to cross-build).
 
 **What SwiftNIO SSH can and cannot** (and so MatGate): key exchange curve25519/ECDH, AES-GCM, host keys Ed25519 and ECDSA (servers have one of
-them besides RSA); user keys **Ed25519 and ECDSA only** – SwiftNIO SSH has no RSA signatures and no API for other key types, so an RSA key is refused
-with a sentence and the password is asked instead; **no keyboard-interactive** (a server with only that, e.g. a PAM one-time code, cannot be
-signed in to – the session says so); no agent, no port forwarding, no SFTP. Deferred: RSA keys (a fork, or SwiftNIO SSH growing custom key
-types), keyboard-interactive, SFTP/upload (Matgate's terminal has a paste-a-file upload), port forwarding, mosh-like roaming.
+them besides RSA) and, in our copy, RSA; user keys Ed25519, ECDSA and RSA (below); **no keyboard-interactive** (a server with only that, e.g. a PAM one-time code, cannot be
+signed in to – the session says so); no agent, no port forwarding (SFTP: section 19). No AES-GCM, no connection (a Dropbear of Alpine has none, checked 27.12.2026). Deferred:
+keyboard-interactive, an upload from the terminal (Matgate's has a paste-a-file one), port forwarding, mosh-like roaming.
+
+**RSA** (27.12.2026, branch `feature/rsa`; the owner: websites, RSA keys and SMB 3 for connections on the device). Upstream has neither RSA nor an API for keys of
+one's own (0.15.5, `main`), so `ios/Packages/swift-nio-ssh` is a copy of 0.15.4 with it; its `MATGATE.md` lists the changes and how to update.
+- Signatures `rsa-sha2-512` and `rsa-sha2-256` (RFC 8332), never SHA-1; 2048 to 8192 bits; the mathematics is Security.framework's.
+- **User keys** (`RSAKeyFile`): OpenSSH's format (with a passphrase too), PKCS#1, PKCS#8; the numbers are tried with one signature on reading. The client sends
+  `ext-info-c`; the server's `server-sig-algs` chooses the algorithm, without it 512 and then 256 are tried (two refusals at the server for a key it does not
+  know). An older OpenSSH (seen with 7.7) told to take `rsa-sha2-256` only still names both: the key is refused there, as with `ssh` itself.
+- **Host keys**: the type a server is known by is asked for first, as `ssh` does (`KnownHosts.subject` → `knownHostKey` of the target → `knownHostKeyType` in our
+  copy): a server that gets a key of another type besides is no changed one. The others follow in the usual order, RSA last. Checked: the numbers' form, the size, an odd
+  exponent of 3 to 32 bits, the algorithm agreed on in the signature. An OpenSSH before 7.2 with an RSA host key alone cannot be reached.
 
 **The engine** (`ios/Packages/MatRemote/Sources/MatSSH`, our own – no C# to port; Matgate's `EndpointMapping.Ssh.cs` is the reference of behaviour):
 - `SSHTerminal` (`connect(host:columns:rows:)`, `run() -> EndReason`, `send`, `resize`, `close`, `onOutput`): `NIOTSConnectionBootstrap`
@@ -675,8 +691,8 @@ types), keyboard-interactive, SFTP/upload (Matgate's terminal has a paste-a-file
   `ssh-keygen -lf` shows on the server; the tests compare with `ssh-keygen`). Asked through `SSHHost.trust` before the sign-in.
 - **Key files** (`SSHPrivateKey`): OpenSSH (`openssh-key-v1`, `ssh-keygen`'s default) without and with a passphrase – `bcrypt_pbkdf` ported from
   OpenBSD (`BcryptPBKDF`, Blowfish's tables generated from π: `BlowfishConstants.swift`; the reference vector of Blowfish in the tests) and AES
-  128/192/256 CTR/CBC through CommonCrypto; PKCS#8 (`BEGIN PRIVATE KEY`, Ed25519 and ECDSA) and SEC1 (`BEGIN EC PRIVATE KEY`, parsed by hand); CRLF
-  and indentation are fine. RSA/DSA → `unsupportedType`, an encrypted PKCS#8 or PEM → `unsupportedCipher`.
+  128/192/256 CTR/CBC through CommonCrypto; PKCS#8 (`BEGIN PRIVATE KEY`), SEC1 (`BEGIN EC PRIVATE KEY`, parsed by hand) and PKCS#1 (`BEGIN RSA PRIVATE KEY`); CRLF
+  and indentation are fine. DSA → `unsupportedType`, an RSA key of another size → `rsaSize`, an encrypted PKCS#8 or PEM → `unsupportedCipher`.
 
 **The app** (`ios/`):
 - `RemoteProtocol.ssh` (ThixGate's "Ssh", number 2; `isTerminal`); `LibraryRules.normalize` keeps `KeyFile` on an SSH connection (it is the NAME of
@@ -687,7 +703,7 @@ types), keyboard-interactive, SFTP/upload (Matgate's terminal has a paste-a-file
 - **Known hosts**: the same `known-hosts.json`, an SSH host key under `ssh://host:port` (a key is no certificate; one server may have both);
   Settings › Zertifikate shows it as "SHA256:…" (`KnownHosts.display(key:sha256:)`), the algorithm as the subject ("Ed25519").
 - **Form** (`ConnectionForm`): RDP | VNC | SSH; for SSH user, password + "Im Schlüsselbund speichern", the section **Schlüssel** – "Schlüsseldatei
-  importieren" (`fileImporter`, ≤ 64 KB), "Einfügen" (`PasteButton`: no question of iOS), "Schlüssel entfernen"; a public key, rubbish or an RSA key
+  importieren" (`fileImporter`, ≤ 64 KB), "Einfügen" (`PasteButton`: no question of iOS), "Schlüssel entfernen"; a public key, rubbish or an RSA key that is too short
   is said at once (`keyProblem`); ThixGate's path of a key not on this device is shown with a hint. No quality/resolution for SSH.
 - **Session** (`Session/TerminalModel.swift`, `TerminalSessionView.swift`, `DemoTerminal.swift`; `SessionModel`/`SessionView` only got a branch):
   `SessionManager` keeps a `TerminalModel` per SSH target beside the desktop models (`terminal(_:)`; the same `sessions`, soft caps, background).
@@ -710,6 +726,17 @@ types), keyboard-interactive, SFTP/upload (Matgate's terminal has a paste-a-file
   wants it), Tastatur ausblenden. Hardware keyboard: SwiftTerm's; **Option is left to the layout** (`optionAsMetaKey = false`: a German Mac
   keyboard types @ | { } with it). OSC 52 → this device's clipboard (local unless Universal Clipboard is allowed), links open in Safari, the bell is
   a light haptic.
+- **Turning never hangs** (28.12.2026; seen on an iPhone 16 Plus of iOS 27.2, across → upright, 98 % CPU for good): while a phone turns with the keyboard up,
+  iOS may say for a moment that the keyboard of the way it was held before covers the page (732 of 932 points on a 16 Plus: 141 are left). The bar with its card is higher;
+  the page's frame had only a largest size, so it grew with the bar, centred, into the safe area – and there the safe area was measured that gives the bar its
+  height (`BarStrip.of`): from 59 points each answer came half as far from 53.666… as the one before, and there it went back and forth by the last bit of the number, a layout each time.
+  It was arithmetic, not the simulator, and **not only the Plus and the Pro Max**: whether the page came to rest depended on the points left. Measured with the
+  old frame and the bar unfolded, in steps of 3 points: top inset 47 (iPhone 14, 14 Plus) hung with 137 to 143 points free, 50 (13 mini) between 131 and 146, 59
+  (16 Plus) between 113 and 155, 62 (18 Pro Max) between 107 and 158; 44 and 48 not once. With other room the bar stood in the wrong place (across even above the screen).
+  `SessionPage` (desktop and terminal) is exactly as large as its room (`minHeight: 0`, content from the top), so nothing in it moves what is measured. A
+  desktop had the same frame but leaves the keyboard's area out, so its page never got that small; files, databases and websites measure nothing. Tests:
+  `SessionPageTests` (the real pages in windows of five iPhones, notch and island, with that safe area; before the change none of the five came to rest) and
+  UI `TurnTests`.
 - DEBUG: `MATGATE_DEMO` opens "NAS-Konsole" as `DemoTerminal` (an invented host key asked first, a greeting, `ls`, `uptime`, `df`, `stty size`,
   `exit`); `MATGATE_LIVE_SSH=host:port` (+ `_USER`, `_PASSWORD`) adds "Live SSH"; the terminal's `accessibilityValue` is
   `phase=… size=CxR text=<the last lines>` (`MatTerminalView.probe`).
@@ -717,15 +744,19 @@ types), keyboard-interactive, SFTP/upload (Matgate's terminal has a paste-a-file
 **Tests** (11.12.2026, all green):
 - `MatSSHTests` (`MAC_PKG_DIR=Development/MatRemote-ssh scripts/mac-package.sh MatRemote test --filter MatSSHTests`): `SSHKeyTests` – keys made
   by `ssh-keygen` of the Mac each run (Ed25519 with and without passphrase, the ciphers aes128-ctr/aes192-ctr/aes256-cbc, ECDSA 256/384/521,
-  PKCS#8 and SEC1 rewritten by `ssh-keygen -p -m`, Ed25519 PKCS#8 as OpenSSL writes it, RSA and rubbish refused, CRLF), fingerprints against
+  PKCS#8 and SEC1 rewritten by `ssh-keygen -p -m`, Ed25519 PKCS#8 as OpenSSL writes it, RSA in every size and format, with wrong numbers and too short, rubbish refused, CRLF), fingerprints against
   `ssh-keygen -l`, Blowfish's reference vector; `LiveSSHTests` (below): password, host key, shell, `stty size` 30×100 → resize → 40×132, UTF-8,
   `exit 3`; a wrong password asked again, cancel; a stored wrong one + three refusals = logon failure (no two-minute wait); a refused host key ends
-  before the sign-in; no user name stored; keys Ed25519/P-256/P-521, Ed25519 and P-384 with a passphrase (a wrong one first), a stored passphrase,
-  an RSA key falling back to the password; port 1 = network.
+  before the sign-in; no user name stored; keys Ed25519/P-256/P-521, Ed25519 and P-384 with a passphrase (a wrong one first), a stored passphrase;
+  port 1 = network. `LiveRSATests` (`MATGATE_LIVE_RSA` = the host, `_PASSWORD`, `_KEYS` = the folder of the test keys on the Mac; 27.12.2026, throwaway servers on
+  ve-docker-2 :14886–14894): keys of 2048 to 8192 bits, with a passphrase, PKCS#1 and PKCS#8, servers that take `rsa-sha2-256` only, RSA host keys alone,
+  OpenSSH 10.3 and 7.7, each with the terminal and SFTP; the host key a server is known by; the password after an unknown key and with OpenSSH 6.8 (SHA-1 only); a host key of 1024 bits refused.
 - App: `TerminalModelTests` (a fake backend: the request from the vault, the demo, typing and resize, the password sheet – saved only when asked,
   reused by "Neu verbinden" with its line –, passphrase and password remembered, cancel, the host key unknown → trusted under `ssh://` → known,
   changed → warning → cancel = `certificateRejected`, background, the manager, OSC 52, the end texts, a Matgate SSH entry not opened, `normalize`
   and the vault, ThixGate's "Ssh"/2 round trip); `LibraryTests`/`LibraryTreeTests` changed (SSH opens now).
+- UI, live: `RSAKeyTests` (`MATGATE_LIVE_RSA`, `MATGATE_LIVE_RSA_KEYS` = the whole path): RSA keys of 8192 bits and with a passphrase pasted into the form, the RSA
+  host key asked, signed in without a password.
 - UI (`ScreenshotTests.test9Terminal`, `test10LiveSSH`; `IPadScreenshotTests.test4Terminal`): the demo shell's host key, `ls`, Ctrl+C from the bar,
   page 2, the text size, across (the probe's `sent` = its size, `stty size` its columns – XCUITest types with hardware key events, so iOS hides
   the on-screen keyboard while it types and the rows differ for that moment), exit and "Neu verbinden", the SSH form; live: host key "Nur diesmal", a command,
@@ -789,7 +820,7 @@ The owner asked on 13.12.2026: "können wir noch ‚Websites' und Datenbanken un
 the sessions and terminals. From **Matgate 0.80.0** on (`MatgateAccount.hasDataViews`, `/app/api/me` lists the features `database` and `website`) a
 Matgate's database (SQL Server, MySQL/MariaDB, PostgreSQL) and website open IN the app – not as a session: `ConnectionEntry.opensInApp`,
 `AppModel.browsing` (`BrowseTarget`), full screen over the library on the phone and the iPad (`View.browsing()` on the library's `NavigationStack` and on
-the split view). The own library's databases and websites (ThixGate's) stay dimmed – their login would have to be on the device.
+the split view). The own library's websites and databases open too, from the device itself (below).
 
 **Matgate** (`Web/EndpointMapping.AppData.cs`, device token as Bearer):
 - `GET /app/api/db/{id}/databases|objects|rows|table`, `POST …/query|cancel` – the database browser's own endpoints (`EndpointMapping.Database.cs`) for
@@ -817,7 +848,178 @@ the split view). The own library's databases and websites (ThixGate's) stay dimm
 - **Throwaway** (13.12.2026): ve-docker-2 `~/matgate-dbweb-test` – Matgate of the branch at `10.10.238.204:14850` (admin@example.com / Start12345), a
   PostgreSQL `shop` (240 customers), a MariaDB `lager`, an nginx page; the connections "Test PostgreSQL", "… ohne Passwort", "Test MariaDB", "Test
   Website" in "Labor". `docker compose down -v` there removes it.
-- Not yet: editing rows, designing tables, export, a plan (Matgate's page has them); files (SFTP, SMB …); the own library's databases and websites.
+- Not yet: editing rows, designing tables, export, a plan (Matgate's page has them).
+
+### Websites of this device
+
+27.12.2026, the owner wanted what MatGate Desktop has: a website is a kind of connection of the own library ("Web", `RemoteProtocol.website`). `Url` is the
+address as the Desktop writes it (`LibraryRules.webAddress`: https:// where no scheme was typed), `Host` and `Port` follow it. Only http and https; no user name
+or password in the address, it would stand in the file. Home takes "https://…" as a website (WebDAV only when chosen); one opened that way keeps nothing.
+
+`WebsiteView` (one view for both), `WebsiteWebView` (`WKWebView`, dialogs, downloads), `App/OwnWebsite.swift` (what the server asks), `Shared/WebsiteRules.swift`
+(the rules, tested), `WebsiteData.swift`, `ProxmoxSignIn.swift`.
+- **The login** answers HTTP Basic, Digest and NTLM of the website's own scheme, host and port, once; refused, the person is asked. Another server is only asked about
+  when the page itself went there, never with the saved login; a part of a page from elsewhere gets nothing. The sheet names who asks, and for another server
+  also the website that was opened – never the app itself. A refused login is not sent again by itself; after "Abbrechen", "Neu laden" asks once more. Over http the sheet says that others can read it. A login
+  form in the page is the page's own: nothing is filled in.
+- **Proxmox** VE (8006) and Backup Server (8007): the login gets a ticket (`/api2/json/access/ticket`, the realms pam, then pve or pbs), set as its cookie before the page
+  opens. Over our own TLS – URLSession would refuse Proxmox's own certificate on a full name. With a second factor the page asks.
+- **Certificates**: what the system trusts is fine. Else only for the website's own host (any port): the switch "Zertifikat nicht prüfen", or the question and the known hosts of
+  the sessions. The web view is told no at once and the page asked for again after "Vertrauen". Any other host is refused; as the page itself, with a message.
+- **What it keeps**: a `WKWebsiteDataStore(forIdentifier:)` per connection. It goes with the connection (or when it becomes another kind) and with "Website-Daten löschen" in the
+  view. The system refuses to delete a store in use, and sometimes writes one just closed once more: `WebsiteData` looks after 2 s, tries again, also at the next start.
+  `WKWebsiteDataStore.remove` ends the app (SIGSEGV, iOS 27.2) while WebKit was not used yet: a store is made first.
+- An IP address is kept as browsers write it (`WebsiteOrigin.canonical`: 192.168.001.010 is 192.168.1.8), else the web view's host would never be the website's own.
+- **The form**: with another kind the address typed last goes along (`RemoteConnection.carryAddress`), whole for WebDAV, only the computer for the others.
+- A page of the system over the view (the camera of a file input, a film) makes SwiftUI's view go and come back: it opens the website once and closes it only when it is left
+  (`testAPageOfTheSystemOverItKeepsTheWebsite`).
+- New windows open in the same view. Files come through the share sheet; a file input takes photos, files and the camera. A page may not film (`getUserMedia` is denied).
+- **App Transport Security**: `NSAllowsArbitraryLoadsInWebContent` beside `NSAllowsLocalNetworking`. Only the web view may open http and untrusted certificates on full names;
+  URLSession stays as strict as before (`testLiveTheAppsOwnRequestsStayStrict`: http to an IP address works, to example.com not). App Review may ask for a reason: the app
+  opens the person's own servers and devices, whose web pages often have http or a certificate of their own.
+- Tests: `WebsiteTests`; how it looks, without a server: `LayoutTests` `test35`, `test36` (`UITests/TestWebsite.swift` answers on the loopback); UI `WebsiteUITests` against `scripts/test-website.mjs` (its head says how to start it) with `MATGATE_LIVE_WEB` + `_PASSWORD`; `MATGATE_LIVE_WEB_URL` = one address of
+  the internet (http://example.com, https://self-signed.badssl.com). NTLM and Proxmox's ticket only against that script (`MATGATE_LIVE_PROXMOX`: its port 14885 led to
+  a port 8006). Not tried: a real Proxmox, the camera (the simulator has none; a page of the same kind over the website is tested).
+
+### Databases of this device
+
+28.12.2026: PostgreSQL, MySQL/MariaDB and SQL Server are kinds of connection of the own library and open straight from the device. Look at everything, sort, page, run SQL,
+stop it – no editing of rows, no designing of tables, no export (the owner's decision).
+
+- **The library** is the Desktop's: `Protocol` `Postgres`, `MySql`, `MsSql`; `Host`, `Port` (0: the kind's own), `UserName`, `Database` (≤ 128, empty: none chosen), `IgnoreCertificate`. Its
+  default there is true, so such a connection of a Desktop's file comes unchecked and the list says "Zertifikat nicht geprüft"; one made here checks. `Domain` of SQL Server makes the sign-in
+  Windows' – **the Desktop has no such field for it: it reads the file, but drops the domain when the connection is saved there**. No quick connect: Matgate's page has none for databases.
+- **The form**: another kind takes the address along, not the port. With "Zertifikat nicht prüfen" it says that such a server can ask for the readable password.
+- **`App/OwnDatabase.swift`** is the browser's `MatgateDataSource` over one `DatabaseEngine`; it connects at the first call. What the engine asks are sheets, one after the other, with the sessions'
+  known hosts. The stored password is sent once; refused, the person is asked, and after "Abbrechen" the next try asks first. "Passwort speichern" is kept when the server took it, not before.
+  A domain cleared in the sheet is gone (SQL Server then signs in with its own login).
+  Without encryption `UnencryptedSheet` says what others can read (`.data`, `.password`) before anything is sent, and in red when this server was encrypted before; a yes holds while the
+  browser is open. "Before" is `KnownHosts.wasEncrypted`: every server a sign-in went to inside TLS (`encrypted-hosts.json`, host and port only), also when the system trusted its
+  certificate or it was not checked. "Alle vergessen" under the certificates empties it too. There they are listed too ("Verschlüsselte Server") and can be forgotten one by one.
+- **An instance** (`SQL01\SQLEXPRESS`) cannot be entered: the library's address is the Desktop's, which knows no such name either. The form says to give the computer name and the instance's port.
+- **The view** is Matgate's, with the server below the title (and a sign: unencrypted, certificate not checked). A table too large to count has "Weitere Zeilen laden" as long as the last page was full.
+  What the server says beside its results (NOTICE, PRINT, warnings) stands below them. A column the server cannot sort by (`json`, `xml` …) is said below the rows, which stay in their order.
+- **A statement** runs on when its page is left or the app goes to the background (iOS gives it some time), and is there with its result; closing the browser asks first and then stops it on the server.
+  An unconfirmed stop (`.stopUnconfirmed`) and a connection lost behind a statement say "Die Anweisung wird vielleicht trotzdem ausgeführt" – after the browser was left as a message of the app.
+  "Neu verbinden" only connects: nothing is sent twice.
+- **It lives in `AppModel`** until `browsing` changes, not in the view: a page of the system over it, or another layout of the window, ends neither the connection nor the statement.
+- **Errors**: `DatabaseErrorWords.swift`, a sentence for every `Kind` and `Reason`, below it the server's own words, line and code. Shown, never logged.
+- Tests: `OwnDatabaseTests` (a fake engine that keeps the contract); how every page looks, without a server: `LayoutTests` `test27`…`test34` with `MATGATE_DEMO_OWN=1` (`DemoEngine`: only the password "demo"; a statement with "warten", "weg", "gibtsnicht"); UI `DatabaseUITests` with `MATGATE_LIVE_DB=<host>` + `_PASSWORD` (user and database `demo`; PostgreSQL 14840, 14841 without TLS,
+  MariaDB 14842, 14843 without TLS; tables `kunden` with 240 rows, `zaehler` with one 0, the schema `lager`) and `MATGATE_LIVE_MSSQL=<host:port>` (user sa, the same password).
+
+### The engines of the databases
+
+27.12.2026: the package product **`MatDatabase`** (`ios/Packages/MatRemote/Sources/MatDatabase`). State: the three engines
+stand and are tested against real servers (PostgreSQL 18, MariaDB 11.8, SQL Server 2022).
+
+**The contract** (`DatabaseEngine.swift`; its doc comments are the requirements): `DatabaseEngine` (`connect(host:)`, `security`, `databases`, `objects`,
+`rows`, `query(_:database:id:)`, `cancel(id:)`, `close`), `DatabaseEngines.make(DatabaseTarget)`, `DatabaseHost` (login, certificate, unencrypted – the
+first two are `FileHost`'s), the values `DbDatabases/DbObject/DbResult/DbBatch/DbMessage` (the gateway's names: the app has its own `DatabaseResult` …),
+`DatabaseLimits`, `DatabaseError`. The server's own words are only in `serverMessage`: shown, never logged (they may name values); `message` and
+`description` are ours. A printed `DatabaseTarget` has no password.
+
+**Shared by the engines** (`Shared/`): `DatabaseSession` (the calls and their stopping, the three tries of the sign-in, the certificate question, the
+question about an unencrypted connection – the rules of security stand here once), `Dialect` (Matgate's SQL and quoting), `DbText` (values as
+`DatabaseGateway.Text`), `ResultCollector` (splits a batch into its results and holds the limits), `databaseRace`/`databaseTimed`. An engine has a folder
+of its own (`Postgres/`, `MySQL/`, `SqlServer/`, the same below `Tests/MatDatabaseTests`) and names its types after itself, so the lanes do not meet.
+
+**Own code, no package.** PostgresNIO and MySQLNIO are MIT, but bring NIOSSL (a BoringSSL of its own in the app), swift-crypto and more; our
+certificate question would have to be built a second time on it, and for SQL Server there would still be nothing. What the scope needs of the three protocols is small, and the
+core has the transport: PostgreSQL's and MySQL's request for TLS inside the protocol is just what `StartTLSFramer` does. SQL Server wraps the handshake
+in its own packets – its lane needs a framer of its own (or a small sans-I/O TLS as in `FTPTLS.swift`); NTLM is `MatRDP`'s `NtlmClient`.
+
+**What differs from the gateway on purpose**
+- The certificate is checked for all three (the gateway: SQL Server only), and a server without TLS is asked about: `.data` when the password goes only as
+  a proof, `.password` when it could be read – cleartext, TDS Login7, and MySQL's full authentication with the server's RSA key, which an impostor could
+  have made. A server that was encrypted once is refused without TLS.
+- Dates and times are ISO everywhere. The gateway shows PostgreSQL's `date` and `time` in .NET's invariant short form and an array as its type's name –
+  accidents; here a date is `2026-12-27`, an array the server's text.
+- A phone's limits: 32 MiB of values per batch, 100 messages; NOTICE, PRINT and warnings are kept (the gateway drops them).
+- The whole batch runs also behind a cut result, as with the gateway. The rest of a cut result is read past at worst; an engine that can ask the server for
+  fewer rows without touching the other statements does (PostgreSQL: `Execute` with a row limit).
+
+**The order of a page** (`Shared/RowOrder.swift`, 28.12.2026; not in the gateway, whose pages have the fault): a server gives equal values of the column chosen in another order for every
+page, so rows came twice and others never (measured with PostgreSQL: 4222 of 5000 rows came). Behind the column stands the primary key – also when none was chosen, the pages are then in its order. Without a key:
+PostgreSQL `tableoid, ctid`, for a view or a foreign table the whole row as text; MySQL a SHA-1 over the hashes of all columns (many long columns would be more than `sort_buffer_size` holds);
+SQL Server the columns of plain types, the narrow ones first, up to 8000 bytes: rows that differ only in the others may still be mixed up. It costs one more statement of the catalogue a
+page. Without a key and without a column chosen it stays the server's own order.
+
+**Tests**: `scripts/mac-package.sh MatRemote test --filter MatDatabaseTests`; `Shared/FakeDatabaseHost` is the person for all engines.
+
+#### PostgreSQL
+
+Built 27.12.2026, live against PostgreSQL 18.7. Protocol 3.0, a connection per call. What it shares with MySQL is in `TextProtocol/`: `TextEngine` (the calls of
+the contract), `databaseStoppable` (a stop goes to the server, again after a moment, and after eight seconds the connection is closed), `DatabaseReader`.
+
+**Stopped is only what the server says is stopped**: the statement ends with an error of the server's, or the server took the KILL. Else – no second connection for the
+word (`MAX_USER_CONNECTIONS`, `max_connections`), no key from a pooler, an answer that came all the same – the error is `.cancelled` with the reason
+**`.stopUnconfirmed`**: a closed connection alone stops nothing, the statement may be carried out. The app has to say so. The word goes to the address the first
+connection really has, not to the name again.
+
+- **Sign-in**: SCRAM-SHA-256, inside TLS bound to the certificate (`-PLUS`, `tls-server-end-point`), the server's proof demanded; MD5; the password itself (without TLS
+  only after the question `.password`). Not: GSS, SSPI, client certificates, direct TLS (`sslnegotiation=direct`). `28P01` asks for the password again; `28000` (pg_hba,
+  a role that may not log in) is `.denied`: no other password helps.
+- **One statement or several**: the text first goes to `Parse`. One statement: `Execute` for 1001 rows, and the rest runs through on the server with `MOVE` – its
+  functions have their effect and its errors come, but no rows. The price: PostgreSQL runs a statement it is asked only a part of without parallel workers, so a heavy
+  report typed alone takes longer than through the gateway (`EXPLAIN` still shows the workers; with a second statement behind it they work). The engine's own – the count,
+  the catalogue, a page – are asked for whole and run in parallel. Several: `Parse` refuses them before anything ran, and they go through the simple protocol, where all
+  rows are sent and read past. Nothing here takes SQL apart. Both are one transaction: an error takes everything back.
+- **Stop**: CancelRequest over a second connection, encrypted when the first is. The server does not answer it: the statement's own end (`57014`) says that it worked.
+- **Values** are the server's text, except: bool, float and bytea as the gateway, a timestamp at midnight only its date, the offset of a `timestamptz` in full (`+01:00`; the gateway
+  shows UTC without saying so). `interval`, `bit`, `money` and arrays are the server's text (the gateway: a .NET span that knows no months, a bool or a type's name).
+  `DateStyle` is set to ISO when a role has another, and `extra_float_digits` to 3: before PostgreSQL 12 (or by a role's setting) numbers come rounded.
+- **Errors**: message, detail and hint in `serverMessage`; the line counts in the whole text typed. COPY from or to the client is refused.
+
+#### MySQL and MariaDB
+
+Built 27.12.2026, live against MariaDB 11.8.10 only; **a real MySQL 8 or 9 was never tried** (no image on the test host). Its `caching_sha2_password` ran against MariaDB's.
+Protocol 10 with texts, a connection per call.
+
+- **Sign-in**: `mysql_native_password`, `caching_sha2_password` and `sha256_password` (inside TLS the password, without it sealed with the server's RSA key – after the question
+  `.password`, as an impostor's key would do too), `mysql_clear_password` (PAM, LDAP). Not: `client_ed25519` (the system's Ed25519 does not take its keys), `parsec`,
+  `dialog`, GSSAPI, the old passwords before 4.1 – `.signInMethod` names them.
+- The server hangs up ten seconds after the connection began (`connect_timeout`). So a question to the person is answered first, and then the sign-in begins anew.
+- **Stop**: `KILL <id>` over a second connection, not `KILL QUERY`: that one would miss a batch between two of its statements. What was not committed is taken back.
+  The number holds for one server only, and an address may lead to several (HAProxy before a Galera cluster): KILL goes out only where the server's names (`hostname`, `port`,
+  `server_uuid`/`server_uid`) and the row of the process list (number, where the connection comes from) are those of the sign-in; else the next try may find it. A proxy with
+  numbers of its own (ProxySQL): no KILL, the stop stays `.stopUnconfirmed`.
+- **All rows are sent**, also of a result that is cut: MySQL has no way to ask for fewer without changing the statement.
+- **Values** as the gateway: `tinyint(1)` true/false (another number in it stays a number), BIT as a number, TIME as a .NET span (`-34.22:59:59`), binary data and geometry as hex.
+  ZEROFILL keeps its zeros, and a zero date is shown (the gateway fails on it).
+- An UPDATE counts the rows it found, also those that had the value before (as the gateway). Warnings are the last statement's (`SHOW WARNINGS`).
+- **Line** of an error only for the first statement of a batch: the server counts each from its own beginning.
+- `LOAD DATA LOCAL` is not offered; a server that asks for a file nevertheless gets a closed connection.
+
+**Live tests of both**: `MATGATE_LIVE_DB=<host> scripts/mac-package.sh MatRemote test --filter 'LivePostgres|LiveMySQL'` against throwaway servers – PostgreSQL 14840 (TLS, self-signed) and
+14841 (`ssl=off`), MariaDB 14842, 14843 and 14844 (the last two `--skip-ssl`; a `Relay` on the loopback leads one address to both), invented logins in `LiveDatabase.swift` and the tests. The containers need the users `clear_user`, `md5_user`, `umlaut`, `few`,
+`nolog` and `sha2_user`, `locked`, `expired`, `plainless`; MariaDB the plugin `auth_mysql_sha2` with an RSA key.
+
+#### SQL Server
+
+`SqlServer/`, 27.12.2026: TDS 7.4 after MS-TDS (SQL Server 2012 and newer, Azure SQL; the wire of 2005 is still read, but the pages' `OFFSET … FETCH` needs 2012).
+Every call is a connection of its own; `SqlServerConnection` opens it and runs batches, `SqlServerResponse` reads the tokens, `SqlServerType` the values.
+
+- **Encryption**: always asked for as a whole (`ENCRYPT_ON`), never only for the login. TDS 7 packs the TLS handshake into PRELOGIN packets, so `SqlServerTLSStream` runs
+  Secure Transport on bytes we carry ourselves (as `FTPTLS.swift`): **TLS 1.2** – TDS 7 has no 1.3, and a server that has only 1.0 (unpatched 2014 and older) says `.tlsFailed`.
+  One TDS packet per TLS record: SQL Server hangs up on two in one. A server without encryption: `.password` is asked for its own logins, `.data` for Windows'.
+  A server that hangs up on the first readable byte is tried once more with **TDS 8** ("strict": TLS first, ALPN `tds/8.0`) – checked against our own fake only: the 2022
+  container refuses it for lack of "a valid TLS certificate", to Microsoft's sqlcmd too.
+- **Sign-in**: SQL Server's own, or Windows' by **NTLMv2** (`MatRDP`'s `NtlmClient`, SPN `MSSQLSvc/host:port`) when a domain is given or the name is `DOMAIN\user`. No Kerberos, no
+  Entra ID, no channel binding (a server with "Extended Protection: Required" refuses). A thinking person may outlast the server's minute for a login: then it connects once more.
+  `HOST\INSTANCE` without a port asks the SQL Server Browser (UDP 1434; the engine only: the app's library has no such address) – with a port the instance is only a name, as with SqlClient; Matgate always names a port. A routing token
+  (Azure, listeners) is followed, five times at most, each place with its own certificate.
+- **Values** as the gateway's; beside it: `decimal` in all 38 digits (.NET ends at 28), `geometry`, `geography`, `hierarchyid` as hex. `char`/`varchar` by the collation's code page
+  (`SqlServerCodePage`, held against the server: every upper byte of the one-byte pages, every pair of the East Asian ones – the system's tables lack € there), UTF-8
+  collations by the login's feature. What Windows maps to private use for the user's own characters shows as U+FFFD.
+- **Stopping**: ATTENTION on the same connection, then the answer is read until the server said it stopped (10 s, else the connection is closed); the connection can be used on.
+  A typed batch the server had whole and did not confirm as stopped, or finished before the stop came, is `.stopUnconfirmed`.
+  Stopped while the batch still goes out, its last packet is kept back and the connection closed: the server runs nothing it has only a part of. A connection that breaks
+  behind an error the batch may have gone on after is `.network` with the server's words beside it, not `.statement`.
+- **A batch goes as typed**: `GO` is not split, as in Matgate – the server refuses it or takes it for a column's name. An error of severity 11 and more throws, with all the errors' words; the line
+  only when it is one of what was typed, not of a procedure. Rows behind the limit are read past, not stopped: the statements after them have to run. Only the page of a table
+  sets `TEXTSIZE`, so that the server does not send megabytes for a cell.
+- **Tests**: `FakeSqlServer` (in memory: encryption, NTLM, routing, broken and changed bytes); `LiveSqlServerTests` with `MATGATE_LIVE_MSSQL=host:port` and
+  `MATGATE_LIVE_MSSQL_PASSWORD` against a throwaway server (it makes a database and logins).
 
 ## 18. Desk (remote support by Desk-ID)
 
@@ -852,3 +1054,141 @@ A port of MatGate Desktop's connection type "Desk" (`DeskServers.cs`, `MatgateSc
   `docs/images/desk`).
 - Not yet: the H.264 picture (tiles only), the desk clipboard, files, sound, USB, LAN/PyroWave, anonymous connections without an account, saved
   computers' groups and profiles beyond the list.
+
+## 19. Files (SFTP, FTP, SMB, WebDAV)
+
+26.12.2026, the owner: "MatGate Mobile fehlt SMB, WEBDAV, FTP, SFTP". An own connection of these kinds is opened by this device itself; one of a Matgate
+goes through Matgate (0.102.0), whose login stays there. Both show the same browser, full screen over the library.
+
+**The contract** (`MatFiles/RemoteFileSystem.swift`; its doc comments are the requirements): `RemoteFileSystem` – connect, list, download, upload, createFolder,
+delete, move, capabilities, close –, `RemoteFile`, `FileTarget` (Matgate's `Mat.Remote/Files/FileTarget.cs`), `FileHost` (what a server asks), `FileError` with a
+`kind`, and a `reason` where the engine knows more, that the app says in the person's language (`FileErrorWords.swift`; without a reason `message` is the
+server's words), `FilePath`. Paths are virtual: "/" is the root of the connection, "..", "." and control characters are refused.
+Everything is streamed from and to files; a dropped connection is opened again by the engine once, without asking.
+
+**The engines** (`Packages/MatRemote`): `MatSSH.SFTPFileSystem` over the terminal's sign-in, `MatFiles.FTPFileSystem` and `WebDAVFileSystem`, `MatSMB.SMBFileSystem`
+(our own SMB, its own product). `Session/Files/FileSystems.swift` picks one by the kind of the connection.
+
+- **SFTP**: our own version 3 client (up to 64 blocks of 32 KB on their way); an empty start folder is the home folder. An overwrite goes to a neighbour
+  `.matgate-….part` and is swapped in; only a folder that takes no new names has the file written in place. A link is deleted itself, never what it leads to.
+- **SMB** 2.0.2, 2.1, 3.0, 3.0.2 and 3.1.1, our own from [MS-SMB2] (below), never SMB 1. No share in the connection = "/" lists the shares. An overwrite puts the old file aside (`.matgate-….old`) and back when it fails.
+- **FTP**: EPSV/PASV, MLSD or LIST, AUTH TLS whenever offered and never back to plain. TLS is Secure Transport (1.2), only here: servers want the control connection's session
+  resumed on the data connections, and Network.framework never did (tried with 1.2 and 1.3). No implicit FTPS (990).
+- **WebDAV**: URLSession; Basic and Digest are signed by us (URLSession sent an upload's body unsigned first), NTLM by the system. No password goes to another host on a redirect.
+  iOS (App Transport Security, `NSAllowsLocalNetworking`) lets http:// and untrusted certificates through only for an IP address, a bare name or *.local; for a full DNS
+  name (nas.fritz.box) the app says so. Only `NSAllowsArbitraryLoads` INSTEAD of that key would lift it (with both keys it is ignored) – for the whole app, and Apple asks why.
+- An overwrite over FTP and WebDAV writes straight over the file: broken off, the old content may be gone. An overwrite over SFTP or SMB that can be neither finished nor
+  taken back leaves both files and names them (`FileError.Reason.notReplaced`).
+- **SMB 3** (27.12.2026): until then the package SMBClient (MIT) did SMB 2; it has no SMB 3, its `Session` builds, signs and sends a message in one private piece, and it reads
+  answers without looking at their length. Nothing could be put in between, so `MatSMB` has its own lowest level and the package is gone: `SMBSession` (messages, credits, the
+  share), `SMBDoor` (the negotiation), `SMBProtection` (keys, signatures, encryption), `SMBCrypto` (CMAC and CCM on the system's AES; the rest is CryptoKit). NTLMv2 is MatRDP's.
+  - *Encrypted whenever the server can*, also where it does not ask (3.0/3.0.2: AES-128-CCM; 3.1.1 in this order: AES-128-GCM, 256-GCM, 128-CCM, 256-CCM), else signed (AES-GMAC,
+    AES-CMAC, HMAC-SHA256). SMB 2 is signed where the server demands it. "Unverschlüsselt" stands over the files only with SMB 2, a server without encryption, and guests.
+  - An answer that is not encrypted or signed as agreed, or was changed, ends the connection (`FileError.Reason.notGenuine`), never a second try by itself. Only "I forgot your
+    session" may come without: a new connection signs in again. 3.1.1 proves its negotiation with the hash over it; below, FSCTL_VALIDATE_NEGOTIATE_INFO asks after every tree
+    connect, signed, also when SMB 2.1 was agreed (a server without SMB 3 may say it does not know the question, but signed). A guest has no key: neither signed nor encrypted,
+    refused where encryption is demanded, and never taken for the sign-in of somebody who gave a name and a password.
+  - Speed, a Mac mini and a Samba without fast GCM, 130 MB: 2.1 bare 237 MB/s, signed 130, AES-128-GCM 120, AES-128-CCM 150 – the server's processor; the Mac encrypts 50 MB with
+    GCM in 0.02 s. More than Wi-Fi brings, so nothing is switched off for it.
+  - An answer to a change that cannot be read is no "no": like a lost one it may have been done, so a rename is settled by looking at the names over a new connection and a
+    half upload is cleared away. With too few credits for a rename or a listing in one packet, its requests go one by one.
+  - Not there: Kerberos, several connections per session (multichannel), compression, leases, SMB over QUIC, DFS.
+  - Tests: `SMB3CryptoTests` (RFC 4493, RFC 3610, Microsoft's published examples, every bit flipped), `SMB3SessionTests` (`FakeSMBServer` in every version, somebody in between).
+    Live: `scripts/test-samba.sh` starts Sambas on 14860–14879 and 14895, one per set of rules; `MATGATE_LIVE_SMB3=<host>` for `LiveSMB3Tests`, `MATGATE_LIVE_SMB_PORT` for the
+    whole `LiveSMBTests` over one of them. Tried with Samba 4.23 and 4.12.
+- Live tests: `MATGATE_LIVE_FILES=<host> MATGATE_LIVE_FILES_PASSWORD=… scripts/mac-package.sh MatRemote test --filter 'MatFilesTests|MatSMBTests|MatSSHTests'` against throwaway
+  servers (user demo): SFTP 14861 (OpenSSH, /data), FTP 14862 and FTPS 14863 (vsftpd, session reuse required), SMB 14864 (Samba, signing mandatory, shares "Data" and "Zweite
+  Freigabe"), WebDAV 14865 (Digest), 14866 (https, self-signed, Basic), 14867 (Basic). Removed after 27.12.2026. Never tried: a real Windows server, NAS, IIS, Nextcloud.
+
+**Through Matgate** (`Session/Files/MatgateFiles.swift`): the endpoints of the web's file manager for the device token, `/app/api/files/{id}/`
+- `GET list?path=` → `{path, parentPath, readOnly, entries: [{name, path, isDirectory, size, modifiedAt}]}`; `GET download?path=`. A "+" in a path is sent as `%2B`.
+- `POST upload`: multipart, the fields `path` (the folder) and `overwrite` before the part `file` (the name as it is and as `filename*`). The body is a file on
+  disk while it goes. `POST mkdir {path, name}`, `rename {path, name}`, `move` and `copy {paths, destinationPath}`, `delete {paths}`.
+- 401 = the device was signed out (`AppModel.filesSignedOut`: the browser closes, the account asks to sign in again), 409 `exists`, 404 `notFound`, 403 `readOnly`,
+  400 `{error}` = Matgate's own words, shown as they are.
+- Matgate renames in place or moves with the name kept. Both at once is a rename and a move; the rename is taken back when the move fails. A name that is free in the
+  target but taken where the file comes from is given last: the file goes as `<name>.matgate-…`, renamed before and after the move.
+
+**The model** (`FilesModel.swift`, `FileTransfers.swift`; `FilesContext` injects what it needs):
+- Connecting uses the sheets, the keychain and the known hosts of the sessions: a host key under `ssh://host:port` (shared with the terminal), a certificate under
+  `host:port`; known silently, unknown asks, changed warns. "Speichern" only for a connection that is in the library. What was typed serves a second try.
+- Folders are kept as read, shown at once when one comes back to them, and read again after 15 s, after a change and when pulled. Sorted folders first, by name (as
+  the Files app: numbers count as numbers), date or size; the order and "Versteckte Dateien" are kept (`files.sort`, `files.sort.reversed`, `files.hidden`).
+- One queue per connection, one file after another. What is through leaves it, what failed stays with its reason until it is tried again or hidden. The screen
+  stays on; when iOS's time in the background is up, the running file goes back into the queue and starts anew when the app returns.
+- A name that is taken: Ersetzen (two folders: Zusammenführen), Beide behalten ("name 2.ext"), Überspringen, "Für alle" while more may follow. A move never
+  replaces. A name taken after the folder was looked at is asked about when the upload meets it. Several may ask at once: the questions wait for one another
+  (`questions`), and a sheet that goes answers only its own. Replaced once, a name counts as taken by the new file: a second one of it in the same pick gets a "2".
+- Copying: a Matgate copies itself; else every file comes to this device and goes back. A move the server cannot do (from one share to another) is such a copy and
+  then a delete; when only the delete fails, "Erneut versuchen" does only that. Links to folders are not followed into: they may lead in a circle; a folder with such a link is copied without it and not moved that way.
+- `FileTemp`: tmp/MatGateFiles, a folder per open browser, protected while the device is locked, removed when the browser closes and emptied at the start of the app.
+- `FilesWindow`: the files open in ONE window, with their model; `browsingFiles()` stands once per window at `LibraryRoot`, above the switch between tabs and sidebar. So a window
+  that changes its width keeps the browser with what is on its way, and two windows of an iPad have nothing to do with each other.
+
+**The browser** (`FileBrowserView.swift`, `FileFolderPage.swift`, `FileSheets.swift`, `FilePreview.swift`): a `NavigationStack` with a level per folder. In the bar
+Schließen at the left, "+" (Neuer Ordner, Fotos – the originals –, Dateien – also folders) and "…" (Auswählen, the order, Versteckte Dateien) at the right. A tap
+fetches a file and shows it with QuickLook; what QuickLook does not know is shown as text when its first 4 KB are text, else it offers to save it. A long press:
+Öffnen, Teilen, In Dateien sichern, Umbenennen (the name without its extension is selected), Verschieben, Kopieren, Info, Löschen (an alert). Selecting puts the
+actions for several at the bottom. The line at the bottom is what is on its way; a tap opens the list. On the iPad files can be dropped in (they load
+while the drop is handled, iOS keeps them no longer) and dragged out (the other app always hears of the end). A share sheet that is due while something lies over the
+page waits for it (`FilesOut`). Closing asks while files are on their way or still being read.
+"Unverschlüsselt" and "Nur lesen" stand once, over the first folder; there without actions that change something, as on the level of the shares of an SMB server.
+
+**Demo and tests**: `DemoFiles` (DEBUG) is an invented tree for the file connections of `MATGATE_DEMO` – not for the live targets ("Live …") –;
+`MATGATE_FILES_DEMO=1` opens it at the start, `MATGATE_FILES_SLOW=1` makes every file take eight seconds,
+`MATGATE_FILES_PLAIN=1` is a connection without encryption, `MATGATE_NARROW=upright` an iPad window that is narrow while held upright. `FilesModelTests` (on `MemoryFiles`), `MatgateFilesTests`
+(on `MatgateStub`), UI `FilesTests` (`SCREENSHOT_CLASS=FilesTests scripts/mac.sh screenshots`).
+
+Not yet: packing and unpacking archives, copying from one connection to another, editing a text, transfers that go on while the app is closed.
+
+---
+
+## 20. Changing the connections of a Matgate
+
+Owner, 27.12.2026: "auch würde ich gerne von den clients aus - connections editieren und pflegen können also mobile und desktop - und nicht nur die lokalen
+verbindungen". Matgate 0.102.0 takes the changes, 0.103.0 passwords and keys as well.
+
+**The API** (device token): `POST /app/api/connections` (201), `PUT /app/api/connections/{id}` (200), both with the library item as the answer, `DELETE` (204). Body:
+`name`, `protocol`, `host`, `port` (0 = the default), `userName`, `domain`, `folder` ("Labor/Linux"), `notes`, `keyboardLayout`, `ignoreCertificate`, `shared` (only a new
+one), `url`, `rootPath`, `database`; from 0.103.0 `password`, `privateKey`: absent = as it is, `""` = removed, text = set. Refused: `{"error","field"}` – 400 `required`,
+`too_long`, `invalid`, `protocol`, `protocol_fixed`, `credential` (it signs in with stored credentials), `invalid_request`; 403 `forbidden`; 404 `not_found`; 401 signed out.
+The library says what may be done: `user.canCreatePrivate/canCreateShared`, `level` (Edit, Manage), `canDelete`, and that there is a password or key
+(`hasPassword`, `hasPrivateKey`) – never which.
+
+**The app**
+- Only what was changed is sent, so a copy that is not fresh never undoes somebody else's change. The library is read again behind a form that opens; what was
+  not touched follows it.
+- `/health` first, as before every read: neither the token nor a password goes to an address that is no Matgate. An app sends password and key only to
+  0.103.0 and later (`hasConnectionLogin`); before, the form says that the server needs an update and keeps the rest.
+- A password or key goes to the server and nowhere else: not into the keychain, a file or a log, and iOS is not asked to keep it.
+- While it is saved the form is locked and cannot be swiped away: a refusal needs it. "Abbrechen" breaks the request off.
+- "Schlüssel entfernen" first takes back a key just taken in the form; the one on the server stays. Only without such a one it goes, and the form says so.
+- A folder nobody touched is not sent, also when the server has it in two spellings; its case can be corrected.
+- The answer stands in every list at once; the library is read again behind it, in full (the copy has no revision any more).
+- A connection that is gone already counts as deleted. A 401 signs the account out.
+
+**The form** (`MatgateConnectionForm`): the fields of `ConnectionForm` as far as the server has them, plus databases, a website's address and "Sichtbar für" (only a new one, where both are
+allowed). The kind of an existing one is fixed. With stored credentials the sign-in is only shown. A folder is chosen or typed; it goes with its last connection. Not here:
+stored credentials, rights, tunnels, renaming a server's folder – that is the browser's.
+
+**"Speichern auf"** (`NewConnection`): each place has a draft of its own, and leaving a form hands over what was changed in it – also the key, the keyboard
+layout and a certificate's switch set by hand (a server's usual "nicht prüfen" for RDP never comes to this device). What only one place has waits there: the
+folder (per server), the favourite, "Im Schlüsselbund speichern" as it was chosen. A key this device cannot use stays with the server, and the form says why.
+
+**Ways in**: a long press and a swipe on a server's connection; "+" at the server's title and in its folders; "Speichern auf" in the form of every new
+connection, once a server takes one. Without a server nothing is different.
+
+**Demo and tests**: `DemoMatgate` (DEBUG) takes the changes of `MATGATE_DEMO` in memory (`MATGATE_EDIT_SLOW=1`: after eight seconds). `MatgateChangeTests` (on `MatgateStub`), UI `MatgateEditTests` (iPhone and iPad). Not run
+against a real Matgate 0.103.0 yet.
+
+## 21. Widgets
+
+The extension `MatGateWidgets` (`info.schmoldt.matgate.widgets`, in the app group) has two: **"Verbindungen"** (medium, large: the favourites, then what was used last, then
+the others by name) and **"Verbindung"** (small and on the lock screen: one connection, chosen in the widget; until then the first of the list).
+
+- They read `widget.json` in the app group (`ConnectionBoard`), which the app writes when it has read its library and when it is left (`AppModel.shareWithWidgets`). In it are ids, names,
+  kinds and the name of the server – never an address, a user or a password. They ask no server.
+- A tap is `matgate://open?id=<ConnectionEntry.id>`. `AppModel.follow` opens the connection as if it were tapped in the list; an id this device does not have opens nothing. Files on their
+  way in the window and a statement that runs in an own database are not broken off: then the tap only brings MatGate to the front. So it does when the connection is open already.
+- `matgate-desk` stays the scheme of the desk sign-in.
+- Tests: `WidgetTests`; `MATGATE_WIDGET_GALLERY=1` (DEBUG) shows the widgets in the app, UI `WidgetGalleryTests`.

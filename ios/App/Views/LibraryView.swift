@@ -107,7 +107,7 @@ struct LibraryHome: View {
                 // server by server: its connections, then its remote support
                 ForEach(model.servers) { server in
                     if let section = tree.sections.first(where: { $0.account?.id == server.matgate?.id && $0.account != nil }) {
-                        SourceTitle(title: section.title)
+                        SourceTitle(title: section.title, account: section.account?.id)
                         Levels(section: section, tiles: tiles)
                         if let account = section.account { MatgateState(account: account, isEmpty: section.count == 0) }
                     }
@@ -136,16 +136,37 @@ struct LibraryHome: View {
 
     /// Whose connections follow.
     private struct SourceTitle: View {
+        @Environment(AppModel.self) private var model
+        @Environment(LibraryEditor.self) private var editor
         let title: String
+        /// The Matgate they are on; nil: this device.
+        var account: UUID?
 
         var body: some View {
             Section {} header: {
-                Text(verbatim: title)
-                    .font(.title3.bold())
-                    .foregroundStyle(Color.primary)
-                    .textCase(nil)
-                    .headingInsets()
-                    .accessibilityAddTraits(.isHeader)
+                HStack {
+                    Text(verbatim: title)
+                        .font(.title3.bold())
+                        .foregroundStyle(Color.primary)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    if let account, model.canCreate(on: account) {
+                        Button {
+                            editor.open(.init(account: account))
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(MatTheme.gateText)
+                                .frame(width: 44, height: 32, alignment: .trailing)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(Text("New connection"))
+                        .accessibilityIdentifier("matgate.add")
+                    }
+                }
+                .textCase(nil)
+                .headingInsets()
             }
         }
     }
@@ -247,6 +268,15 @@ struct LibraryHome: View {
                         Divider()
                         Button("Rename folder", systemImage: "pencil") { editor.rename(folder) }
                         Button("Delete folder", systemImage: "trash", role: .destructive) { editor.deleteFolder = folder }
+                    } label: {
+                        label
+                    } primaryAction: {
+                        toggle()
+                    }
+                    .menuStyle(.button)
+                } else if case .matgate(let account, let path) = scope, model.canCreate(on: account) {
+                    Menu {
+                        Button("New connection", systemImage: "desktopcomputer") { editor.open(.init(account: account, path: path)) }
                     } label: {
                         label
                     } primaryAction: {
@@ -396,11 +426,17 @@ struct ScopeView: View {
         .gatePage()
         .navigationTitle(Text(verbatim: title(tree)))
         .pageTitle()
-        .searchable(text: $search, prompt: Text("Name, address, user"))
+        .listSearch(text: $search, prompt: "Name, address, user")
         .refreshable { await model.refreshAll(force: true) }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 ViewSwitch(tiles: $tiles)
+            }
+            if case .matgate(let account, let path) = scope, model.canCreate(on: account) {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("New connection", systemImage: "plus") { editor.open(.init(account: account, path: path)) }
+                        .accessibilityIdentifier("add")
+                }
             }
             if case .own(let folderID) = scope {
                 ToolbarItem(placement: .primaryAction) {
@@ -424,7 +460,9 @@ struct ScopeView: View {
         }
         switch scope {
         case .own: return String(localized: "On this device")
-        case .matgate(let account, _): return model.accounts.first { $0.id == account }?.name ?? "MatGate"
+        case .matgate(let account, let path):
+            // (a folder of a Matgate goes with its last connection)
+            return path.split(separator: "/").last.map(String.init) ?? model.accounts.first { $0.id == account }?.name ?? "MatGate"
         }
     }
 }
@@ -527,9 +565,10 @@ struct FolderRow: View {
     }
 }
 
-/// A connection: a tap opens its session (RDP, VNC); the others are shown dimmed ("In MatGate noch nicht").
+/// A connection: a tap opens its session or its files; the others are shown dimmed ("In MatGate noch nicht").
 struct ConnectionRow: View {
     @Environment(AppModel.self) private var model
+    @Environment(FilesWindow.self) private var files
     @Environment(LibraryEditor.self) private var editor
     let entry: ConnectionEntry
     var showsFolder = false
@@ -541,7 +580,7 @@ struct ConnectionRow: View {
 
     var body: some View {
         Button {
-            if let tapped { tapped() } else { model.open(entry) }
+            if let tapped { tapped() } else { model.open(entry, in: files) }
         } label: {
             HStack(spacing: 12) {
                 ConnectionIcon(entry: entry)
@@ -576,10 +615,9 @@ struct ConnectionRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        // not `.disabled` for a protocol MatGate cannot open: that took the context menu and the swipes too, so a connection of ThixGate (SSH, a
-        // website …) could not be edited or deleted here; a tap on it does nothing (`AppModel.open` opens only RDP and VNC)
-        .accessibilityHint(entry.opensInApp ? (entry.protocolKind.isDatabase ? Text("Opens the database") : Text("Opens the website"))
-                           : entry.isSupported ? Text("Opens the session") : Text("Not yet in MatGate"))
+        // not `.disabled` for a protocol MatGate cannot open: that took the context menu and the swipes too, so a connection of ThixGate (a
+        // website …) could not be edited or deleted here; a tap on it does nothing (`AppModel.open`)
+        .accessibilityHint(entry.hint)
         .accessibilityIdentifier("connection")
         .contextMenu { ConnectionMenu(entry: entry) }
         .swipeActions(edge: .trailing) {
@@ -593,6 +631,21 @@ struct ConnectionRow: View {
                 .tint(.red)
                 Button {
                     editor.edit(connection)
+                } label: {
+                    Label("Edit", systemImage: "pencil")
+                }
+            }
+            if let server = entry.deletesOnServer {
+                Button {
+                    editor.deleteOnServer = server
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .tint(.red)
+            }
+            if let server = entry.editsOnServer {
+                Button {
+                    editor.open(server)
                 } label: {
                     Label("Edit", systemImage: "pencil")
                 }
@@ -643,11 +696,11 @@ struct ConnectionNote: View {
     var body: some View {
         Group {
             if !entry.isSupported {
-                Text("Not yet in MatGate")
+                entry.whyNot
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            } else if entry.opensInApp {
-                if entry.isWatchOnly && entry.protocolKind.isDatabase {
+            } else if entry.local == nil && (entry.opensInApp || entry.opensFiles) {
+                if entry.isWatchOnly && !entry.protocolKind.isWebsite {
                     Text("Read only")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -656,11 +709,11 @@ struct ConnectionNote: View {
                 Text("Watch only")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            } else if entry.protocolKind == .vnc && entry.local != nil {
+            } else if entry.local?.isUnencrypted == true {
                 Text("Unencrypted")
                     .font(.caption)
                     .foregroundStyle(.orange)
-            } else if let local = entry.local, local.protocolKind == .rdp, local.ignoreCertificate {
+            } else if entry.local?.skipsCertificate == true {
                 Text("Certificate not checked")
                     .font(.caption)
                     .foregroundStyle(.orange)
@@ -669,9 +722,25 @@ struct ConnectionNote: View {
     }
 }
 
+extension ConnectionEntry {
+    /// Why it does not open: this app has nothing for it, or its Matgate is too old for the app.
+    var whyNot: Text {
+        needsNewerMatgate ? Text("This MatGate server needs an update") : Text("Not yet in MatGate")
+    }
+
+    /// What a tap does, for VoiceOver.
+    var hint: Text {
+        guard isSupported else { return whyNot }
+        if opensFiles { return Text("Opens the files") }
+        if opensInApp { return protocolKind.isDatabase ? Text("Opens the database") : Text("Opens the website") }
+        return Text("Opens the session")
+    }
+}
+
 /// What a long press on a connection offers.
 struct ConnectionMenu: View {
     @Environment(AppModel.self) private var model
+    @Environment(FilesWindow.self) private var files
     @Environment(LibraryEditor.self) private var editor
     @Environment(\.openWindow) private var openWindow
     @Environment(\.supportsMultipleWindows) private var multipleWindows
@@ -679,12 +748,14 @@ struct ConnectionMenu: View {
 
     var body: some View {
         if entry.opensInApp {
-            Button("Open in the app", systemImage: "arrow.up.forward.app") { model.open(entry) }
+            Button("Open in the app", systemImage: "arrow.up.forward.app") { model.open(entry, in: files) }
+        } else if entry.opensFiles {
+            Button("Open files", systemImage: "folder") { model.open(entry, in: files) }
         } else if entry.isSupported {
-            Button("Connect", systemImage: "play.fill") { model.open(entry) }
+            Button("Connect", systemImage: "play.fill") { model.open(entry, in: files) }
             if multipleWindows && UIDevice.current.userInterfaceIdiom == .pad, let target = SessionTarget(entry) {
                 Button("Open in new window", systemImage: "macwindow.badge.plus") {
-                    model.open(entry, present: false)
+                    model.open(entry, in: files, present: false)
                     openWindow(id: "session", value: target.id)
                 }
             }
@@ -698,6 +769,13 @@ struct ConnectionMenu: View {
             }
             Divider()
             Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteConnection = connection }
+        }
+        if let server = entry.editsOnServer {
+            Button("Edit", systemImage: "pencil") { editor.open(server) }
+        }
+        if let server = entry.deletesOnServer {
+            Divider()
+            Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteOnServer = server }
         }
     }
 }

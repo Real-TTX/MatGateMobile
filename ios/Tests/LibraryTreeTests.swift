@@ -52,6 +52,34 @@ final class LibraryTreeTests: XCTestCase {
         ])
     }
 
+    /// A Matgate's files open from 0.102.0 on; an older one keeps them dimmed and says that it needs an update.
+    func testTheFilesOfAMatgateOpenFrom0102On() throws {
+        var account = matgateAccount()
+        let library = MatgateLibrary(connections: [
+            MatgateConnectionItem(name: "A", protocolName: "sftp", host: "h"), MatgateConnectionItem(name: "B", protocolName: "ftp", host: "h"),
+            MatgateConnectionItem(name: "C", protocolName: "smb", host: "h", port: 445), MatgateConnectionItem(name: "D", protocolName: "webdav", host: "https://h/dav", port: 443),
+            MatgateConnectionItem(name: "E", protocolName: "rdp", host: "h"),
+        ])
+        for (version, opens) in [("0.101.1", false), ("", false), ("0.102.0", true), ("0.102.0-ci.9", true), ("1.0.0", true)] {
+            account.lastVersion = version
+            let entries = LibraryTree(library: LibraryData(), accounts: [account], matgate: [account.id: library]).sections[1].connections
+            XCTAssertEqual(entries.map(\.protocolKind), [.sftp, .ftp, .smb, .webdav, .rdp])
+            for entry in entries.dropLast() {
+                XCTAssertEqual(entry.isSupported, opens, version)
+                XCTAssertEqual(entry.opensFiles, opens, version)
+                XCTAssertEqual(entry.needsNewerMatgate, !opens, version)
+                XCTAssertFalse(entry.opensInApp)
+                XCTAssertNil(SessionTarget(entry), "files are no session")
+            }
+            XCTAssertFalse(try XCTUnwrap(entries.last).needsNewerMatgate)
+            XCTAssertEqual(entries.map(\.address), ["h", "h", "h", "https://h/dav", "h"])
+        }
+        var own = RemoteConnection()
+        own.protocolKind = .other("Neu")
+        XCTAssertFalse(ConnectionEntry.local(own).needsNewerMatgate, "a kind of a newer Desktop: MatGate has nothing for it yet")
+        XCTAssertFalse(ConnectionEntry.local(own).isSupported)
+    }
+
     func testTheOwnLibraryFoldersFirstThenConnectionsByName() {
         let tree = LibraryTree(library: library(), accounts: [], matgate: [:])
         XCTAssertEqual(tree.sections.count, 1)

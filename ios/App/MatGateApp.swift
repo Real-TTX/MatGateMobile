@@ -7,6 +7,10 @@ struct MatGateApp: App {
     @State private var model = AppModel.shared
     @State private var editor = LibraryEditor()
 
+    init() {
+        FileTemp.emptyAtStart()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -42,9 +46,16 @@ struct RootView: View {
     var body: some View {
         Group {
             #if DEBUG
-            if ProcessInfo.processInfo.environment["MATGATE_NARROW"] == "1" {
+            if DebugHooks.flag("WIDGET_GALLERY") {
+                WidgetGallery()
+            } else if ProcessInfo.processInfo.environment["MATGATE_NARROW"] == "1" {
                 // the screenshots of a narrow window on the iPad (Slide Over, a third of the screen): XCUITest cannot make one
                 content.environment(\.horizontalSizeClass, .compact)
+            } else if ProcessInfo.processInfo.environment["MATGATE_NARROW"] == "upright" {
+                // the window that becomes narrow and wide again while something is open: by turning the iPad
+                GeometryReader { window in
+                    content.environment(\.horizontalSizeClass, window.size.width < window.size.height ? .compact : .regular)
+                }
             } else {
                 content
             }
@@ -64,10 +75,26 @@ struct RootView: View {
     private var content: some View {
         if model.started {
             LibraryRoot()
+                .openingFromWidgets()
+                .browsingFiles()
         } else {
             WelcomeView()
         }
     }
+}
+
+private struct OpeningFromWidgets: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Environment(FilesWindow.self) private var files
+
+    func body(content: Content) -> some View {
+        content.onOpenURL { url in Task { await model.follow(url, in: files) } }
+    }
+}
+
+private extension View {
+    /// Inside `browsingFiles`: a connection to files opens in this window.
+    func openingFromWidgets() -> some View { modifier(OpeningFromWidgets()) }
 }
 
 /// The tabs or the sidebar, by the width of the window.
