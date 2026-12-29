@@ -104,18 +104,12 @@ struct SignInView: View {
                             .submitLabel(.go)
                             .onSubmit(connect)
                             .accessibilityIdentifier("server")
-                        Button(action: connect) {
-                            HStack {
-                                Text("Continue")
-                                Spacer()
-                                if busy { ProgressView() }
-                            }
-                        }
-                        .disabled(busy || MatServer.normalize(address) == nil)
-                        .accessibilityIdentifier("connect")
                     } header: {
                         Text("Address")
-                    } footer: {
+                    }
+                    .listSectionSpacing(.compact)
+
+                    MatSignInButton(String(localized: "Continue"), tint: MatTheme.gate, isBusy: busy, isReady: MatServer.normalize(address) != nil, action: connect) {
                         Text("You allow this device in the browser. The app never sees your password.")
                     }
                 }
