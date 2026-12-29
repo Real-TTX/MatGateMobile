@@ -73,6 +73,7 @@ enum RemoteProtocol: Hashable, Sendable, Codable {
         case "ftp": self = .ftp
         case "smb": self = .smb
         case "webdav": self = .webdav
+        case "agent": self = .agent
         default: self = .other(Self.thixGateNames.first { $0.caseInsensitiveCompare(name) == .orderedSame } ?? name)
         }
     }
@@ -117,6 +118,8 @@ enum RemoteProtocol: Hashable, Sendable, Codable {
     static let postgres = RemoteProtocol.other("Postgres")
     static let databases: [RemoteProtocol] = [.sqlServer, .mySQL, .postgres]
     static let website = RemoteProtocol.other("Web")
+    /// A computer with a MatGate agent (docs/MATGATE.md › 22): only a Matgate has them.
+    static let agent = RemoteProtocol.other("Agent")
 
     /// What MatGate opens by itself: a desktop, a terminal, files, a website or a database.
     var isSupported: Bool { isScreen || isTerminal || isFiles || isWebsite || isDatabase }
@@ -139,6 +142,9 @@ enum RemoteProtocol: Hashable, Sendable, Codable {
     /// A website: it opens in the app's web view (`WebsiteView`), a Matgate's through Matgate.
     var isWebsite: Bool { self == .other("Web") }
 
+    /// Its screen, its files and its terminals open through its Matgate (`AppModel.openAgent`).
+    var isAgent: Bool { self == .agent }
+
     /// RDP, SMB and SQL Server have a domain (there it makes the sign-in Windows'; MatGate Desktop knows none for it and drops it when it saves).
     var hasDomain: Bool { self == .rdp || self == .smb || self == .sqlServer }
 
@@ -149,6 +155,7 @@ enum RemoteProtocol: Hashable, Sendable, Codable {
     var label: String {
         switch name {
         case "Web": return "Website"
+        case "Agent": return "Agent"
         case "WebDav": return "WebDAV"
         case "MsSql": return "SQL Server"
         case "MySql": return "MySQL"
@@ -168,6 +175,7 @@ enum RemoteProtocol: Hashable, Sendable, Codable {
         case "MsSql": return 1433
         case "MySql": return 3306
         case "Postgres": return 5432
+        case "Agent": return 7488
         default: return 3389
         }
     }

@@ -233,7 +233,7 @@ struct MatgateConnectionItem: Codable, Hashable, Identifiable, Sendable {
 
     /// The protocol of Matgate's name; nil: one ThixGate does not know either (ThixGate's `ProtocolKind`).
     var protocolKind: RemoteProtocol? {
-        let known = ["rdp", "vnc", "ssh", "sftp", "ftp", "smb", "webdav", "website", "mssql", "mysql", "postgres"]
+        let known = ["rdp", "vnc", "ssh", "sftp", "ftp", "smb", "webdav", "website", "mssql", "mysql", "postgres", "agent"]
         return known.contains(protocolName.lowercased()) ? RemoteProtocol(matgateName: protocolName) : nil
     }
 
@@ -292,6 +292,12 @@ actor MatgateAccounts {
     }
 
     /// The copy of the account's library; nil before the first read.
+    /// What a computer with an agent offers just now. A 401 is told, `refresh` signs the account out.
+    func agent(_ connection: UUID, on id: UUID) async throws -> MatgateAgent {
+        guard let server = account(id)?.server, let token = token(id) else { throw MatgateError.signedOut }
+        return try await MatgateAPI(server: server, token: token, session: session).agent(connection)
+    }
+
     func library(_ id: UUID) -> MatgateLibrary? {
         if let library = libraries[id] {
             return library

@@ -111,6 +111,14 @@ struct SessionScreen: View {
                 if deskToast == text { withAnimation { deskToast = nil } }
             }
         }
+        .onChange(of: model.agentState, initial: true) { _, state in
+            guard let text = Self.agentText(state) else { return }
+            withAnimation { deskToast = text }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                if deskToast == text { withAnimation { deskToast = nil } }
+            }
+        }
         .overlay(alignment: .center) {
             if let deskToast {
                 Text(verbatim: deskToast)
@@ -262,6 +270,7 @@ struct SessionScreen: View {
                     manager.close(model.id)
                 }
             }
+            if !inWindow { AgentServices(target: model.target, look: .line, used: scheduleHide) }
         }
     }
 
@@ -321,6 +330,7 @@ struct SessionScreen: View {
             if actions {
                 BarMoreButtons(model: model, bar: bar, width: 38, used: scheduleHide)
                 Divider().frame(height: 22)
+                if !inWindow { AgentServices(target: model.target, look: padWide ? .symbols : .menu, used: scheduleHide) }
                 displayMenu()
                 newWindowButton
                 toolButton("Disconnect", systemImage: "xmark", id: "disconnect", kind: .ends) {
@@ -609,6 +619,17 @@ struct SessionScreen: View {
         }
     }
 
+    /// What an agent says of its screen, in words (as MatGate Desktop).
+    static func agentText(_ state: String?) -> String? {
+        switch state {
+        case AgentScreen.inputBlocked:
+            return String(localized: "For mouse and keyboard: switch on “matgate-agent” on the Mac under Privacy & Security › Accessibility, then connect again.")
+        case "unavailable": return String(localized: "The screen cannot be shown there right now.")
+        case "nosound": return String(localized: "There is no sound from there.")
+        default: return nil
+        }
+    }
+
     /// What a change of a desk session's mode means for the viewer (nil: the session began in it).
     static func deskModeText(_ reason: String?) -> String? {
         switch reason {
@@ -715,6 +736,29 @@ struct DisplayPanel: View {
 
     private var rows: some View {
         VStack(alignment: .leading, spacing: 2) {
+            if model.monitors.list.count > 1 { monitor }
+            if model.choosesResolution { size }
+            others
+        }
+        .labelStyle(PanelLabelStyle())
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+    }
+
+    /// Which monitor of a computer with an agent is shown.
+    private var monitor: some View {
+        row("Monitor", systemImage: "display.2", id: "monitor") {
+            Picker(selection: Binding(get: { model.monitors.shown }, set: { model.showMonitor($0) })) {
+                ForEach(model.monitors.list) { monitor in
+                    Text(verbatim: "\(monitor.index + 1) · \(monitor.width) × \(monitor.height)").tag(monitor.index)
+                }
+                if model.monitors.offersAll { Text("All monitors").tag(ScreenMonitors.all) }
+            } label: { EmptyView() }
+        }
+    }
+
+    private var size: some View {
+        Group {
             row("Resolution", systemImage: "aspectratio", id: "resolution") {
                 Picker(selection: Binding(get: { model.resolution }, set: { model.setResolution($0) })) {
                     ForEach(resolutions, id: \.self) { resolution in
@@ -754,6 +798,11 @@ struct DisplayPanel: View {
                 }
                 .padding(.bottom, 8)
             }
+        }
+    }
+
+    private var others: some View {
+        Group {
             row("Quality", systemImage: "speedometer", id: "quality") {
                 Picker(selection: Binding(get: { model.quality }, set: { model.setQuality($0) })) {
                     ForEach(model.qualities, id: \.self) { quality in
@@ -811,9 +860,6 @@ struct DisplayPanel: View {
             }
             .accessibilityIdentifier("wholePicture")
         }
-        .labelStyle(PanelLabelStyle())
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
     }
 
     /// The height of a line, whatever it holds.

@@ -515,7 +515,7 @@ struct ConnectionTile: View {
                             .font(.body.weight(.medium))
                             .foregroundStyle(entry.isSupported ? Color.primary : Color.secondary)
                             .lineLimit(1)
-                        if model.sessions.session(entry.id) != nil { LiveDot() }
+                        if model.sessions.running(entry.id) != nil { LiveDot() }
                     }
                     Text(verbatim: [entry.protocolKind.label, entry.address].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.footnote)

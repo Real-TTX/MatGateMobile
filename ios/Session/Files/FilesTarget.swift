@@ -14,4 +14,11 @@ struct FilesTarget: Identifiable, Hashable, Sendable {
     var protocolKind: RemoteProtocol
 
     var id: Source { source }
+
+    /// The computer with an agent whose files these are.
+    @MainActor
+    func agent(in app: AppModel?) -> AgentAccess? {
+        guard protocolKind.isAgent, case .matgate(let account, let connection) = source else { return nil }
+        return app?.agents[AgentAccess.id(account, connection)]
+    }
 }

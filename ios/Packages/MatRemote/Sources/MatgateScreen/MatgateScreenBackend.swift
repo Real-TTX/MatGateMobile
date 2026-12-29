@@ -54,6 +54,8 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
     var deskAskedBefore = false
     var deskControlAsked = false
     var deskPhase: DeskPhase?
+    /// The screen of a computer with a MatGate agent (`AgentScreen.swift`).
+    let agent: AgentOptions?
 
     /// How long a new size waits for the next one (a window being dragged, the device turning) before Matgate is asked.
     public static let resizeDelay: Duration = .milliseconds(400)
@@ -69,7 +71,7 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
     }
 
     /// Over any channel (the tests' fake).
-    public init(url: URL, channel: ScreenChannel, fit: PixelSize = .zero, desk: DeskOptions? = nil, token: String = "",
+    public init(url: URL, channel: ScreenChannel, fit: PixelSize = .zero, desk: DeskOptions? = nil, agent: AgentOptions? = nil, token: String = "",
                 download: @escaping @Sendable (URLRequest) async throws -> (URL, URLResponse) = { try await files.download(for: $0) }) {
         self.url = url
         self.token = token
@@ -77,18 +79,14 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
         self.channel = channel
         self.fit = fit
         self.desk = desk
+        self.agent = agent
         if let desk { deskMode = desk.wantedMode }
     }
 
     /// `wss://<server>/app/api/screen/<connection>?quality=&resolution=&fitWidth=&fitHeight=` (ThixGate's ScreenUri): https becomes wss,
     /// anything else ws.
     public static func screenURL(server: URL, connection: String, quality: Quality, resolution: String, fitWidth: Int, fitHeight: Int) -> URL {
-        var base = server.absoluteString
-        while base.hasSuffix("/") { base.removeLast() }
-        // The id is ONE path segment (C#: a Guid): a "/" or "?" in it must not reach another endpoint.
-        var segment = CharacterSet.urlPathAllowed
-        segment.remove(charactersIn: "/;")
-        var components = URLComponents(string: base + "/app/api/screen/" + (connection.addingPercentEncoding(withAllowedCharacters: segment) ?? ""))!
+        var components = appComponents(server: server, "screen", connection)
         components.queryItems = [
             URLQueryItem(name: "quality", value: quality.rawValue),
             URLQueryItem(name: "resolution", value: resolution),
@@ -97,8 +95,19 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
             // a Matgate that does not know it sends tiles
             URLQueryItem(name: "picture", value: VideoPicture.format),
         ]
-        components.scheme = components.scheme?.lowercased() == "https" ? "wss" : "ws"
         return components.url!
+    }
+
+    /// A WebSocket of Matgate's app API: `/app/api/<kind>/<connection><rest>`, wss for https, else ws.
+    static func appComponents(server: URL, _ kind: String, _ connection: String, _ rest: String = "") -> URLComponents {
+        var base = server.absoluteString
+        while base.hasSuffix("/") { base.removeLast() }
+        // The id is ONE path segment (C#: a Guid): a "/" or "?" in it must not reach another endpoint.
+        var segment = CharacterSet.urlPathAllowed
+        segment.remove(charactersIn: "/;")
+        var components = URLComponents(string: base + "/app/api/" + kind + "/" + (connection.addingPercentEncoding(withAllowedCharacters: segment) ?? "") + rest)!
+        components.scheme = components.scheme?.lowercased() == "https" ? "wss" : "ws"
+        return components
     }
 
     // MARK: - What the session view reads
@@ -119,6 +128,7 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
     /// Under the lock.
     var currentCapabilities: BackendCapabilities {
         if desk != nil { return DeskScreen.capabilities(watching: deskMode == DeskModes.view) }
+        if let agent { return agent.capabilities(watchOnly: _watchOnly) }
         var capabilities = Self.capabilities(watchOnly: _watchOnly)
         if _sound { capabilities.insert(.sound) }
         if !_watchOnly {
@@ -227,7 +237,8 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
     /// that come quickly one after the other are sent once, the last one, after `resizeDelay`.
     public func resize(to size: PixelSize) {
         // A desk session shows the other computer's screen as it is (ThixGate: Resize sends nothing for a desk).
-        guard !size.isEmpty, desk == nil else { return }
+        // So does an agent: its computer keeps the size it has.
+        guard !size.isEmpty, desk == nil, agent == nil else { return }
         let generation: Int = lock.withLock {
             resizeGeneration += 1
             return resizeGeneration
@@ -437,9 +448,10 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
             let (waiter, fitLater, sound): (CheckedContinuation<Void, Error>?, PixelSize?, Bool) = lock.withLock {
                 _watchOnly = watchOnly
                 _colours = data.number("colours")
-                _files = data.flag("clipFiles")
-                _pictures = data.text("clipImage") ?? "none"
-                _sound = data.flag("audio")
+                // An agent takes all of it and says nothing about it.
+                _files = agent != nil || data.flag("clipFiles")
+                _pictures = data.text("clipImage") ?? (agent != nil ? "png" : "none")
+                _sound = agent != nil || data.flag("audio")
                 _fetchSession = data.flag("clipFetch") ? data.text("session") ?? "" : ""
                 ready = true
                 let waiter = readyWaiter
@@ -452,6 +464,7 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
             if let resized { emit(.resized(resized)) }
             emit(.capabilities(lock.withLock { currentCapabilities }))
             if desk != nil { setDeskPhase(.open) }
+            if agent != nil { agentReady(data, watchOnly: watchOnly) }
             waiter?.resume()
             if let fitLater { postFit(fitLater) }
             if sound { postSound(true) }
@@ -459,6 +472,9 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
             if let resized = TileDecoder.allocate(framebuffer, width: data.number("width"), height: data.number("height")) {
                 emit(.resized(resized))
             }
+            tellMonitors(data)
+        case "screen.monitors":
+            tellMonitors(data)
         case "screen.tiles":
             // Acknowledged whatever became of it: Matgate holds back once too many are unacknowledged.
             defer { post("screen.ack", ["seq": .int(data["seq"]?.integer ?? 0)]) }
@@ -475,7 +491,9 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
                 askForKeyPicture()
             }
         case "screen.cursor":
-            if data.text("format") == "rgba" {
+            if agent != nil {
+                emit(.cursor(AgentScreen.cursor(message.payload, hotX: data.number("x"), hotY: data.number("y"))))
+            } else if data.text("format") == "rgba" {
                 let (width, height) = (data.number("width"), data.number("height"))
                 // width * height * 4 of two Int32 numbers can pass Int64 (C# wraps, Swift traps): only a product that fits is a picture.
                 let (pixels, overflowed) = width.multipliedReportingOverflow(by: height)

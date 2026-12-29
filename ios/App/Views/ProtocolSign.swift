@@ -57,6 +57,7 @@ struct KindLook {
             case "MsSql": return KindLook("database", 0xE0483E, 0xF5776E, tag: "MS")
             case "MySql": return KindLook("database", 0x0B8A9E, 0x3FBDD0, tag: "My")
             case "Postgres": return KindLook("database", 0x4A74D9, 0x7FA1F5, tag: "PG")
+            case "Agent": return KindLook("vnc", 0x0A7D57, 0x5BC2A8)
             case "Desk": return KindLook(image: Image(systemName: "display.2"), light: 0x0A7D57, dark: 0x5BC2A8)
             default: return KindLook(image: Image(systemName: "questionmark"), light: 0x0A7D57, dark: 0x5BC2A8)
             }

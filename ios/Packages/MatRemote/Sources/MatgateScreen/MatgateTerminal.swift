@@ -36,11 +36,13 @@ public final class MatgateTerminal: @unchecked Sendable {
     private var _onOutput: (@Sendable ([UInt8]) -> Void)?
 
     /// `session`: [A-Za-z0-9-]{8,64}, one per device and connection (Matgate's `SessionIdPattern`; another one makes Matgate start a new shell).
-    public init(server: URL, connection: String, token: String, session: String, columns: Int = 80, rows: Int = 24) {
+    /// `plugin`: a program of the MatGate agent `connection` (`/app/api/agent/{id}/terminal`) instead of an SSH connection.
+    public init(server: URL, connection: String, plugin: String? = nil, token: String, session: String, columns: Int = 80, rows: Int = 24) {
         self.server = server
         self.connection = connection
         self.session = session
-        channel = WebSocketChannel(url: Self.terminalURL(server: server, connection: connection, session: session, columns: columns, rows: rows),
+        channel = WebSocketChannel(url: Self.terminalURL(server: server, connection: connection, plugin: plugin, session: session, columns: columns,
+                                                         rows: rows),
                                    token: token)
     }
 
@@ -52,20 +54,14 @@ public final class MatgateTerminal: @unchecked Sendable {
         self.channel = channel
     }
 
-    public static func terminalURL(server: URL, connection: String, session: String, columns: Int, rows: Int) -> URL {
-        var base = server.absoluteString
-        while base.hasSuffix("/") { base.removeLast() }
-        // The id is ONE path segment (C#: a Guid): a "/" or "?" in it must not reach another endpoint.
-        var segment = CharacterSet.urlPathAllowed
-        segment.remove(charactersIn: "/;")
-        var components = URLComponents(string: base + "/app/api/ssh/" + (connection.addingPercentEncoding(withAllowedCharacters: segment) ?? "")
-                                       + "/terminal")!
+    public static func terminalURL(server: URL, connection: String, plugin: String? = nil, session: String, columns: Int, rows: Int) -> URL {
+        var components = MatgateScreenBackend.appComponents(server: server, plugin == nil ? "ssh" : "agent", connection, "/terminal")
         components.queryItems = [
             URLQueryItem(name: "cols", value: String(min(1000, max(10, columns)))),
             URLQueryItem(name: "rows", value: String(min(500, max(5, rows)))),
             URLQueryItem(name: "session", value: session),
         ]
-        components.scheme = components.scheme?.lowercased() == "https" ? "wss" : "ws"
+        if let plugin { components.queryItems?.append(URLQueryItem(name: "plugin", value: plugin)) }
         return components.url!
     }
 

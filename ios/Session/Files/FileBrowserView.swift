@@ -29,6 +29,8 @@ final class FilesPages {
     /// The files the question before deleting is about.
     var deleting: [RemoteFile] = []
     var closing = false
+    /// What opens when the files are closed.
+    var next: AgentService?
     /// The folder the pickers bring something for.
     var folder = "/"
     var picksFiles = false
@@ -51,16 +53,20 @@ struct FileBrowserView: View {
     /// Of the window (`FilesWindow`), which closes it.
     let model: FilesModel
     let end: () -> Void
+    @Environment(AppModel.self) private var app: AppModel?
+    @Environment(FilesWindow.self) private var files: FilesWindow?
     @State private var pages = FilesPages()
     @State private var path: [String] = []
 
     var body: some View {
         NavigationStack(path: $path) {
-            FileFolderPage(model: model, pages: pages, path: "/", close: close)
-                .navigationDestination(for: String.self) { FileFolderPage(model: model, pages: pages, path: $0, close: close) }
+            FileFolderPage(model: model, pages: pages, path: "/", close: { close(for: nil) }, open: { close(for: $0) })
+                .navigationDestination(for: String.self) { path in
+                    FileFolderPage(model: model, pages: pages, path: path, close: { close(for: nil) }, open: { close(for: $0) })
+                }
         }
         .task { await model.connect() }
-        .modifier(FilesQuestions(model: model, pages: pages, end: end))
+        .modifier(FilesQuestions(model: model, pages: pages, end: leave))
         .modifier(FilesConnectionSheets(model: model))
         .modifier(FilesPickers(model: model, pages: pages))
         .onChange(of: phase) { _, phase in
@@ -69,8 +75,18 @@ struct FileBrowserView: View {
         .tint(MatTheme.gateText)
     }
 
-    private func close() {
-        if model.isWorking { pages.closing = true } else { end() }
+    /// `next`: the screen or a terminal of the same computer, once these are closed.
+    private func close(for next: AgentService?) {
+        pages.next = next
+        if model.isWorking { pages.closing = true } else { leave() }
+    }
+
+    private func leave() {
+        if let next = pages.next, let access = model.target.agent(in: app) {
+            app?.open(next, of: access, in: files)
+        } else {
+            end()
+        }
     }
 }
 

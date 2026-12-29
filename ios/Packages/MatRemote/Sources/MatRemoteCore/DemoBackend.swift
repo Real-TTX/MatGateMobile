@@ -32,6 +32,8 @@ public final class DemoBackend: ScreenBackend, @unchecked Sendable {
         case files([(file: ClipboardFile, isDirectory: Bool)])
     }
     private var copies: [Copy]
+    /// It has two monitors, as a computer with an agent may.
+    private let monitors: Bool
     private var lying: (token: String, files: [ClipboardFile]) = ("", [])
     private var secureAttentions = 0
     private var connected = false
@@ -42,7 +44,8 @@ public final class DemoBackend: ScreenBackend, @unchecked Sendable {
 
     /// `now` gives the time the clock shows (a fixed one for screenshots); `tickInterval` how often `run` draws the clock again.
     public init(size: PixelSize = DemoBackend.defaultSize, now: @escaping @Sendable () -> Date = { Date() }, tickInterval: TimeInterval = 1,
-                timeZone: TimeZone = .current, copies: [Copy] = []) {
+                timeZone: TimeZone = .current, copies: [Copy] = [], monitors: Bool = false) {
+        self.monitors = monitors
         self.copies = copies
         self.size = DemoBackend.clamp(size)
         self.now = now
@@ -72,6 +75,13 @@ public final class DemoBackend: ScreenBackend, @unchecked Sendable {
         host.event(.resized(size))
         host.event(.cursor(nil))
         host.event(.status("demo", message: nil))
+        showMonitor(0)
+    }
+
+    public func showMonitor(_ index: Int) {
+        guard monitors else { return }
+        lock.withLock { host }?.event(.monitors(ScreenMonitors(list: [.init(index: 0, width: 2560, height: 1440), .init(index: 1, width: 1920, height: 1080)],
+                                                               shown: index, offersAll: true)))
     }
 
     public func run() async -> EndReason {

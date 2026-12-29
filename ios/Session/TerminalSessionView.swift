@@ -168,6 +168,7 @@ struct TerminalScreen: View {
                     disconnect()
                 }
             }
+            if !inWindow { AgentServices(target: model.target, look: .line, used: scheduleHide) }
         }
     }
 
@@ -180,6 +181,7 @@ struct TerminalScreen: View {
                        systemImage: model.keyboardShown ? "keyboard.chevron.compact.down" : "keyboard", id: "keyboard") {
                 model.keyboardShown.toggle()
             }
+            if !inWindow { AgentServices(target: model.target, look: .symbols) }
             textSizeMenu
             if multipleWindows && !inWindow && UIDevice.current.userInterfaceIdiom == .pad {
                 toolButton("Open in new window", systemImage: "macwindow.badge.plus", id: "newWindow") {

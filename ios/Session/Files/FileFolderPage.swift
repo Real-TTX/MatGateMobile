@@ -10,6 +10,10 @@ struct FileFolderPage: View {
     let pages: FilesPages
     let path: String
     let close: () -> Void
+    /// Another service of the same computer in place of the files.
+    let open: (AgentService) -> Void
+    @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var search = ""
     @State private var selecting = false
     @State private var selected: Set<String> = []
@@ -17,6 +21,9 @@ struct FileFolderPage: View {
     private var files: [RemoteFile] { model.files(in: path, search: search) }
     private var chosen: [RemoteFile] { files.filter { selected.contains($0.path) } }
     private var canChange: Bool { model.canChange(path) }
+    /// The screen and the terminals of a computer with an agent.
+    private var services: [AgentService] { model.target.agent(in: app)?.agent.services.filter { $0.kind != .files } ?? [] }
+    private var isWide: Bool { sizeClass == .regular }
 
     var body: some View {
         let files = files
@@ -35,7 +42,14 @@ struct FileFolderPage: View {
         .matReadableWidth()
         .overlay { state(files) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if selecting { FilesBottomBar { selectionBar } } else { FileTransferLine(model: model) { pages.sheet = .transfers } }
+            if selecting {
+                FilesBottomBar { selectionBar }
+            } else {
+                VStack(spacing: 0) {
+                    FileTransferLine(model: model) { pages.sheet = .transfers }
+                    if !isWide, !services.isEmpty { FilesBottomBar { serviceBar } }
+                }
+            }
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -150,9 +164,19 @@ struct FileFolderPage: View {
                     .accessibilityIdentifier("closeFiles")
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
+                if isWide {
+                    AgentServiceButtons(services: services, open: open) { Label($0, systemImage: $1) }
+                }
                 if canChange { addMenu }
                 viewMenu
             }
+        }
+    }
+
+    /// On the phone at the bottom, with their names: in the bar they would leave the name of the folder no room.
+    private var serviceBar: some View {
+        AgentServiceButtons(services: services, open: open) { name, symbol in
+            Label(name, systemImage: symbol).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
         }
     }
 
