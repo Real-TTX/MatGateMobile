@@ -237,8 +237,7 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
     /// that come quickly one after the other are sent once, the last one, after `resizeDelay`.
     public func resize(to size: PixelSize) {
         // A desk session shows the other computer's screen as it is (ThixGate: Resize sends nothing for a desk).
-        // So does an agent: its computer keeps the size it has.
-        guard !size.isEmpty, desk == nil, agent == nil else { return }
+        guard !size.isEmpty, desk == nil else { return }
         let generation: Int = lock.withLock {
             resizeGeneration += 1
             return resizeGeneration
@@ -265,7 +264,22 @@ public final class MatgateScreenBackend: ScreenBackend, @unchecked Sendable {
     }
 
     private func postFit(_ size: PixelSize) {
-        post("screen.config", ["resolution": "auto", "fitWidth": .int(Int64(size.width)), "fitHeight": .int(Int64(size.height))])
+        var wish: [String: ScreenJSON] = ["resolution": "auto", "fitWidth": .int(Int64(size.width)), "fitHeight": .int(Int64(size.height))]
+        // An agent waits with a size that changed by itself; here it is always the person's (chosen, or the device turned), as on a phone in the browser.
+        if agent != nil { wish["fitUser"] = .bool(true) }
+        post("screen.config", wish)
+    }
+
+    /// The computer of an agent goes back to its own size; a size still waiting is not sent any more.
+    public func keepOwnSize() {
+        guard agent != nil else { return }
+        let send: Bool = lock.withLock {
+            resizeGeneration += 1
+            pendingFit = nil
+            fit = .zero
+            return ready && endReason == nil
+        }
+        if send { post("screen.config", ["resolution": "native", "fitUser": .bool(true)]) }
     }
 
     public func setClipboard(_ text: String, paste: Bool) {

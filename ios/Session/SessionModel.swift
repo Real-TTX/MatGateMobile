@@ -200,6 +200,8 @@ final class SessionModel: Identifiable, ScreenHost {
             default: break
             }
         }
+        // The computer of an agent keeps its size unless the person chose otherwise for it on this device, as in the browser.
+        if target.agent != nil { resolution = context.defaults.string(forKey: Self.resolutionKey(target)) == "auto" ? "auto" : "native" }
         let screen = context.screenSize()
         self.quality = quality
         self.resolution = resolution
@@ -497,6 +499,7 @@ final class SessionModel: Identifiable, ScreenHost {
         if context.isDemo(target) {
             var request = BackendRequest(kind: .demo, size: size)
             request.agent = target.agent.map { _ in AgentOptions() }
+            if request.agent != nil { request.resolution = resolution }
             return request
         }
 
@@ -530,7 +533,7 @@ final class SessionModel: Identifiable, ScreenHost {
             request.connection = connection.uuidString.lowercased()
             request.token = signIn.token
             request.quality = quality
-            request.resolution = resolution == "auto" || Self.parseResolution(resolution) != nil ? resolution : "auto"
+            request.resolution = target.agent != nil || resolution == "auto" || Self.parseResolution(resolution) != nil ? resolution : "auto"
             return request
         case .desk:
             guard let account = target.deskAccountID, let deskId = target.deskId else {
@@ -576,7 +579,8 @@ final class SessionModel: Identifiable, ScreenHost {
     private func applyAutoSize() {
         guard phase == .live, resolution == "auto", let backend, backend.capabilities.contains(.canResize) else { return }
         let wanted = fit
-        guard wanted != desktopSize, wanted != askedSize else { return }
+        // what was asked for last counts: turned and turned back before the desktop followed, it would stay turned
+        guard wanted != askedSize ?? desktopSize else { return }
         askedSize = wanted
         backend.resize(to: wanted)
     }
@@ -590,8 +594,17 @@ final class SessionModel: Identifiable, ScreenHost {
         return target.kind == .matgate ? Quality.allCases : Quality.allCases.filter { $0 != .ultra }
     }
 
-    /// A computer with an agent keeps the size of its monitor.
-    var choosesResolution: Bool { target.agent == nil }
+    /// Whoever only watches a computer with an agent does not change its size; all its monitors at once keep theirs.
+    var choosesResolution: Bool { target.agent == nil || (!isWatchOnly && monitors.shown != ScreenMonitors.all) }
+
+    /// What the panel offers: a computer with an agent keeps its size ("native", the picture is fitted) or takes that of the view.
+    var resolutions: [String] {
+        if target.agent != nil { return ["native", "auto"] }
+        let all = ConnectionForm.resolutions
+        return all.contains(resolution) ? all : all + [resolution]
+    }
+
+    static func resolutionKey(_ target: SessionTarget) -> String { "resolution." + target.id }
 
     func showMonitor(_ index: Int) {
         guard index != monitors.shown else { return }
@@ -643,10 +656,15 @@ final class SessionModel: Identifiable, ScreenHost {
     func setResolution(_ value: String) {
         guard value != resolution else { return }
         resolution = value
+        if target.agent != nil { context.defaults.set(value, forKey: Self.resolutionKey(target)) }
         guard let backend, phase == .live else { return }
         if value == "auto" {
             askedSize = nil
             applyAutoSize()
+        } else if target.agent != nil {
+            resetZoom()
+            askedSize = nil
+            backend.keepOwnSize()
         } else if let size = Self.parseResolution(value), backend.capabilities.contains(.canResize), target.kind != .matgate {
             backend.resize(to: size)
         } else {

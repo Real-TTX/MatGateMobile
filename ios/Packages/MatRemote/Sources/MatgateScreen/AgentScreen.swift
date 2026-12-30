@@ -4,8 +4,8 @@ import ImageIO
 import MatRemoteCore
 
 // The agent mode of the screen backend (MatGate Desktop `MatgateScreen.ForAgent`; Matgate `EndpointMapping.AppAgent.cs`): the screen of a computer with a
-// MatGate agent, `/app/api/agent/<connection>/screen`. The wire is the session on Matgate's own; the computer keeps its size, its pointer comes as a PNG,
-// and one of its monitors is shown at a time, or all of them.
+// MatGate agent, `/app/api/agent/<connection>/screen`. The wire is the session on Matgate's own; the computer keeps its size
+// unless the person wants it to take the size of the view (`resolution=auto`), its pointer comes as a PNG, and one of its monitors is shown at a time, or all of them.
 
 /// What the app knows of the agent before its screen opens.
 public struct AgentOptions: Sendable, Equatable {
@@ -15,8 +15,9 @@ public struct AgentOptions: Sendable, Equatable {
     public init(secureAttention: Bool = false) { self.secureAttention = secureAttention }
 
     func capabilities(watchOnly: Bool) -> BackendCapabilities {
+        // Whoever only watches does not change the computer's resolution (Matgate takes it out).
         if watchOnly { return [.liveQuality, .sound, .watchOnly] }
-        var capabilities: BackendCapabilities = [.liveQuality, .sound, .clipboardText, .clipboardFiles, .clipboardPictures]
+        var capabilities: BackendCapabilities = [.canResize, .liveQuality, .sound, .clipboardText, .clipboardFiles, .clipboardPictures]
         if secureAttention { capabilities.insert(.secureAttention) }
         return capabilities
     }
@@ -26,14 +27,18 @@ public enum AgentScreen {
     /// `.status(inputBlocked, …)`: a Mac that does not let its agent use mouse and keyboard yet.
     public static let inputBlocked = "noinput"
 
-    /// `wss://<server>/app/api/agent/<connection>/screen?quality=&resolution=native&picture=h264`.
-    public static func screenURL(server: URL, connection: String, quality: Quality) -> URL {
+    /// `wss://<server>/app/api/agent/<connection>/screen?quality=&resolution=native&picture=h264`; with a size (`fit`, not zero) `resolution=auto&fitWidth=&fitHeight=`:
+    /// the computer takes that size, or the nearest it has.
+    public static func screenURL(server: URL, connection: String, quality: Quality, fit: PixelSize = .zero) -> URL {
         var components = MatgateScreenBackend.appComponents(server: server, "agent", connection, "/screen")
         components.queryItems = [
             URLQueryItem(name: "quality", value: quality.rawValue),
-            URLQueryItem(name: "resolution", value: "native"),
+            URLQueryItem(name: "resolution", value: fit.isEmpty ? "native" : "auto"),
             URLQueryItem(name: "picture", value: VideoPicture.format),
         ]
+        if !fit.isEmpty {
+            components.queryItems! += [URLQueryItem(name: "fitWidth", value: String(fit.width)), URLQueryItem(name: "fitHeight", value: String(fit.height))]
+        }
         return components.url!
     }
 
@@ -66,10 +71,10 @@ public enum AgentScreen {
 }
 
 extension MatgateScreenBackend {
-    /// The screen of the agent `connection` (its id in Matgate's library).
-    public convenience init(server: URL, agent connection: String, token: String, quality: Quality, options: AgentOptions) {
-        let url = AgentScreen.screenURL(server: server, connection: connection, quality: quality)
-        self.init(url: url, channel: WebSocketChannel(url: url, token: token), agent: options, token: token)
+    /// The screen of the agent `connection` (its id in Matgate's library). `fit`: the size the computer is to take; zero = it keeps its own.
+    public convenience init(server: URL, agent connection: String, token: String, quality: Quality, options: AgentOptions, fit: PixelSize = .zero) {
+        let url = AgentScreen.screenURL(server: server, connection: connection, quality: quality, fit: fit)
+        self.init(url: url, channel: WebSocketChannel(url: url, token: token), fit: fit, agent: options, token: token)
     }
 
     public func showMonitor(_ index: Int) {

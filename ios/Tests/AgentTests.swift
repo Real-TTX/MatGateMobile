@@ -125,9 +125,12 @@ final class AgentTests: XCTestCase {
     private final class FakeAgentScreen: ScreenBackend, @unchecked Sendable {
         let name = "fake"
         let framebuffer = Framebuffer()
-        let capabilities: BackendCapabilities = [.liveQuality]
+        let capabilities: BackendCapabilities
         var host: ScreenHost?
         var shown: [Int] = []
+        var sizes: [PixelSize?] = []
+
+        init(_ capabilities: BackendCapabilities = [.canResize, .liveQuality]) { self.capabilities = capabilities }
 
         func connect(host: ScreenHost) async throws { self.host = host }
         func run() async -> EndReason {
@@ -135,7 +138,8 @@ final class AgentTests: XCTestCase {
             return .userClosed
         }
         func send(_ input: RemoteInput) {}
-        func resize(to size: PixelSize) {}
+        func resize(to size: PixelSize) { sizes.append(size) }
+        func keepOwnSize() { sizes.append(nil) }
         func setClipboard(_ text: String, paste: Bool) {}
         func secureAttention() {}
         func requestFullUpdate() {}
@@ -173,10 +177,13 @@ final class AgentTests: XCTestCase {
         var asked: [BackendRequest] = []
         let model = SessionModel(target: try XCTUnwrap(SessionTarget(access(everything), everything.services[0])), context: context { asked.append($0); return backend })
         XCTAssertEqual(model.qualities, [.auto, .medium, .low])
-        XCTAssertFalse(model.choosesResolution)
+        XCTAssertTrue(model.choosesResolution)
+        XCTAssertEqual(model.resolutions, ["native", "auto"])
+        XCTAssertEqual(model.resolution, "native", "it keeps its size")
         model.start()
         await eventually("live") { model.phase == .live }
         XCTAssertEqual(asked.first?.kind, .matgate)
+        XCTAssertEqual(asked.first?.resolution, "native")
         XCTAssertEqual(asked.first?.agent, AgentOptions(secureAttention: true), "Windows")
         XCTAssertEqual(asked.first?.connection, connection.uuidString.lowercased())
         XCTAssertTrue(SessionBackends.make(asked[0]) is MatgateScreenBackend)
@@ -188,8 +195,59 @@ final class AgentTests: XCTestCase {
         model.showMonitor(0)
         model.showMonitor(1)
         XCTAssertEqual(backend.shown, [1], "the one shown already is not asked for")
+        model.showMonitor(ScreenMonitors.all)
+        XCTAssertFalse(model.choosesResolution, "all of them keep their sizes")
+        XCTAssertEqual(backend.sizes, [])
         backend.host?.event(.status("ok", message: nil))
         await eventually("all is well") { model.agentState == nil }
+        model.close()
+    }
+
+    /// Turned, the computer follows; the choice is this device's, for this computer.
+    func testItsComputerTakesTheSizeOfThisDevice() async throws {
+        let backend = FakeAgentScreen()
+        var asked: [BackendRequest] = []
+        let context = context { asked.append($0); return backend }
+        let target = try XCTUnwrap(SessionTarget(access(everything), everything.services[0]))
+        let model = SessionModel(target: target, context: context)
+        let upright = CGSize(width: 430, height: 860), across = CGSize(width: 860, height: 430)
+        model.viewSizeChanged(upright)
+        await eventually("live") { model.phase == .live }
+        backend.host?.event(.resized(PixelSize(width: 1920, height: 1080)))
+        await eventually("its size") { model.desktopSize.width == 1920 }
+        XCTAssertEqual(backend.sizes, [])
+
+        model.setResolution("auto")
+        XCTAssertEqual(backend.sizes, [PixelSize(width: 860, height: 1720)], "50 % on a phone")
+        backend.host?.event(.resized(PixelSize(width: 860, height: 1720)))
+        await eventually("fitted") { model.desktopSize.width == 860 }
+        model.viewSizeChanged(across)
+        await eventually("turned") { backend.sizes.count == 2 }
+        XCTAssertEqual(backend.sizes.last, PixelSize(width: 1720, height: 860))
+        model.viewSizeChanged(upright)
+        await eventually("turned back before the computer followed") { backend.sizes.count == 3 }
+        XCTAssertEqual(backend.sizes.last, PixelSize(width: 860, height: 1720))
+        model.close()
+
+        let next = SessionModel(target: target, context: context)
+        XCTAssertEqual(next.resolution, "auto", "kept on this device")
+        next.viewSizeChanged(upright)
+        await eventually("asked again") { asked.count == 2 }
+        XCTAssertEqual(asked.last?.resolution, "auto")
+        XCTAssertEqual(asked.last?.size, PixelSize(width: 860, height: 1720))
+        await eventually("live again") { next.phase == .live }
+        next.setResolution("native")
+        XCTAssertEqual(backend.sizes.last, .some(nil), "its own size again")
+        next.close()
+        XCTAssertEqual(SessionModel(target: target, context: context).resolution, "native")
+    }
+
+    func testWhoOnlyWatchesDoesNotChangeItsSize() async throws {
+        let backend = FakeAgentScreen([.liveQuality, .watchOnly])
+        let model = SessionModel(target: try XCTUnwrap(SessionTarget(access(everything), everything.services[0])), context: context { _ in backend })
+        model.start()
+        await eventually("live") { model.phase == .live }
+        XCTAssertFalse(model.choosesResolution)
         model.close()
     }
 

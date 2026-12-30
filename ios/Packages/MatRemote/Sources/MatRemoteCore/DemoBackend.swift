@@ -34,6 +34,8 @@ public final class DemoBackend: ScreenBackend, @unchecked Sendable {
     private var copies: [Copy]
     /// It has two monitors, as a computer with an agent may.
     private let monitors: Bool
+    /// The size it goes back to: that of its first monitor.
+    public static let monitorSize = PixelSize(width: 1920, height: 1080)
     private var lying: (token: String, files: [ClipboardFile]) = ("", [])
     private var secureAttentions = 0
     private var connected = false
@@ -80,7 +82,7 @@ public final class DemoBackend: ScreenBackend, @unchecked Sendable {
 
     public func showMonitor(_ index: Int) {
         guard monitors else { return }
-        lock.withLock { host }?.event(.monitors(ScreenMonitors(list: [.init(index: 0, width: 2560, height: 1440), .init(index: 1, width: 1920, height: 1080)],
+        lock.withLock { host }?.event(.monitors(ScreenMonitors(list: [.init(index: 0, width: 1920, height: 1080), .init(index: 1, width: 2560, height: 1440)],
                                                                shown: index, offersAll: true)))
     }
 
@@ -135,6 +137,10 @@ public final class DemoBackend: ScreenBackend, @unchecked Sendable {
         if redrawText { drawWindow() }
         for dot in dots { drawDot(dot) }
         for mark in marks { drawClick(mark) }
+    }
+
+    public func keepOwnSize() {
+        if monitors { resize(to: Self.monitorSize) }
     }
 
     public func resize(to size: PixelSize) {

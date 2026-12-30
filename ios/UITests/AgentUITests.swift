@@ -13,8 +13,13 @@ final class AgentUITests: XCTestCase {
         XCTAssertTrue(item("sessionScreen").waitForExistence(timeout: 15), "the first service is its screen")
         press("display")
         XCTAssertTrue(item("monitor").waitForExistence(timeout: 5))
-        XCTAssertFalse(item("resolution").exists, "it keeps its size")
+        // the choice is kept on this device: an earlier run may have left the other one
+        if item("scaleSlider").exists { fit("An Fenster anpassen", scale: false) }
         shot("agent-2-display")
+        fit("PC anpassen", scale: true)
+        sleep(1)
+        shot("agent-2-fitted")
+        fit("An Fenster anpassen", scale: false)
         item("monitor").tap()
         app.buttons["Alle Monitore"].firstMatch.tap()
         XCTAssertTrue(item("monitor").staticTexts["Alle Monitore"].waitForExistence(timeout: 5) || item("monitor").label.contains("Alle Monitore"))
@@ -36,6 +41,13 @@ final class AgentUITests: XCTestCase {
         XCTAssertTrue(item("file-Notizen.txt").waitForExistence(timeout: 15))
         item("agent.screen").tap()
         XCTAssertTrue(item("sessionScreen").waitForExistence(timeout: 15))
+    }
+
+    /// Chooses a resolution in the display panel; the scale stands there only when the computer takes the size of this device.
+    private func fit(_ choice: String, scale: Bool) {
+        item("resolution").tap()
+        app.buttons[choice].firstMatch.tap()
+        XCTAssertTrue(scale ? item("scaleSlider").waitForExistence(timeout: 5) : item("scaleSlider").waitForNonExistence(timeout: 5), choice)
     }
 
     func testOneThatIsOffSaysSo() {
