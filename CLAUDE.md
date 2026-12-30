@@ -210,7 +210,7 @@ FILL, `gateText` (#176b5b light / #5bc2a8 dark – Matgate's own palette) for te
   (`App/AgentOpening.swift`) asks `/app/api/agent/{id}` and opens the first service: the screen (`SessionTarget.agent`, `MatgateScreenBackend(server:agent:…)`), files (`FilesTarget` of the kind
   agent) or a terminal (`…#<plugin>`, `MatgateTerminal(plugin:)`). Whether a session is a terminal says `SessionTarget.isTerminal`, never its `protocolKind`; the connection of a session is
   `entryID`, not `id`. The other services: `AgentServices` in the bars, `AgentServiceButtons` over the files (phone: at the bottom).
-  Its computer keeps its size (`native`) unless "Auflösung des PCs anpassen" (`auto`, kept as `resolution.<id>`) is chosen in the display panel; back to its own size is `keepOwnSize()`. Tests `AgentTests`, `AgentScreenTests`, UI `AgentUITests`, `LayoutTests` 39, 40.
+  Its computer keeps its size (`native`) unless "PC anpassen" (`auto`, kept as `resolution.<id>`) is chosen in the display panel; back to its own size is `keepOwnSize()`. Tests `AgentTests`, `AgentScreenTests`, UI `AgentUITests`, `LayoutTests` 39, 40.
 - **Safe area** (11.12.2026, user: "dass man die SAFE SPACES … nicht mitverwendet! Option!"): `Preferences.safeArea` (`screen.safeArea`, default
   on) – Einstellungen › Bildschirm "Sicheren Bereich einhalten" and the same switch ("Sicherer Bereich") in the display panel of the phone's session: on, the picture keeps
   clear of the Dynamic Island, the rounded corners and the home indicator (until then the phone drew under them); off, the whole screen. The phone's

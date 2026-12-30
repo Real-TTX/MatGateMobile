@@ -745,7 +745,7 @@ final class LayoutTests: XCTestCase {
         XCTAssertTrue(item(app, "monitor").waitForExistence(timeout: 5))
         look(app, "164-agent-display", steps: 1)
         item(app, "resolution").tap()
-        app.buttons["Auflösung des PCs anpassen"].firstMatch.tap()
+        app.buttons["PC anpassen"].firstMatch.tap()
         XCTAssertTrue(item(app, "scaleSlider").waitForExistence(timeout: 5))
         look(app, "164-agent-display-fitted", steps: 1)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()

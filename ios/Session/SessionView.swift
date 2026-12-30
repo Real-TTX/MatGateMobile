@@ -667,11 +667,12 @@ struct SessionScreen: View {
         }
     }
 
-    /// The words of Matgate's page: beside a computer with an agent only the picture is fitted, unless its own resolution is to change.
+    /// As on Matgate's page: of a computer with an agent only the picture is fitted, unless its own resolution is to change (its words there, "Auflösung des
+    /// PCs anpassen", left no room for the name of the line).
     static func resolutionName(_ resolution: String, agent: Bool = false) -> Text {
         switch resolution {
         case "native" where agent: return Text("Fit to window")
-        case "auto" where agent: return Text("Adapt the PC's resolution")
+        case "auto" where agent: return Text("Adapt the PC")
         case "auto": return Text("Fit to window")
         case "native": return Text("As on the machine")
         default: return Text(verbatim: resolution.replacingOccurrences(of: "x", with: " × "))
@@ -719,6 +720,8 @@ struct DisplayPanel: View {
     @Binding var keyboardFit: Bool
     let done: () -> Void
     @State private var slider: Double = 100
+    /// The scale stands below the resolution "auto".
+    @State private var showsScale = false
     @Environment(\.dynamicTypeSize) private var letters
 
     /// A phone held across is lower than the panel: there it scrolls (it was cut off at the top and the bottom, "Whole picture" out of reach).
@@ -728,7 +731,15 @@ struct DisplayPanel: View {
             ScrollView { rows }
         }
         .frame(width: 356)
-        .onAppear { slider = Double(model.scale) }
+        .onAppear {
+            slider = Double(model.scale)
+            showsScale = model.resolution == "auto"
+        }
+        // Once the menu of the resolution has closed: a panel that grew under it kept it open on the iPad.
+        .task(id: model.resolution) {
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { showsScale = model.resolution == "auto" }
+        }
         .onChange(of: model.scale) { _, scale in slider = Double(scale) }
     }
 
@@ -765,7 +776,7 @@ struct DisplayPanel: View {
                 } label: { EmptyView() }
             }
 
-            if model.resolution == "auto" {
+            if showsScale {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Label("Scale", systemImage: "plus.magnifyingglass")

@@ -1216,7 +1216,7 @@ VNC or SSH. Matgate 0.107.0 opens them for apps; the app has no way of its own t
 - Its form has a name, a folder, an address and a note; there is no sign-in. The app makes no agents.
 
 **Its screen** (`MatgateScreen/AgentScreen.swift`; the wire is section 5's)
-- Resolution, in the words of Matgate's page: "An Fenster anpassen" (`native`, the default: the computer keeps its size) or "Auflösung des PCs anpassen" (`auto`: it takes the size of the
+- Resolution, as on Matgate's page: "An Fenster anpassen" (`native`, the default: the computer keeps its size) or "PC anpassen" (`auto`: it takes the size of the
   view at the scale chosen, follows when the device turns and gets its own size back at the end). A Mac with agent 0.29.9 or newer takes exactly that size, a Windows PC the nearest it has. Kept per
   computer on this device (`resolution.<id>`); every size goes out with `fitUser`. Not offered while only watching or with all monitors in one picture.
 - With more than one monitor the display panel chooses one or all of them (`screen.config {monitor}`).

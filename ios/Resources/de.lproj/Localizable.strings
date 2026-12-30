@@ -97,7 +97,7 @@
 "Fit to window" = "An Fenster anpassen";
 "Scale" = "Skalierung";
 "As on the machine" = "Wie am Rechner";
-"Adapt the PC's resolution" = "Auflösung des PCs anpassen";
+"Adapt the PC" = "PC anpassen";
 "Keyboard layout" = "Tastaturlayout";
 "Do not check the certificate" = "Zertifikat nicht prüfen";
 "VNC without encryption: only in your own network or through a VPN." = "VNC ohne Verschlüsselung: nur im eigenen Netz oder über ein VPN.";
