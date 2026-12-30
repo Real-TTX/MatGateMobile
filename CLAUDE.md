@@ -10,7 +10,7 @@ iPhone and iPad (what ThixGate is on Windows and macOS); `android/` is a placeho
 the Swift package `ios/Packages/MatRemote`) and, as an add-on, to a Matgate (device sign-in, its library, a session through Matgate). Until 13.12.2026 the
 app lived in MatMobile (`Apps/MatGate`, `Packages/MatRemote`, `docs/MATGATE.md`; history kept, MatMobile archived). Shared code is the Swift package
 **MatKit** ([github.com/Real-TTX/MatKit](https://github.com/Real-TTX/MatKit), its CLAUDE.md says what is in it), taken by its tag in `ios/project.yml`
-(0.2.0: `KeychainStore(accessible:)`, `MatTheme.gate`); `MATKIT_LOCAL=1 scripts/mac.sh …` builds with the checkout of MatKit beside this repository
+(0.2.0: `KeychainStore(accessible:)`, `MatTheme.gate`; 0.3.3: `MatSignInButton`, the filled "Weiter" below the address); `MATKIT_LOCAL=1 scripts/mac.sh …` builds with the checkout of MatKit beside this repository
 (`Development/MatKit`) instead – for changing both together (then tag MatKit and raise `from:` here). The UI tests' base `IPadScreenshotCase` is MatKit's
 product `MatTestSupport`.
 
