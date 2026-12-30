@@ -253,6 +253,8 @@ public protocol ScreenBackend: AnyObject, Sendable {
     func setQuality(_ quality: Quality)
     /// Shows another monitor of the computer (`ScreenMonitors`), or all of them.
     func showMonitor(_ index: Int)
+    /// The computer gets the size it had before `resize` (a computer with an agent).
+    func keepOwnSize()
     /// The bytes and the round trip of the connection, for the numbers in the picture.
     func traffic() async -> Traffic?
     /// Ends the session; `run` returns `.userClosed`.
@@ -263,6 +265,7 @@ public extension ScreenBackend {
     func requestFullUpdate() {}
     func setQuality(_ quality: Quality) {}
     func showMonitor(_ index: Int) {}
+    func keepOwnSize() {}
     func setClipboard(files: [ClipboardFile], paste: Bool) {}
     func setClipboard(picture: ClipboardPicture, paste: Bool) {}
     func fetchFile(_ file: RemoteClipFile, to url: URL) async throws { throw ScreenError.fileGone }

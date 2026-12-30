@@ -462,11 +462,6 @@ struct SessionScreen: View {
         }
     }
 
-    private var resolutions: [String] {
-        let all = ConnectionForm.resolutions
-        return all.contains(model.resolution) ? all : all + [model.resolution]
-    }
-
     private func toolButton(_ title: LocalizedStringKey, systemImage: String, id: String, kind: BarButtonStyle.Kind = .plain, width: CGFloat = BarCell.size,
                             action: @escaping () -> Void) -> some View {
         Button {
@@ -672,8 +667,11 @@ struct SessionScreen: View {
         }
     }
 
-    static func resolutionName(_ resolution: String) -> Text {
+    /// The words of Matgate's page: beside a computer with an agent only the picture is fitted, unless its own resolution is to change.
+    static func resolutionName(_ resolution: String, agent: Bool = false) -> Text {
         switch resolution {
+        case "native" where agent: return Text("Fit to window")
+        case "auto" where agent: return Text("Adapt the PC's resolution")
         case "auto": return Text("Fit to window")
         case "native": return Text("As on the machine")
         default: return Text(verbatim: resolution.replacingOccurrences(of: "x", with: " × "))
@@ -761,8 +759,8 @@ struct DisplayPanel: View {
         Group {
             row("Resolution", systemImage: "aspectratio", id: "resolution") {
                 Picker(selection: Binding(get: { model.resolution }, set: { model.setResolution($0) })) {
-                    ForEach(resolutions, id: \.self) { resolution in
-                        SessionScreen.resolutionName(resolution).tag(resolution)
+                    ForEach(model.resolutions, id: \.self) { resolution in
+                        SessionScreen.resolutionName(resolution, agent: model.target.agent != nil).tag(resolution)
                     }
                 } label: { EmptyView() }
             }
@@ -881,11 +879,6 @@ struct DisplayPanel: View {
                 .accessibilityIdentifier(id)
         }
         .frame(minHeight: Self.line)
-    }
-
-    private var resolutions: [String] {
-        let all = ConnectionForm.resolutions
-        return all.contains(model.resolution) ? all : all + [model.resolution]
     }
 }
 
