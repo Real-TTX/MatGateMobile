@@ -61,7 +61,7 @@ enum SessionBackends {
         case .matgate:
             if let agent = request.agent {
                 return MatgateScreenBackend(server: request.server ?? URL(string: "https://invalid")!, agent: request.connection, token: request.token,
-                                            quality: request.quality, options: agent)
+                                            quality: request.quality, options: agent, fit: request.resolution == "auto" ? request.size : .zero)
             }
             return MatgateScreenBackend(server: request.server ?? URL(string: "https://invalid")!, connection: request.connection, token: request.token,
                                         quality: request.quality, resolution: request.resolution, fit: request.size)
@@ -69,10 +69,11 @@ enum SessionBackends {
             return MatgateScreenBackend(deskServer: request.server ?? URL(string: "https://invalid")!, deskId: request.deskId, token: request.token,
                                         options: DeskOptions(wantedMode: request.deskMode, modeAware: request.deskModeAware), fit: request.size)
         case .demo:
+            let size = request.agent != nil && request.resolution == "native" ? DemoBackend.monitorSize : request.size
             #if DEBUG
-            return DemoBackend(size: request.size, copies: DebugHooks.demoCopies(), monitors: request.agent != nil)
+            return DemoBackend(size: size, copies: DebugHooks.demoCopies(), monitors: request.agent != nil)
             #else
-            return DemoBackend(size: request.size)
+            return DemoBackend(size: size, monitors: request.agent != nil)
             #endif
         }
     }
